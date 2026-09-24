@@ -89,6 +89,7 @@ jobs:
 
             docker compose -f docker-compose.production.yml build --pull
             docker compose -f docker-compose.production.yml up -d --remove-orphans
+            docker compose -f docker-compose.production.yml up -d --force-recreate nginx
             docker compose -f docker-compose.production.yml exec -T app php artisan migrate --force
             docker compose -f docker-compose.production.yml exec -T app php artisan optimize:clear
             docker compose -f docker-compose.production.yml exec -T app php artisan config:cache
