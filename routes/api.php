@@ -41,6 +41,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('social-connections/instagram/connect', [InstagramOAuthController::class, 'connect']);
             Route::post('social-connections/{connection}/sync', [InstagramSyncController::class, 'sync']);
             Route::get('social-connections/{connection}/media', [InstagramSyncController::class, 'media']);
+            Route::get('social-connections/{connection}/performance', [InstagramSyncController::class, 'performance']);
             Route::delete('social-connections/{connection}', [SocialConnectionController::class, 'destroy']);
         });
     });

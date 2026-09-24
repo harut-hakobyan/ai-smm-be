@@ -5,6 +5,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 final class SocialMediaItem extends Model
 {
@@ -14,11 +16,14 @@ final class SocialMediaItem extends Model
         'platform',
         'external_id',
         'media_type',
+        'media_product_type',
         'caption',
         'media_url',
         'thumbnail_url',
         'permalink',
         'published_at',
+        'like_count',
+        'comments_count',
         'raw_payload',
     ];
 
@@ -38,5 +43,15 @@ final class SocialMediaItem extends Model
     public function socialConnection(): BelongsTo
     {
         return $this->belongsTo(SocialConnection::class);
+    }
+
+    public function insightSnapshots(): HasMany
+    {
+        return $this->hasMany(SocialMediaInsightSnapshot::class);
+    }
+
+    public function latestInsight(): HasOne
+    {
+        return $this->hasOne(SocialMediaInsightSnapshot::class)->latestOfMany('snapshot_hour');
     }
 }
