@@ -84,7 +84,8 @@ final class InstagramSyncService
                 $syncedMedia++;
 
                 try {
-                    if ($this->syncMediaInsights($connection, $media, $accessToken)) {
+                    if ($this->shouldRefreshInsights($media) &&
+                        $this->syncMediaInsights($connection, $media, $accessToken)) {
                         $syncedInsights++;
                     }
                 } catch (Throwable $exception) {
@@ -179,13 +180,13 @@ final class InstagramSyncService
             $metrics = [...$metrics, ...self::REEL_INSIGHT_METRICS];
         }
 
-        $response = $this->http()->get(
-            'https://graph.instagram.com/'.$media->external_id.'/insights',
-            [
-                'metric' => implode(',', $metrics),
-                'access_token' => $accessToken,
-            ],
-        );
+        $response = $this->insightsRequest($media->external_id, $metrics, $accessToken);
+
+        if (! $response->successful() &&
+            strtoupper((string) $media->media_product_type) === 'REELS') {
+            $metrics = self::COMMON_INSIGHT_METRICS;
+            $response = $this->insightsRequest($media->external_id, $metrics, $accessToken);
+        }
 
         if (! $response->successful()) {
             throw new RuntimeException(
@@ -268,6 +269,44 @@ final class InstagramSyncService
         }
 
         return is_numeric($fallback) ? (int) $fallback : null;
+    }
+
+    private function shouldRefreshInsights(SocialMediaItem $media): bool
+    {
+        $latestSnapshot = SocialMediaInsightSnapshot::query()
+            ->where('social_media_item_id', $media->id)
+            ->latest('snapshot_hour')
+            ->first(['snapshot_hour']);
+
+        if (! $latestSnapshot) {
+            return true;
+        }
+
+        $publishedAt = $media->published_at;
+
+        if (! $publishedAt || $publishedAt->greaterThanOrEqualTo(now()->subDays(2))) {
+            return $latestSnapshot->snapshot_hour->lt(now()->startOfHour());
+        }
+
+        if ($publishedAt->greaterThanOrEqualTo(now()->subDays(30))) {
+            return $latestSnapshot->snapshot_hour->lte(now()->subHours(6));
+        }
+
+        return $latestSnapshot->snapshot_hour->lt(now()->startOfDay());
+    }
+
+    /**
+     * @param array<int,string> $metrics
+     */
+    private function insightsRequest(string $mediaId, array $metrics, string $accessToken)
+    {
+        return $this->http()->get(
+            'https://graph.instagram.com/'.$mediaId.'/insights',
+            [
+                'metric' => implode(',', $metrics),
+                'access_token' => $accessToken,
+            ],
+        );
     }
 
     private function http(): PendingRequest
