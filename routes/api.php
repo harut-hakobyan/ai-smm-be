@@ -2,6 +2,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\InstagramOAuthController;
+use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\TenantController;
 use App\Http\Controllers\Api\V1\TenantSettingsController;
@@ -38,6 +39,8 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('social-connections', [SocialConnectionController::class, 'index']);
             Route::post('social-connections/instagram/connect', [InstagramOAuthController::class, 'connect']);
+            Route::post('social-connections/{connection}/sync', [InstagramSyncController::class, 'sync']);
+            Route::get('social-connections/{connection}/media', [InstagramSyncController::class, 'media']);
             Route::delete('social-connections/{connection}', [SocialConnectionController::class, 'destroy']);
         });
     });

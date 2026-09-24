@@ -16,7 +16,8 @@ final class SocialConnectionController extends Controller
             'data' => $tenant->socialConnections()
                 ->select([
                     'id', 'tenant_id', 'platform', 'account_id', 'username', 'status',
-                    'connected_at', 'token_expires_at', 'created_at', 'updated_at',
+                    'profile_data', 'connected_at', 'token_expires_at', 'last_synced_at',
+                    'sync_error', 'created_at', 'updated_at',
                 ])
                 ->orderBy('platform')
                 ->get(),
