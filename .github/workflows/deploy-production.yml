@@ -37,7 +37,55 @@ jobs:
           script: |
             set -euo pipefail
             cd /srv/ai-smm/be
-            test -f .env || { echo "Missing /srv/ai-smm/be/.env"; exit 1; }
+
+            if [ ! -f .env ]; then
+              umask 077
+              APP_KEY_VALUE="$(openssl rand -base64 32 | tr -d '\n')"
+              DB_PASSWORD_VALUE="$(openssl rand -hex 24)"
+              DB_ROOT_PASSWORD_VALUE="$(openssl rand -hex 32)"
+
+              cat > .env <<EOF
+APP_NAME="AI SMM"
+APP_ENV=production
+APP_KEY=base64:${APP_KEY_VALUE}
+APP_DEBUG=false
+APP_URL=https://api.cardismantler.cc
+APP_TIMEZONE=Asia/Yerevan
+
+FRONTEND_URL=https://app.cardismantler.cc
+SANCTUM_STATEFUL_DOMAINS=app.cardismantler.cc
+SESSION_DOMAIN=.cardismantler.cc
+SESSION_SECURE_COOKIE=true
+SESSION_SAME_SITE=lax
+SESSION_DRIVER=database
+
+LOG_CHANNEL=stack
+LOG_STACK=stderr
+LOG_LEVEL=info
+
+DB_CONNECTION=mysql
+DB_HOST=mysql
+DB_PORT=3306
+DB_DATABASE=ai_smm
+DB_USERNAME=ai_smm
+DB_PASSWORD=${DB_PASSWORD_VALUE}
+MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD_VALUE}
+
+CACHE_STORE=redis
+QUEUE_CONNECTION=redis
+REDIS_CLIENT=phpredis
+REDIS_HOST=redis
+REDIS_PORT=6379
+
+FILESYSTEM_DISK=local
+
+SOCIAL_PUBLISH_ENABLED=false
+OPENAI_API_KEY=
+EOF
+
+              chmod 600 .env
+              echo "Created initial production .env with generated secrets."
+            fi
 
             docker compose -f docker-compose.production.yml build --pull
             docker compose -f docker-compose.production.yml up -d --remove-orphans
