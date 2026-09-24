@@ -1,6 +1,7 @@
 <?php
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
+use App\Http\Controllers\Api\V1\InstagramOAuthController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\TenantController;
 use App\Http\Controllers\Api\V1\TenantSettingsController;
@@ -12,6 +13,9 @@ Route::prefix('v1')->group(function (): void {
         'service' => 'ai-smm-api',
         'time' => now()->toIso8601String(),
     ]));
+
+    Route::get('integrations/instagram/callback', [InstagramOAuthController::class, 'callback'])
+        ->name('instagram.oauth.callback');
 
     Route::prefix('auth')->group(function (): void {
         Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
@@ -31,7 +35,10 @@ Route::prefix('v1')->group(function (): void {
             Route::put('business-profile', [BusinessProfileController::class, 'update']);
             Route::get('settings', [TenantSettingsController::class, 'show']);
             Route::put('settings', [TenantSettingsController::class, 'update']);
+
             Route::get('social-connections', [SocialConnectionController::class, 'index']);
+            Route::post('social-connections/instagram/connect', [InstagramOAuthController::class, 'connect']);
+            Route::delete('social-connections/{connection}', [SocialConnectionController::class, 'destroy']);
         });
     });
 });
