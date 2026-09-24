@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 final class SocialOAuthState extends Model
 {
+    protected $table = 'social_oauth_states';
+
     protected $fillable = [
         'tenant_id',
         'user_id',
