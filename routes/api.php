@@ -1,0 +1,37 @@
+<?php
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BusinessProfileController;
+use App\Http\Controllers\Api\V1\SocialConnectionController;
+use App\Http\Controllers\Api\V1\TenantController;
+use App\Http\Controllers\Api\V1\TenantSettingsController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function (): void {
+    Route::get('health', static fn () => response()->json([
+        'status' => 'ok',
+        'service' => 'ai-smm-api',
+        'time' => now()->toIso8601String(),
+    ]));
+
+    Route::prefix('auth')->group(function (): void {
+        Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
+        Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    });
+
+    Route::middleware('auth:sanctum')->group(function (): void {
+        Route::get('me', [AuthController::class, 'me']);
+        Route::post('auth/logout', [AuthController::class, 'logout']);
+
+        Route::get('tenants', [TenantController::class, 'index']);
+        Route::post('tenants', [TenantController::class, 'store']);
+
+        Route::prefix('tenants/{tenant}')->middleware('tenant')->group(function (): void {
+            Route::get('/', [TenantController::class, 'show']);
+            Route::get('business-profile', [BusinessProfileController::class, 'show']);
+            Route::put('business-profile', [BusinessProfileController::class, 'update']);
+            Route::get('settings', [TenantSettingsController::class, 'show']);
+            Route::put('settings', [TenantSettingsController::class, 'update']);
+            Route::get('social-connections', [SocialConnectionController::class, 'index']);
+        });
+    });
+});

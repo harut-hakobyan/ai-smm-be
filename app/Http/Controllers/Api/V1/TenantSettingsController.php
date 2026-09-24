@@ -1,0 +1,30 @@
+<?php
+declare(strict_types=1);
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\Tenant;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class TenantSettingsController extends Controller
+{
+    public function show(Tenant $tenant): JsonResponse
+    {
+        return response()->json(['data' => $tenant->settings]);
+    }
+
+    public function update(Request $request, Tenant $tenant): JsonResponse
+    {
+        $validated = $request->validate([
+            'autopilot_enabled' => ['sometimes', 'boolean'],
+            'publishing_enabled' => ['sometimes', 'boolean'],
+            'approval_mode' => ['sometimes', 'in:draft,approval_required,auto_publish'],
+            'default_languages' => ['sometimes', 'array', 'max:10'],
+            'default_languages.*' => ['string', 'max:12'],
+        ]);
+
+        $settings = $tenant->settings()->updateOrCreate(['tenant_id' => $tenant->id], $validated);
+        return response()->json(['data' => $settings->refresh()]);
+    }
+}

@@ -1,0 +1,10 @@
+/vendor
+/node_modules
+/public/storage
+/storage/*.key
+.env
+.env.*
+!.env.example
+/.idea
+/.vscode
+.phpunit.result.cache

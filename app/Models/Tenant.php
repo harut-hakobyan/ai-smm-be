@@ -1,0 +1,22 @@
+<?php
+declare(strict_types=1);
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+final class Tenant extends Model
+{
+    protected $fillable = ['name', 'slug', 'status', 'timezone'];
+
+    public function getRouteKeyName(): string { return 'slug'; }
+    public function users(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class)->withPivot('role')->withTimestamps();
+    }
+    public function businessProfile(): HasOne { return $this->hasOne(BusinessProfile::class); }
+    public function settings(): HasOne { return $this->hasOne(TenantSetting::class); }
+    public function socialConnections(): HasMany { return $this->hasMany(SocialConnection::class); }
+}
