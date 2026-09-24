@@ -18,3 +18,5 @@ The AI agents and Meta OAuth are intentionally added after the tenant boundary i
 Production API binds to `127.0.0.1:8091` behind host Nginx.
 
 Health endpoints: `GET /up` and `GET /api/v1/health`.
+
+> Backend deployment trigger: 2026-09-25
