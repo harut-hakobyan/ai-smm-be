@@ -1,0 +1,89 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services\Social;
+
+use App\Models\Tenant;
+
+final class ResolveTenantSmmCapabilities
+{
+    /** @return array<string,mixed> */
+    public function resolve(Tenant $tenant): array
+    {
+        $settings = $tenant->settings()->firstOrCreate(
+            ['tenant_id' => $tenant->id],
+            [],
+        );
+
+        $openAiConfigured = filled(config('social.openai.api_key'));
+        $autopilotEnabled = $settings->autopilot_enabled === true;
+        $approvalMode = (string) ($settings->approval_mode ?: 'approval_required');
+
+        $mode = match (true) {
+            ! $autopilotEnabled => 'manual',
+            $approvalMode === 'draft' => 'draft',
+            $approvalMode === 'auto_publish' => 'autopilot',
+            default => 'approval',
+        };
+
+        $globalPublishing = config('social.publish_enabled') === true;
+        $tenantPublishing = $settings->publishing_enabled === true;
+        $approvedPublishingAllowed = $globalPublishing && $tenantPublishing;
+
+        return [
+            'mode' => $mode,
+            'autopilot_enabled' => $autopilotEnabled,
+            'approval_mode' => $approvalMode,
+            'human_approval_required' => $mode === 'approval',
+            'automatic_approval_allowed' => $mode === 'autopilot',
+            'approved_publishing_allowed' => $approvedPublishingAllowed,
+            'automatic_publishing_allowed' => $mode === 'autopilot'
+                && $approvedPublishingAllowed,
+            'global_publishing_enabled' => $globalPublishing,
+            'tenant_publishing_enabled' => $tenantPublishing,
+            'openai_configured' => $openAiConfigured,
+            'stages' => [
+                'instagram_sync' => true,
+                'learning' => true,
+                'director' => $openAiConfigured
+                    && config('social.openai.director.enabled') === true,
+                'campaign_planner' => $openAiConfigured
+                    && config('social.openai.campaign.enabled') === true,
+                'creator' => $openAiConfigured
+                    && config('social.openai.creator.enabled') === true,
+                'critic' => $openAiConfigured
+                    && config('social.openai.critic.enabled') === true,
+                'calendar' => true,
+                'visual_creator' => $openAiConfigured
+                    && config('social.openai.visual.enabled') === true,
+                'visual_critic' => $openAiConfigured
+                    && config('social.openai.visual.enabled') === true,
+                'trend_intelligence' => $openAiConfigured
+                    && config('social.openai.trends.enabled') === true,
+                'reel_intelligence' => $openAiConfigured
+                    && config('social.openai.reels.intelligence_enabled') === true,
+                'experiments' => $openAiConfigured
+                    && config('social.openai.experiments.enabled') === true,
+                'conversation_intelligence' =>
+                    $settings->conversation_intelligence_enabled === true,
+                'reply_drafts' => $settings->reply_drafts_enabled === true,
+                'reply_sending' => config('social.reply_send_enabled') === true
+                    && $settings->reply_sending_enabled === true,
+                'approval_gate' => in_array($mode, ['approval', 'autopilot'], true),
+                'publisher' => $approvedPublishingAllowed,
+            ],
+            'stop_after' => match ($mode) {
+                'draft' => 'visual_review',
+                'approval' => 'human_approval',
+                'autopilot' => 'publish',
+                default => 'manual',
+            },
+            'safety' => [
+                'publishing_kill_switch_overrides_mode' => true,
+                'reply_kill_switch_overrides_mode' => true,
+                'version_locked_approval_required_for_publish' => true,
+                'tenant_isolation_required' => true,
+            ],
+        ];
+    }
+}
