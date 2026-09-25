@@ -20,3 +20,7 @@ Schedule::command('social:plan-experiments')
 Schedule::command('social:evaluate-experiments')
     ->cron('20 */6 * * *')
     ->withoutOverlapping(120);
+
+Schedule::command('social:refresh-trends')
+    ->dailyAt('05:10')
+    ->withoutOverlapping(180);
