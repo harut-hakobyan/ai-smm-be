@@ -23,6 +23,7 @@ use App\Services\Social\ResolveTenantSmmCapabilities;
 use App\Services\Social\RunCreatorCriticPipeline;
 use App\Services\Social\RunSmmDirector;
 use App\Services\Social\RunVisualAssetPipeline;
+use App\Services\Social\ValidateTenantPublishableVisual;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -60,6 +61,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         PlanTenantContentCalendar $calendarPlanner,
         RunVisualAssetPipeline $visualPipeline,
         ManageContentApproval $approval,
+        ValidateTenantPublishableVisual $visualValidator,
     ): void {
         $tenant = Tenant::query()
             ->where('status', 'active')
@@ -128,6 +130,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $calendarPlanner,
                 $visualPipeline,
                 $approval,
+                $visualValidator,
             );
 
             $stepStatus = is_string($result['_step_status'] ?? null)
@@ -188,6 +191,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         PlanTenantContentCalendar $calendarPlanner,
         RunVisualAssetPipeline $visualPipeline,
         ManageContentApproval $approval,
+        ValidateTenantPublishableVisual $visualValidator,
     ): array {
         return match ($step->stage) {
             'instagram_sync' => $this->syncInstagram($tenant, $instagramSync),
@@ -229,6 +233,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $run,
                 $resolved,
                 $approval,
+                $visualValidator,
             ),
             'publisher_ready' => $this->publisherReady(
                 $tenant,
@@ -598,6 +603,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         SocialAutopilotRun $autopilotRun,
         array $resolved,
         ManageContentApproval $approval,
+        ValidateTenantPublishableVisual $visualValidator,
     ): array {
         $mode = (string) $resolved['mode'];
         $calendarPlanId = $this->stepValue(
@@ -625,17 +631,49 @@ final class RunTenantAutopilotJob implements ShouldQueue
         }
 
         if ($mode === 'approval') {
-            $readyForHuman = $plan->items->filter(function ($item): bool {
+            $readyForHuman = $plan->items->filter(function ($item) use (
+                $tenant,
+                $visualValidator,
+            ): bool {
                 $draft = $item->draft;
 
                 if (! $draft || $draft->status !== 'approved') {
                     return false;
                 }
 
-                return $item->visualAssets
+                $representativePurpose = match ($draft->content_type) {
+                    'photo' => 'post_image',
+                    'reel' => 'reel',
+                    'carousel' => 'carousel_cover',
+                    default => null,
+                };
+
+                if ($representativePurpose === null) {
+                    return false;
+                }
+
+                $candidates = $item->visualAssets
                     ->where('social_content_draft_id', $draft->id)
                     ->where('status', 'approved')
-                    ->isNotEmpty();
+                    ->where('purpose', $representativePurpose)
+                    ->sortByDesc('version');
+
+                foreach ($candidates as $visual) {
+                    try {
+                        $visualValidator->validate(
+                            $tenant,
+                            $item,
+                            $draft,
+                            $visual,
+                        );
+
+                        return true;
+                    } catch (RuntimeException) {
+                        // Keep checking older approved representatives.
+                    }
+                }
+
+                return false;
             })->count();
 
             return [
