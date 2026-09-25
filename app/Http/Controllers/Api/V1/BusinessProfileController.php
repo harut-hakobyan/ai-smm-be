@@ -28,6 +28,7 @@ final class BusinessProfileController extends Controller
             'goals' => ['nullable', 'array', 'max:20'],
             'goals.*' => ['string', 'max:100'],
             'brand_tone' => ['nullable', 'string', 'max:15000'],
+            'ai_instructions' => ['nullable', 'string', 'max:15000'],
         ]);
 
         $profile = $tenant->businessProfile()->updateOrCreate(['tenant_id' => $tenant->id], $validated);
