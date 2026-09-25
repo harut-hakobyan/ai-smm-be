@@ -2,6 +2,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\ContentDraftController;
+use App\Http\Controllers\Api\V1\ContentCalendarController;
 use App\Http\Controllers\Api\V1\InstagramOAuthController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
@@ -43,6 +44,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('director/run', [SmmDirectorController::class, 'run']);
             Route::get('content-drafts', [ContentDraftController::class, 'index']);
             Route::post('content-drafts/generate', [ContentDraftController::class, 'generate']);
+            Route::get('content-calendar', [ContentCalendarController::class, 'show']);
+            Route::post('content-calendar/plan', [ContentCalendarController::class, 'plan']);
 
             Route::get('social-connections', [SocialConnectionController::class, 'index']);
             Route::post('social-connections/instagram/connect', [InstagramOAuthController::class, 'connect']);

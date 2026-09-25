@@ -51,6 +51,7 @@ final class SmmDirectorController extends Controller
                     ['name' => 'Learning', 'status' => 'installed', 'mode' => 'performance_patterns'],
                     ['name' => 'Creator', 'status' => 'installed', 'mode' => 'draft_only'],
                     ['name' => 'Critic', 'status' => 'installed', 'mode' => 'quality_gate'],
+                    ['name' => 'Calendar Planner', 'status' => 'installed', 'mode' => 'evidence_schedule'],
                     ['name' => 'Publisher', 'status' => 'disabled', 'mode' => 'safety_lock'],
                 ],
             ],
