@@ -16,6 +16,7 @@ use App\Models\SocialPublicationPerformanceSnapshot;
 use App\Models\SocialVisualAsset;
 use App\Models\SocialVisualGenerationRun;
 use App\Models\Tenant;
+use App\Services\Social\BuildTenantPublicationPerformanceIntelligence;
 use App\Services\Social\CapturePublicationPerformanceCheckpoints;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -282,6 +283,37 @@ final class PublicationPerformanceCheckpointTest extends TestCase
         $this->assertSame(
             $item->id,
             $day?->lineage['calendar']['item_id'] ?? null,
+        );
+
+        $intelligence = app(
+            BuildTenantPublicationPerformanceIntelligence::class,
+        )->build($tenant);
+
+        $this->assertSame(1, $intelligence['publications']);
+        $this->assertSame(2, $intelligence['snapshots']);
+
+        $baselines = collect($intelligence['checkpoint_baselines'])
+            ->keyBy('checkpoint');
+
+        $this->assertSame(1160.0, $baselines['1h']['average_signal_score']);
+        $this->assertSame(2440.0, $baselines['24h']['average_signal_score']);
+
+        $contentTypePatterns = collect(
+            $intelligence['provisional_patterns'],
+        )
+            ->where('dimension', 'content_type')
+            ->where('value', 'photo')
+            ->keyBy('checkpoint');
+
+        $this->assertTrue($contentTypePatterns->has('1h'));
+        $this->assertTrue($contentTypePatterns->has('24h'));
+        $this->assertSame(
+            1160.0,
+            $contentTypePatterns['1h']['average_signal_score'],
+        );
+        $this->assertSame(
+            2440.0,
+            $contentTypePatterns['24h']['average_signal_score'],
         );
 
         $second = $service->captureForTenant($tenant);
