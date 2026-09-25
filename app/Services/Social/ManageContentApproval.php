@@ -103,6 +103,128 @@ final class ManageContentApproval
         });
     }
 
+    public function approveAutomatically(
+        Tenant $tenant,
+        SocialContentCalendarItem $calendarItem,
+        int $draftId,
+        int $visualAssetId,
+        ?string $comment = null,
+    ): SocialContentCalendarItem {
+        return DB::transaction(function () use (
+            $tenant,
+            $calendarItem,
+            $draftId,
+            $visualAssetId,
+            $comment,
+        ): SocialContentCalendarItem {
+            $settings = $tenant->settings()->first();
+
+            if (! $settings
+                || $settings->autopilot_enabled !== true
+                || $settings->approval_mode !== 'auto_publish') {
+                throw new RuntimeException(
+                    'Automatic approval is not enabled for this tenant.',
+                );
+            }
+
+            $item = SocialContentCalendarItem::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereKey($calendarItem->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $item->loadMissing('plan');
+
+            if ($item->status === 'published') {
+                throw new RuntimeException(
+                    'Published calendar items cannot be auto-approved.',
+                );
+            }
+
+            if ($item->plan?->status !== 'active') {
+                throw new RuntimeException(
+                    'Only items on the active calendar plan can be auto-approved.',
+                );
+            }
+
+            $draft = SocialContentDraft::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereKey($draftId)
+                ->where('status', 'approved')
+                ->first();
+
+            if (! $draft || $draft->id !== $item->social_content_draft_id) {
+                throw new RuntimeException(
+                    'The exact calendar draft is not Critic-approved.',
+                );
+            }
+
+            $visual = SocialVisualAsset::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereKey($visualAssetId)
+                ->where('calendar_item_id', $item->id)
+                ->where('social_content_draft_id', $draft->id)
+                ->where('status', 'approved')
+                ->first();
+
+            if (! $visual) {
+                throw new RuntimeException(
+                    'No approved visual exists for this exact calendar draft.',
+                );
+            }
+
+            $fromStatus = $item->approval_status;
+
+            $item->forceFill([
+                'approval_status' => 'approved',
+                'locked_draft_id' => $draft->id,
+                'locked_visual_asset_id' => $visual->id,
+                'approved_by_user_id' => null,
+                'approved_at' => now(),
+                'ready_to_publish_at' => now(),
+            ])->save();
+
+            SocialContentApprovalEvent::query()->create([
+                'tenant_id' => $tenant->id,
+                'calendar_item_id' => $item->id,
+                'user_id' => null,
+                'action' => 'auto_approved',
+                'from_status' => $fromStatus,
+                'to_status' => 'approved',
+                'locked_draft_id' => $draft->id,
+                'locked_visual_asset_id' => $visual->id,
+                'comment' => is_string($comment) && trim($comment) !== ''
+                    ? mb_substr(trim($comment), 0, 2000)
+                    : 'Approved automatically by tenant Autopilot policy.',
+                'snapshot' => [
+                    'calendar_plan_id' => $item->calendar_plan_id,
+                    'planned_for' => $item->planned_for?->toIso8601String(),
+                    'draft' => [
+                        'id' => $draft->id,
+                        'version' => $draft->version,
+                        'status' => $draft->status,
+                        'headline' => $draft->headline,
+                        'language' => $draft->language,
+                        'content_type' => $draft->content_type,
+                        'review_score' => $draft->review()->value('score'),
+                    ],
+                    'visual' => [
+                        'id' => $visual->id,
+                        'version' => $visual->version,
+                        'status' => $visual->status,
+                        'purpose' => $visual->purpose,
+                        'review_score' => $visual->review()->value('score'),
+                    ],
+                    'human_approval' => false,
+                    'approval_mode' => 'auto_publish',
+                    'autopilot' => true,
+                ],
+            ]);
+
+            return $item->refresh();
+        });
+    }
+
     public function requestChanges(
         Tenant $tenant,
         SocialContentCalendarItem $calendarItem,
