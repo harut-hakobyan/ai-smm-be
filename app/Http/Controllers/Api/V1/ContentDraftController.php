@@ -67,6 +67,10 @@ final class ContentDraftController extends Controller
         $resolved = $capabilities->resolve($tenant);
         $this->ensureCanManage($request, $tenant);
 
+        $validated = $request->validate([
+            'draft_count' => ['sometimes', 'integer', 'min:1', 'max:7'],
+        ]);
+
         abort_unless(
             filled(config('social.openai.api_key')),
             422,
@@ -128,6 +132,9 @@ final class ContentDraftController extends Controller
                 'mode' => $resolved['mode'],
                 'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
                 'publishing_allowed' => $resolved['approved_publishing_allowed'],
+                'requested_draft_count' => isset($validated['draft_count'])
+                    ? (int) $validated['draft_count']
+                    : null,
             ],
         ]);
 
