@@ -39,6 +39,5 @@ final class Tenant extends Model
     public function agentDecisions(): HasMany { return $this->hasMany(SocialAgentDecision::class); }
     public function experiments(): HasMany { return $this->hasMany(SocialExperiment::class); }
     public function trendSignals(): HasMany { return $this->hasMany(SocialTrendSignal::class); }
-    public function mediaAssets(): HasMany { return $this->hasMany(TenantMediaAsset::class); }
     public function sourceAssets(): HasMany { return $this->hasMany(SocialSourceAsset::class); }
 }
