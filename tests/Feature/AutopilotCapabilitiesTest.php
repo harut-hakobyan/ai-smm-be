@@ -7,6 +7,7 @@ use App\Models\SocialConnection;
 use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use App\Models\TenantSetting;
+use App\Services\Social\AnalyzeTenantSourceVideo;
 use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -140,8 +141,10 @@ final class AutopilotCapabilitiesTest extends TestCase
             'director',
             'creator',
             'critic',
+            'calendar',
             'visual_creator',
             'visual_critic',
+            'approval_gate',
         ], $blocked['required_autopilot_stages']);
         $this->assertSame(
             ['instagram_sync'],
@@ -198,7 +201,12 @@ final class AutopilotCapabilitiesTest extends TestCase
             'duration_ms' => 8000,
             'orientation' => 'vertical',
             'tags' => [],
-            'metadata' => [],
+            'metadata' => [
+                'video_profile' => [
+                    'profile_version' => AnalyzeTenantSourceVideo::PROFILE_VERSION,
+                    'confidence' => 'high',
+                ],
+            ],
         ]);
 
         $withVideo = $resolver->resolve($tenant);
@@ -214,6 +222,34 @@ final class AutopilotCapabilitiesTest extends TestCase
             ['photo', 'carousel', 'reel'],
             $withVideo['content_generation']['generatable_content_types'],
         );
+    }
+
+    public function test_tenant_agent_overrides_disable_agents_without_bypassing_safety(): void
+    {
+        $tenant = $this->tenant('agent-controls');
+        $this->connectInstagram($tenant);
+
+        TenantSetting::query()->create([
+            'tenant_id' => $tenant->id,
+            'autopilot_enabled' => true,
+            'publishing_enabled' => true,
+            'approval_mode' => 'auto_publish',
+            'agent_overrides' => [
+                'director' => false,
+                'publisher' => true,
+            ],
+        ]);
+
+        config()->set('social.openai.api_key', 'test-openai-key');
+        config()->set('social.openai.director.enabled', true);
+        config()->set('social.publish_enabled', false);
+
+        $resolved = app(ResolveTenantSmmCapabilities::class)->resolve($tenant);
+
+        $this->assertFalse($resolved['stages']['director']);
+        $this->assertFalse($resolved['stages']['publisher']);
+        $this->assertFalse($resolved['automatic_publishing_allowed']);
+        $this->assertContains('director', $resolved['missing_autopilot_stages']);
     }
 
     private function connectInstagram(Tenant $tenant): void
