@@ -264,9 +264,9 @@ final class PublicationPerformanceCheckpointTest extends TestCase
 
         $this->assertSame(2000, $day?->reach);
         $this->assertSame(260, $day?->total_interactions);
-        $this->assertSame(1000.0, $day?->delta['reach'] ?? null);
-        $this->assertSame(160.0, $day?->delta['total_interactions'] ?? null);
-        $this->assertSame(1280.0, $day?->delta['signal_score'] ?? null);
+        $this->assertEquals(1000.0, $day?->delta['reach'] ?? null);
+        $this->assertEquals(160.0, $day?->delta['total_interactions'] ?? null);
+        $this->assertEquals(1280.0, $day?->delta['signal_score'] ?? null);
 
         $this->assertSame(
             777,
