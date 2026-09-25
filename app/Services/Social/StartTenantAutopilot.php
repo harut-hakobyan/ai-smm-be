@@ -6,6 +6,7 @@ namespace App\Services\Social;
 use App\Jobs\RunTenantAutopilotJob;
 use App\Models\SocialAutopilotRun;
 use App\Models\Tenant;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 final class StartTenantAutopilot
@@ -50,50 +51,71 @@ final class StartTenantAutopilot
             );
         }
 
-        $active = SocialAutopilotRun::query()
-            ->where('tenant_id', $tenant->id)
-            ->whereIn('status', ['queued', 'running'])
-            ->latest('id')
-            ->first();
+        $created = false;
 
-        if ($active) {
-            return $active->load('steps');
-        }
+        $run = DB::transaction(function () use (
+            $tenant,
+            $trigger,
+            $request,
+            $resolved,
+            &$created,
+        ): SocialAutopilotRun {
+            Tenant::query()
+                ->whereKey($tenant->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $run = SocialAutopilotRun::query()->create([
-            'tenant_id' => $tenant->id,
-            'status' => 'queued',
-            'trigger' => mb_substr(trim($trigger), 0, 32),
-            'mode' => (string) $resolved['mode'],
-            'capability_snapshot' => $resolved,
-            'request' => $request,
-        ]);
+            $active = SocialAutopilotRun::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereIn('status', ['queued', 'running'])
+                ->latest('id')
+                ->first();
 
-        $stages = [
-            10 => 'instagram_sync',
-            20 => 'learning',
-            30 => 'director',
-            40 => 'campaign',
-            50 => 'creator_critic',
-            60 => 'calendar',
-            70 => 'visual',
-            80 => 'approval',
-            90 => 'publisher_ready',
-        ];
+            if ($active) {
+                return $active;
+            }
 
-        foreach ($stages as $sequence => $stage) {
-            $run->steps()->create([
+            $created = true;
+
+            $run = SocialAutopilotRun::query()->create([
                 'tenant_id' => $tenant->id,
-                'sequence' => $sequence,
-                'stage' => $stage,
-                'status' => 'pending',
+                'status' => 'queued',
+                'trigger' => mb_substr(trim($trigger), 0, 32),
+                'mode' => (string) $resolved['mode'],
+                'capability_snapshot' => $resolved,
+                'request' => $request,
             ]);
-        }
 
-        RunTenantAutopilotJob::dispatch(
-            (int) $tenant->id,
-            (int) $run->id,
-        );
+            $stages = [
+                10 => 'instagram_sync',
+                20 => 'learning',
+                30 => 'director',
+                40 => 'campaign',
+                50 => 'creator_critic',
+                60 => 'calendar',
+                70 => 'visual',
+                80 => 'approval',
+                90 => 'publisher_ready',
+            ];
+
+            foreach ($stages as $sequence => $stage) {
+                $run->steps()->create([
+                    'tenant_id' => $tenant->id,
+                    'sequence' => $sequence,
+                    'stage' => $stage,
+                    'status' => 'pending',
+                ]);
+            }
+
+            return $run;
+        });
+
+        if ($created) {
+            RunTenantAutopilotJob::dispatch(
+                (int) $tenant->id,
+                (int) $run->id,
+            );
+        }
 
         return $run->load('steps');
     }
