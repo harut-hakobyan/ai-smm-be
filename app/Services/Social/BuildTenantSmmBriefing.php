@@ -4,16 +4,23 @@ declare(strict_types=1);
 namespace App\Services\Social;
 
 use App\Models\BusinessKnowledgeItem;
+use App\Models\SocialContentCalendarPlan;
 use App\Models\SocialConversationSignal;
 use App\Models\SocialLearningPattern;
 use App\Models\SocialMediaItem;
+use App\Models\SocialPublication;
 use App\Models\Tenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 final class BuildTenantSmmBriefing
 {
-    public function __construct(private readonly RefreshSocialLearningPatterns $learning) {}
+    public function __construct(
+        private readonly RefreshSocialLearningPatterns $learning,
+        private readonly BuildTenantAudienceIntelligence $audience,
+        private readonly TenantContentFatigue $fatigue,
+        private readonly BuildTenantAgentHealth $agentHealth,
+    ) {}
 
     /** @return array<string,mixed> */
     public function build(Tenant $tenant, int $days = 60): array
@@ -130,6 +137,32 @@ final class BuildTenantSmmBriefing
             ],
         ];
 
+        $settings = $tenant->settings()->first();
+        $audienceIntelligence = $this->audience->forPlanner($tenant);
+        $contentFatigue = $this->fatigue->forPlanner($tenant);
+        $agentHealth = ($settings?->agent_health_enabled ?? true)
+            ? $this->agentHealth->build($tenant)
+            : [
+                'generated_at' => now()->toIso8601String(),
+                'window_days' => 30,
+                'agents' => [],
+                'rules' => ['disabled' => true],
+            ];
+
+        $activePlan = SocialContentCalendarPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->latest('id')
+            ->first();
+
+        $publicationCounts = SocialPublication::query()
+            ->where('tenant_id', $tenant->id)
+            ->selectRaw('status, COUNT(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status')
+            ->map(static fn ($value): int => (int) $value)
+            ->all();
+
         return [
             'tenant' => [
                 'id' => $tenant->id,
@@ -197,7 +230,24 @@ final class BuildTenantSmmBriefing
                 'signal_score' => $pattern->signal_score,
                 'confidence' => $pattern->confidence,
             ])->values()->all(),
+            'audience_intelligence' => $audienceIntelligence,
+            'content_fatigue' => $contentFatigue,
             'conversation_intelligence' => $conversationIntelligence,
+            'agent_health' => $agentHealth,
+            'operations' => [
+                'autopilot_enabled' => $settings?->autopilot_enabled === true,
+                'publishing_enabled' => $settings?->publishing_enabled === true,
+                'approval_mode' => $settings?->approval_mode ?? 'approval_required',
+                'active_calendar' => $activePlan ? [
+                    'id' => $activePlan->id,
+                    'confidence' => $activePlan->confidence,
+                    'starts_on' => $activePlan->starts_on?->toDateString(),
+                    'ends_on' => $activePlan->ends_on?->toDateString(),
+                    'planned_items' => $activePlan->planned_items,
+                    'recommended_posts_per_week' => $activePlan->recommended_posts_per_week,
+                ] : null,
+                'publication_status_counts' => $publicationCounts,
+            ],
             'recent_content' => $media->take(24)->map(
                 fn (SocialMediaItem $item): array => [
                     'format' => $this->format($item),
@@ -216,6 +266,9 @@ final class BuildTenantSmmBriefing
                 'publishing_allowed' => false,
                 'autopilot_allowed' => false,
                 'low_confidence_is_exploratory' => true,
+                'audience_patterns_are_content_level_not_demographic' => true,
+                'fatigue_high_similarity_requires_diversification' => true,
+                'agent_health_is_diagnostic_not_authority' => true,
                 'objective' => 'sustainable organic social performance and useful brand content',
             ],
         ];
