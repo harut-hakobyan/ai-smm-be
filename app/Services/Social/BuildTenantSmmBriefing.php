@@ -17,6 +17,7 @@ final class BuildTenantSmmBriefing
         private readonly RefreshSocialLearningPatterns $learning,
         private readonly BuildTenantAudienceIntelligence $audience,
         private readonly BuildTenantContentFatigue $fatigue,
+        private readonly BuildTenantVisualIntelligence $visualIntelligence,
         private readonly BuildTenantAgentHealth $agentHealth,
     ) {}
 
@@ -81,6 +82,7 @@ final class BuildTenantSmmBriefing
 
         $audienceIntelligence = $this->audience->build($tenant, max(60, $days));
         $contentFatigue = $this->fatigue->build($tenant, min(90, max(30, $days)));
+        $visualIntelligence = $this->visualIntelligence->build($tenant, max(60, $days));
         $agentHealth = $this->agentHealth->build($tenant, 30);
 
         $conversationIntelligence = [
@@ -209,6 +211,7 @@ final class BuildTenantSmmBriefing
             'conversation_intelligence' => $conversationIntelligence,
             'audience_intelligence' => $audienceIntelligence,
             'content_fatigue' => $contentFatigue,
+            'visual_intelligence' => $visualIntelligence,
             'agent_health' => $agentHealth,
             'recent_content' => $media->take(24)->map(
                 fn (SocialMediaItem $item): array => [
