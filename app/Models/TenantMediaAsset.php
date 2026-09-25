@@ -12,6 +12,7 @@ final class TenantMediaAsset extends Model
     protected $fillable = [
         'uuid',
         'tenant_id',
+        'created_by_user_id',
         'status',
         'kind',
         'source_type',
@@ -22,9 +23,12 @@ final class TenantMediaAsset extends Model
         'width',
         'height',
         'duration_ms',
+        'orientation',
         'bytes',
         'sha256',
+        'title',
         'alt_text',
+        'tags',
         'metadata',
         'imported_at',
     ];
@@ -43,6 +47,7 @@ final class TenantMediaAsset extends Model
             'height' => 'integer',
             'duration_ms' => 'integer',
             'bytes' => 'integer',
+            'tags' => 'array',
             'metadata' => 'array',
             'imported_at' => 'immutable_datetime',
         ];
@@ -51,6 +56,11 @@ final class TenantMediaAsset extends Model
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
+    }
+
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by_user_id');
     }
 
     public function isVideo(): bool
