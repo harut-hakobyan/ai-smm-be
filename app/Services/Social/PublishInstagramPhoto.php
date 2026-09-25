@@ -7,6 +7,7 @@ use App\Exceptions\InstagramPublicationFatalException;
 use App\Exceptions\InstagramPublicationRetryableException;
 use App\Models\SocialPublication;
 use App\Models\SocialPublicationEvent;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -358,7 +359,7 @@ final class PublishInstagramPhoto
             }
 
             $timestamp = isset($media['timestamp'])
-                ? now()->parse((string) $media['timestamp'])
+                ? CarbonImmutable::parse((string) $media['timestamp'])
                 : null;
 
             if ($scheduled && $timestamp && $timestamp->lt($scheduled)) {
@@ -413,7 +414,7 @@ final class PublishInstagramPhoto
         }
 
         $published = $publishedAt
-            ? now()->parse((string) $publishedAt)
+            ? CarbonImmutable::parse((string) $publishedAt)
             : now();
 
         $publication->forceFill([
