@@ -19,6 +19,9 @@ final class BuildTenantSmmBriefing
         private readonly RefreshSocialLearningPatterns $learning,
         private readonly BuildTenantAudienceIntelligence $audience,
         private readonly TenantContentFatigue $fatigue,
+        private readonly BuildTenantSeasonalityIntelligence $seasonality,
+        private readonly BuildTenantTrendIntelligence $trends,
+        private readonly BuildTenantCampaignContext $campaigns,
         private readonly BuildTenantAgentHealth $agentHealth,
     ) {}
 
@@ -140,6 +143,9 @@ final class BuildTenantSmmBriefing
         $settings = $tenant->settings()->first();
         $audienceIntelligence = $this->audience->forPlanner($tenant);
         $contentFatigue = $this->fatigue->forPlanner($tenant);
+        $seasonalityIntelligence = $this->seasonality->forPlanner($tenant);
+        $trendIntelligence = $this->trends->forPlanner($tenant);
+        $campaignContext = $this->campaigns->dashboard($tenant);
         $agentHealth = ($settings?->agent_health_enabled ?? true)
             ? $this->agentHealth->build($tenant)
             : [
@@ -232,6 +238,9 @@ final class BuildTenantSmmBriefing
             ])->values()->all(),
             'audience_intelligence' => $audienceIntelligence,
             'content_fatigue' => $contentFatigue,
+            'seasonality_intelligence' => $seasonalityIntelligence,
+            'trend_intelligence' => $trendIntelligence,
+            'campaign_context' => $campaignContext,
             'conversation_intelligence' => $conversationIntelligence,
             'agent_health' => $agentHealth,
             'operations' => [
@@ -268,6 +277,9 @@ final class BuildTenantSmmBriefing
                 'low_confidence_is_exploratory' => true,
                 'audience_patterns_are_content_level_not_demographic' => true,
                 'fatigue_high_similarity_requires_diversification' => true,
+                'trend_evidence_is_inspiration_not_business_fact' => true,
+                'seasonality_is_context_not_operational_availability' => true,
+                'campaign_never_overrides_downstream_safety' => true,
                 'agent_health_is_diagnostic_not_authority' => true,
                 'objective' => 'sustainable organic social performance and useful brand content',
             ],
