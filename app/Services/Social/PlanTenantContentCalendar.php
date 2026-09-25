@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services\Social;
 
 use App\Models\SmmDirectorRun;
+use App\Models\SocialCampaignPlan;
 use App\Models\SocialContentCalendarPlan;
 use App\Models\SocialContentDraft;
 use App\Models\SocialContentGenerationRun;
@@ -48,6 +49,16 @@ final class PlanTenantContentCalendar
             ->orderBy('id')
             ->get()
             ->unique('draft_group_uuid')
+            ->sortBy(function (SocialContentDraft $draft): array {
+                $source = is_array($draft->source_snapshot) ? $draft->source_snapshot : [];
+                $direction = is_array($source['direction'] ?? null) ? $source['direction'] : [];
+
+                return [
+                    isset($direction['campaign_sequence']) ? 0 : 1,
+                    (int) ($direction['campaign_sequence'] ?? PHP_INT_MAX),
+                    (int) $draft->id,
+                ];
+            })
             ->values();
 
         if ($approvedDrafts->isEmpty()) {
@@ -58,10 +69,22 @@ final class PlanTenantContentCalendar
             ? $directorRun->result['schedule_guidance']
             : [];
 
-        $recommendedPerWeek = max(
+        $campaign = SocialCampaignPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('smm_director_run_id', $directorRun->id)
+            ->where('status', 'active')
+            ->withCount('items')
+            ->latest('id')
+            ->first();
+
+        $directorRecommended = max(
             3,
             min(7, (int) ($guidance['recommended_posts_per_week'] ?? 3)),
         );
+
+        $recommendedPerWeek = $campaign
+            ? max(3, min(7, (int) $campaign->items_count))
+            : $directorRecommended;
 
         $drafts = $approvedDrafts
             ->take(min($recommendedPerWeek, $approvedDrafts->count()))
@@ -124,6 +147,8 @@ final class PlanTenantContentCalendar
             $slots,
             $patterns,
             $guidance,
+            $campaign,
+            $directorRecommended,
             $recommendedPerWeek,
             $startsOn,
             $endsOn,
@@ -155,12 +180,25 @@ final class PlanTenantContentCalendar
                     'generation_run_id' => $generationRun->id,
                     'approved_draft_count' => $drafts->count(),
                     'recommended_posts_per_week' => $recommendedPerWeek,
+                    'director_recommended_posts_per_week' => $directorRecommended,
+                    'campaign_id' => $campaign?->id,
+                    'campaign_uuid' => $campaign?->uuid,
+                    'campaign_items' => $campaign?->items_count,
                     'learned_slots' => collect($slots)->where('source', 'learned')->count(),
                     'baseline_slots' => collect($slots)->where('source', 'baseline')->count(),
                 ],
                 'planning_snapshot' => [
                     'approved_draft_ids' => $draftIds,
                     'director_schedule_guidance' => $guidance,
+                    'campaign' => $campaign ? [
+                        'id' => $campaign->id,
+                        'uuid' => $campaign->uuid,
+                        'name' => $campaign->name,
+                        'objective' => $campaign->objective,
+                        'confidence' => $campaign->confidence,
+                        'items' => $campaign->items_count,
+                    ] : null,
+                    'cadence_source' => $campaign ? 'campaign' : 'director',
                     'posting_window_patterns' => $patterns
                         ->take(20)
                         ->map(static fn (SocialLearningPattern $pattern): array => [
@@ -388,7 +426,7 @@ final class PlanTenantContentCalendar
         $parts = [
             "Planned {$planned} Critic-approved draft".($planned === 1 ? '' : 's').
             " for the next 7 days.",
-            "The latest Director recommends {$recommended} posts per week.",
+            "The active campaign/director cadence targets {$recommended} posts per week.",
         ];
 
         if ($planned < $recommended) {
