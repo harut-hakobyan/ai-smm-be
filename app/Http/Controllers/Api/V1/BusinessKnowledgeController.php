@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\BusinessKnowledgeItem;
 use App\Models\Tenant;
+use App\Services\Social\ImportWebsiteKnowledgeCandidates;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -22,12 +23,33 @@ final class BusinessKnowledgeController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $profile = $tenant->businessProfile()->first();
+
         return response()->json([
             'data' => [
                 'items' => $items->map(fn (BusinessKnowledgeItem $item): array => $this->serialize($item)),
                 'kinds' => BusinessKnowledgeItem::KINDS,
+                'website' => $profile?->website,
             ],
         ]);
+    }
+
+    public function importWebsite(
+        Request $request,
+        Tenant $tenant,
+        ImportWebsiteKnowledgeCandidates $importer,
+    ): JsonResponse {
+        $this->authorizeWrite($request, $tenant);
+
+        try {
+            $result = $importer->import($tenant, $request->user());
+        } catch (\Throwable $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        return response()->json(['data' => $result]);
     }
 
     public function store(Request $request, Tenant $tenant): JsonResponse

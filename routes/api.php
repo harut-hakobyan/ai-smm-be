@@ -59,6 +59,8 @@ Route::prefix('v1')->group(function (): void {
             Route::get('business-profile', [BusinessProfileController::class, 'show']);
             Route::put('business-profile', [BusinessProfileController::class, 'update']);
             Route::get('business-knowledge', [BusinessKnowledgeController::class, 'index']);
+            Route::post('business-knowledge/import-website', [BusinessKnowledgeController::class, 'importWebsite'])
+                ->middleware('throttle:3,1');
             Route::post('business-knowledge', [BusinessKnowledgeController::class, 'store']);
             Route::put('business-knowledge/{knowledgeItem}', [BusinessKnowledgeController::class, 'update']);
             Route::delete('business-knowledge/{knowledgeItem}', [BusinessKnowledgeController::class, 'destroy']);
