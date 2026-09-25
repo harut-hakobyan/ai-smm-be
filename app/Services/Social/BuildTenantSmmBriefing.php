@@ -13,7 +13,12 @@ use Illuminate\Support\Collection;
 
 final class BuildTenantSmmBriefing
 {
-    public function __construct(private readonly RefreshSocialLearningPatterns $learning) {}
+    public function __construct(
+        private readonly RefreshSocialLearningPatterns $learning,
+        private readonly BuildTenantAudienceIntelligence $audience,
+        private readonly BuildTenantContentFatigue $fatigue,
+        private readonly BuildTenantAgentHealth $agentHealth,
+    ) {}
 
     /** @return array<string,mixed> */
     public function build(Tenant $tenant, int $days = 60): array
@@ -73,6 +78,10 @@ final class BuildTenantSmmBriefing
             ->latest('classified_at')
             ->limit(500)
             ->get();
+
+        $audienceIntelligence = $this->audience->build($tenant, max(60, $days));
+        $contentFatigue = $this->fatigue->build($tenant, min(90, max(30, $days)));
+        $agentHealth = $this->agentHealth->build($tenant, 30);
 
         $conversationIntelligence = [
             'total_signals' => $conversationSignals->count(),
@@ -198,6 +207,9 @@ final class BuildTenantSmmBriefing
                 'confidence' => $pattern->confidence,
             ])->values()->all(),
             'conversation_intelligence' => $conversationIntelligence,
+            'audience_intelligence' => $audienceIntelligence,
+            'content_fatigue' => $contentFatigue,
+            'agent_health' => $agentHealth,
             'recent_content' => $media->take(24)->map(
                 fn (SocialMediaItem $item): array => [
                     'format' => $this->format($item),
@@ -217,6 +229,7 @@ final class BuildTenantSmmBriefing
                 'autopilot_allowed' => false,
                 'low_confidence_is_exploratory' => true,
                 'objective' => 'sustainable organic social performance and useful brand content',
+                'decision_policy' => 'Prefer measured medium/high-confidence evidence; use low-confidence signals only for exploration; actively diversify high-fatigue concepts.',
             ],
         ];
     }
