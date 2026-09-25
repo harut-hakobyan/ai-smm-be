@@ -1,0 +1,185 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services\Social;
+
+use App\Models\SocialLearningPattern;
+use App\Models\SocialMediaItem;
+use App\Models\Tenant;
+use Illuminate\Support\Collection;
+
+final class BuildTenantSmmBriefing
+{
+    public function __construct(private readonly RefreshSocialLearningPatterns $learning) {}
+
+    /** @return array<string,mixed> */
+    public function build(Tenant $tenant, int $days = 60): array
+    {
+        $latestLearning = SocialLearningPattern::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('platform', 'instagram')
+            ->max('refreshed_at');
+
+        if ($latestLearning === null || now()->parse($latestLearning)->lt(now()->subDay())) {
+            $this->learning->refresh($tenant);
+        }
+
+        $profile = $tenant->businessProfile()->first();
+        $connection = $tenant->socialConnections()
+            ->where('platform', 'instagram')
+            ->where('status', 'active')
+            ->first();
+
+        $media = SocialMediaItem::query()
+            ->with('latestInsight')
+            ->where('tenant_id', $tenant->id)
+            ->where('platform', 'instagram')
+            ->where('published_at', '>=', now()->subDays(max(1, $days)))
+            ->latest('published_at')
+            ->limit(120)
+            ->get();
+
+        $measured = $media
+            ->filter(static fn (SocialMediaItem $item): bool => $item->latestInsight !== null)
+            ->values();
+
+        $totalReach = (int) $measured->sum(
+            fn (SocialMediaItem $item): int => (int) ($item->latestInsight?->reach ?? 0),
+        );
+
+        $patterns = SocialLearningPattern::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('platform', 'instagram')
+            ->orderByRaw("CASE confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC")
+            ->orderByDesc('signal_score')
+            ->limit(24)
+            ->get();
+
+        return [
+            'tenant' => [
+                'id' => $tenant->id,
+                'name' => $tenant->name,
+                'timezone' => $tenant->timezone,
+            ],
+            'business' => [
+                'name' => $profile?->business_name,
+                'industry' => $profile?->industry,
+                'description' => $profile?->description,
+                'website' => $profile?->website,
+                'city' => $profile?->city,
+                'languages' => $profile?->languages ?? [],
+                'goals' => $profile?->goals ?? [],
+                'brand_tone' => $profile?->brand_tone,
+            ],
+            'instagram' => [
+                'connected' => $connection !== null,
+                'username' => $connection?->username,
+                'account_type' => $connection?->profile_data['account_type'] ?? null,
+                'last_synced_at' => $connection?->last_synced_at?->toIso8601String(),
+            ],
+            'performance' => [
+                'window_days' => $days,
+                'media_count' => $media->count(),
+                'measured_media_count' => $measured->count(),
+                'total_reach' => $totalReach,
+                'total_views' => (int) $measured->sum(
+                    fn (SocialMediaItem $item): int => (int) ($item->latestInsight?->views ?? 0),
+                ),
+                'total_interactions' => (int) $measured->sum(
+                    fn (SocialMediaItem $item): int => (int) ($item->latestInsight?->total_interactions ?? 0),
+                ),
+                'saved' => (int) $measured->sum(
+                    fn (SocialMediaItem $item): int => (int) ($item->latestInsight?->saved ?? 0),
+                ),
+                'shares' => (int) $measured->sum(
+                    fn (SocialMediaItem $item): int => (int) ($item->latestInsight?->shares ?? 0),
+                ),
+                'learning_ready' => $measured->count() >= 10 && $totalReach >= 500,
+                'by_format' => $this->grouped($measured, $tenant, 'format'),
+                'by_posting_window' => $this->grouped($measured, $tenant, 'posting_window'),
+            ],
+            'learning_patterns' => $patterns->map(static fn (SocialLearningPattern $pattern): array => [
+                'dimension' => $pattern->dimension,
+                'value' => $pattern->value,
+                'sample_size' => $pattern->sample_size,
+                'total_reach' => $pattern->total_reach,
+                'average_reach' => $pattern->average_reach,
+                'average_engagement_rate' => $pattern->average_engagement_rate,
+                'average_save_rate' => $pattern->average_save_rate,
+                'average_share_rate' => $pattern->average_share_rate,
+                'signal_score' => $pattern->signal_score,
+                'confidence' => $pattern->confidence,
+            ])->values()->all(),
+            'recent_content' => $media->take(24)->map(
+                fn (SocialMediaItem $item): array => [
+                    'format' => $this->format($item),
+                    'caption' => mb_substr(trim((string) $item->caption), 0, 600),
+                    'published_at' => $item->published_at?->toIso8601String(),
+                    'reach' => $item->latestInsight?->reach,
+                    'views' => $item->latestInsight?->views,
+                    'total_interactions' => $item->latestInsight?->total_interactions,
+                    'saved' => $item->latestInsight?->saved,
+                    'shares' => $item->latestInsight?->shares,
+                    'permalink' => $item->permalink,
+                ],
+            )->values()->all(),
+            'rules' => [
+                'shadow_mode' => true,
+                'publishing_allowed' => false,
+                'autopilot_allowed' => false,
+                'low_confidence_is_exploratory' => true,
+                'objective' => 'sustainable organic social performance and useful brand content',
+            ],
+        ];
+    }
+
+    /**
+     * @param Collection<int,SocialMediaItem> $media
+     * @return list<array<string,mixed>>
+     */
+    private function grouped(Collection $media, Tenant $tenant, string $dimension): array
+    {
+        return $media
+            ->groupBy(function (SocialMediaItem $item) use ($tenant, $dimension): string {
+                if ($dimension === 'format') {
+                    return $this->format($item);
+                }
+                return $item->published_at
+                    ? $item->published_at->setTimezone($tenant->timezone)->format('N-H')
+                    : 'unknown';
+            })
+            ->filter(static fn (Collection $group, string $value): bool => $value !== 'unknown')
+            ->map(function (Collection $group, string $value): array {
+                $reach = (int) $group->sum(
+                    fn (SocialMediaItem $item): int => (int) ($item->latestInsight?->reach ?? 0),
+                );
+                $interactions = (int) $group->sum(
+                    fn (SocialMediaItem $item): int => (int) ($item->latestInsight?->total_interactions ?? 0),
+                );
+
+                return [
+                    'value' => $value,
+                    'sample_size' => $group->count(),
+                    'average_reach' => $group->count() ? (int) round($reach / $group->count()) : 0,
+                    'total_reach' => $reach,
+                    'average_engagement_rate' => $reach > 0
+                        ? round(($interactions / $reach) * 100, 3)
+                        : null,
+                ];
+            })
+            ->sortByDesc(fn (array $row): array => [$row['average_reach'], $row['sample_size']])
+            ->values()
+            ->all();
+    }
+
+    private function format(SocialMediaItem $item): string
+    {
+        if (strtoupper((string) $item->media_product_type) === 'REELS') {
+            return 'reel';
+        }
+        if (strtoupper((string) $item->media_type) === 'CAROUSEL_ALBUM') {
+            return 'carousel';
+        }
+        return 'photo';
+    }
+}
