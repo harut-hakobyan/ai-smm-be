@@ -39,8 +39,14 @@ final class AnalyzeTenantSourceVideosCommand extends Command
             )
             ->latest('id')
             ->limit($limit * 10)
+            ->with('tenant.settings')
             ->get()
             ->filter(static function (SocialSourceAsset $asset): bool {
+                if ($asset->tenant?->settings
+                    && ! $asset->tenant->settings->agentEnabled('reel_intelligence')) {
+                    return false;
+                }
+
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
                 $profile = is_array($metadata['video_profile'] ?? null)

@@ -36,6 +36,7 @@ final class AnalyzeTenantSourceVideoJob implements ShouldQueue
         }
 
         $asset = SocialSourceAsset::query()
+            ->with('tenant.settings')
             ->where('tenant_id', $this->tenantId)
             ->where('status', 'active')
             ->where('ai_enabled', true)
@@ -43,7 +44,9 @@ final class AnalyzeTenantSourceVideoJob implements ShouldQueue
             ->whereKey($this->assetId)
             ->first();
 
-        if (! $asset) {
+        if (! $asset
+            || ($asset->tenant?->settings
+                && ! $asset->tenant->settings->agentEnabled('reel_intelligence'))) {
             return;
         }
 

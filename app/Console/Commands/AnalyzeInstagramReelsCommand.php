@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 use App\Jobs\AnalyzeSocialMediaVideoJob;
 use App\Models\SocialConnection;
 use App\Models\SocialMediaItem;
+use App\Models\Tenant;
 use Illuminate\Console\Command;
 
 final class AnalyzeInstagramReelsCommand extends Command
@@ -43,6 +44,11 @@ final class AnalyzeInstagramReelsCommand extends Command
         $queued = 0;
 
         foreach ($tenantIds as $tenantId) {
+            $tenant = Tenant::query()->with('settings')->find((int) $tenantId);
+            if (! $tenant || ($tenant->settings && ! $tenant->settings->agentEnabled('reel_intelligence'))) {
+                continue;
+            }
+
             $media = SocialMediaItem::query()
                 ->where('tenant_id', (int) $tenantId)
                 ->where('platform', 'instagram')

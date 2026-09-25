@@ -23,7 +23,9 @@ final class ProcessConversationIntelligence
         $event->loadMissing(['tenant.settings', 'tenant.businessProfile']);
 
         $settings = $event->tenant?->settings;
-        if (! $settings || $settings->conversation_intelligence_enabled !== true) {
+        if (! $settings
+            || $settings->conversation_intelligence_enabled !== true
+            || ! $settings->agentEnabled('conversation_intelligence')) {
             $event->forceFill([
                 'processing_status' => 'disabled',
                 'processing_error' => null,
@@ -93,7 +95,8 @@ final class ProcessConversationIntelligence
                     'rules' => [
                         'sender_identity_not_provided' => true,
                         'auto_reply_allowed' => false,
-                        'reply_draft_enabled' => $settings->reply_drafts_enabled === true,
+                        'reply_draft_enabled' => $settings->reply_drafts_enabled === true
+                            && $settings->agentEnabled('reply_drafts'),
                     ],
                 ],
                 (string) config('social.openai.conversation.model', 'gpt-5.6'),
@@ -134,7 +137,8 @@ final class ProcessConversationIntelligence
                 ],
             );
 
-            if ($settings->reply_drafts_enabled === true) {
+            if ($settings->reply_drafts_enabled === true
+                && $settings->agentEnabled('reply_drafts')) {
                 $replyStatus = in_array(
                     $reply['status'] ?? null,
                     ['draft', 'needs_human', 'no_reply'],

@@ -9,13 +9,17 @@ use App\Models\SmmDirectorRun;
 use App\Models\SocialCampaignPlan;
 use App\Models\SocialCampaignPlanRun;
 use App\Models\Tenant;
+use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class SocialCampaignPlanController extends Controller
 {
-    public function show(Tenant $tenant): JsonResponse
-    {
+    public function show(
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
+        $resolved = $capabilities->resolve($tenant);
         $active = SocialCampaignPlan::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
@@ -30,7 +34,7 @@ final class SocialCampaignPlanController extends Controller
 
         return response()->json([
             'data' => [
-                'enabled' => config('social.openai.campaign.enabled') === true,
+                'enabled' => ($resolved['stages']['campaign_planner'] ?? false) === true,
                 'model' => (string) config(
                     'social.openai.campaign.model',
                     config('social.openai.director.model', 'gpt-5.6'),
@@ -41,9 +45,13 @@ final class SocialCampaignPlanController extends Controller
         ]);
     }
 
-    public function plan(Request $request, Tenant $tenant): JsonResponse
-    {
+    public function plan(
+        Request $request,
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
         $this->ensureCanManage($request, $tenant);
+        $resolved = $capabilities->resolve($tenant);
 
         abort_unless(
             filled(config('social.openai.api_key')),
@@ -51,9 +59,9 @@ final class SocialCampaignPlanController extends Controller
             'OpenAI API key is not configured.',
         );
         abort_unless(
-            config('social.openai.campaign.enabled') === true,
+            ($resolved['stages']['campaign_planner'] ?? false) === true,
             422,
-            'Campaign Planner is disabled.',
+            'Campaign Planner is disabled for this tenant.',
         );
 
         $director = SmmDirectorRun::query()

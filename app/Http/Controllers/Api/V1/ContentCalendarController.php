@@ -55,8 +55,16 @@ final class ContentCalendarController extends Controller
         Request $request,
         Tenant $tenant,
         PlanTenantContentCalendar $planner,
+        ResolveTenantSmmCapabilities $capabilities,
     ): JsonResponse {
         $this->ensureCanManage($request, $tenant);
+        $resolved = $capabilities->resolve($tenant);
+
+        abort_unless(
+            ($resolved['stages']['calendar'] ?? false) === true,
+            422,
+            'Calendar Planner is disabled for this tenant.',
+        );
 
         $force = filter_var($request->input('force', false), FILTER_VALIDATE_BOOL);
 

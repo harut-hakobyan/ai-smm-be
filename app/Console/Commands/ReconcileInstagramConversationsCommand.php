@@ -39,7 +39,11 @@ final class ReconcileInstagramConversationsCommand extends Command
         ];
 
         foreach ($connections as $connection) {
-            if ($connection->tenant?->settings?->conversation_intelligence_enabled !== true) {
+            $settings = $connection->tenant?->settings;
+
+            if (! $settings
+                || $settings->conversation_intelligence_enabled !== true
+                || ! $settings->agentEnabled('conversation_intelligence')) {
                 continue;
             }
 

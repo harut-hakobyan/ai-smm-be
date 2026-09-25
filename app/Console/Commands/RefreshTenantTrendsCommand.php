@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 
 use App\Jobs\RefreshTenantTrendIntelligenceJob;
 use App\Models\SocialConnection;
+use App\Models\Tenant;
 use Illuminate\Console\Command;
 
 final class RefreshTenantTrendsCommand extends Command
@@ -37,11 +38,19 @@ final class RefreshTenantTrendsCommand extends Command
             ->unique()
             ->values();
 
+        $queued = 0;
+
         foreach ($tenantIds as $tenantId) {
+            $tenant = Tenant::query()->with('settings')->find((int) $tenantId);
+            if (! $tenant || ($tenant->settings && ! $tenant->settings->agentEnabled('trend_intelligence'))) {
+                continue;
+            }
+
             RefreshTenantTrendIntelligenceJob::dispatch((int) $tenantId);
+            $queued++;
         }
 
-        $this->info('Queued '.$tenantIds->count().' tenant trend refresh job(s).');
+        $this->info('Queued '.$queued.' tenant trend refresh job(s).');
 
         return self::SUCCESS;
     }

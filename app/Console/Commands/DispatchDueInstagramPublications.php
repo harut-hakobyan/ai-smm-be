@@ -46,7 +46,11 @@ final class DispatchDueInstagramPublications extends Command
 
         $query->chunkById(100, function ($items) use (&$dispatched): void {
             foreach ($items as $item) {
-                if ($item->tenant?->settings?->publishing_enabled !== true) {
+                $settings = $item->tenant?->settings;
+
+                if (! $settings
+                    || $settings->publishing_enabled !== true
+                    || ! $settings->agentEnabled('publisher')) {
                     continue;
                 }
 

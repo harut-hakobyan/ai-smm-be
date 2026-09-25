@@ -51,9 +51,11 @@ final class EvaluateTenantSocialExperiments
         }
 
         $experiment->loadMissing('variants');
-        $tenant = Tenant::query()->find($experiment->tenant_id);
+        $tenant = Tenant::query()->with('settings')->find($experiment->tenant_id);
 
-        if (! $tenant || $experiment->variants->count() !== 2) {
+        if (! $tenant
+            || ($tenant->settings && ! $tenant->settings->agentEnabled('experiments'))
+            || $experiment->variants->count() !== 2) {
             return false;
         }
 

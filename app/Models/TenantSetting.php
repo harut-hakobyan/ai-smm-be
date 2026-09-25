@@ -7,10 +7,27 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 final class TenantSetting extends Model
 {
+    public const AGENT_KEYS = [
+        'learning',
+        'director',
+        'campaign_planner',
+        'creator',
+        'critic',
+        'calendar',
+        'visual_creator',
+        'visual_critic',
+        'trend_intelligence',
+        'reel_intelligence',
+        'experiments',
+        'conversation_intelligence',
+        'reply_drafts',
+        'approval_gate',
+        'publisher',
+    ];
     protected $fillable = [
         'tenant_id', 'autopilot_enabled', 'publishing_enabled',
         'conversation_intelligence_enabled', 'reply_drafts_enabled', 'reply_sending_enabled',
-        'approval_mode', 'default_languages',
+        'approval_mode', 'default_languages', 'agent_overrides',
     ];
 
     protected $attributes = [
@@ -31,7 +48,26 @@ final class TenantSetting extends Model
             'reply_drafts_enabled' => 'boolean',
             'reply_sending_enabled' => 'boolean',
             'default_languages' => 'array',
+            'agent_overrides' => 'array',
         ];
+    }
+
+    public function agentEnabled(string $agent, bool $default = true): bool
+    {
+        if (! in_array($agent, self::AGENT_KEYS, true)) {
+            return $default;
+        }
+
+        $overrides = is_array($this->agent_overrides)
+            ? $this->agent_overrides
+            : [];
+
+        if (! $default) {
+            return false;
+        }
+
+        return ! array_key_exists($agent, $overrides)
+            || $overrides[$agent] === true;
     }
 
     public function tenant(): BelongsTo { return $this->belongsTo(Tenant::class); }

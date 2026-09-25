@@ -33,10 +33,12 @@ final class PlanTenantSocialExperimentJob implements ShouldQueue
         }
 
         $tenant = Tenant::query()
+            ->with('settings')
             ->where('status', 'active')
             ->find($this->tenantId);
 
-        if (! $tenant) {
+        if (! $tenant
+            || ($tenant->settings && ! $tenant->settings->agentEnabled('experiments'))) {
             return;
         }
 

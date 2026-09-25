@@ -53,7 +53,8 @@ final class VisualAssetController extends Controller
                 'mode' => $resolved['mode'],
                 'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
                 'publishing_allowed' => $resolved['approved_publishing_allowed'],
-                'enabled' => config('social.openai.visual.enabled') === true,
+                'enabled' => ($resolved['stages']['visual_creator'] ?? false) === true
+                    && ($resolved['stages']['visual_critic'] ?? false) === true,
                 'image_model' => (string) config(
                     'social.openai.visual.image_model',
                     'gpt-image-2.5-sunburst',
@@ -79,9 +80,14 @@ final class VisualAssetController extends Controller
             'OpenAI API key is not configured.',
         );
         abort_unless(
-            config('social.openai.visual.enabled') === true,
+            ($resolved['stages']['visual_creator'] ?? false) === true,
             422,
-            'Visual Creator is disabled.',
+            'Visual Creator is disabled for this tenant.',
+        );
+        abort_unless(
+            ($resolved['stages']['visual_critic'] ?? false) === true,
+            422,
+            'Visual Critic is disabled for this tenant.',
         );
 
         $plan = SocialContentCalendarPlan::query()

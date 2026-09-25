@@ -195,7 +195,12 @@ final class RunTenantAutopilotJob implements ShouldQueue
     ): array {
         return match ($step->stage) {
             'instagram_sync' => $this->syncInstagram($tenant, $instagramSync),
-            'learning' => $this->refreshLearning($tenant, $learning, $experiments),
+            'learning' => $this->refreshLearning(
+                $tenant,
+                $resolved,
+                $learning,
+                $experiments,
+            ),
             'director' => $this->runDirector(
                 $tenant,
                 $run,
@@ -219,6 +224,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'calendar' => $this->runCalendar(
                 $tenant,
                 $run,
+                $resolved,
                 $calendarPlanner,
             ),
             'visual' => $this->runVisuals(
@@ -276,12 +282,22 @@ final class RunTenantAutopilotJob implements ShouldQueue
     /** @return array<string,mixed> */
     private function refreshLearning(
         Tenant $tenant,
+        array $resolved,
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
     ): array {
+        if (($resolved['stages']['learning'] ?? false) !== true) {
+            return [
+                '_step_status' => 'skipped',
+                'reason' => 'Learning agent is disabled for this tenant.',
+            ];
+        }
+
         return [
             'learning' => $learning->refresh($tenant),
-            'experiments' => $experiments->evaluateAll((int) $tenant->id),
+            'experiments' => ($resolved['stages']['experiments'] ?? false) === true
+                ? $experiments->evaluateAll((int) $tenant->id)
+                : ['status' => 'skipped', 'reason' => 'Experiment Agent is disabled.'],
         ];
     }
 
@@ -469,8 +485,12 @@ final class RunTenantAutopilotJob implements ShouldQueue
     private function runCalendar(
         Tenant $tenant,
         SocialAutopilotRun $autopilotRun,
+        array $resolved,
         PlanTenantContentCalendar $planner,
     ): array {
+        if (($resolved['stages']['calendar'] ?? false) !== true) {
+            throw new RuntimeException('Calendar Planner is disabled for this tenant.');
+        }
         $expectedDirector = $this->stepValue(
             $autopilotRun,
             'director',
@@ -606,6 +626,11 @@ final class RunTenantAutopilotJob implements ShouldQueue
         ValidateTenantPublishableVisual $visualValidator,
     ): array {
         $mode = (string) $resolved['mode'];
+
+        if (in_array($mode, ['approval', 'autopilot'], true)
+            && ($resolved['stages']['approval_gate'] ?? false) !== true) {
+            throw new RuntimeException('Approval Gate is disabled for this tenant.');
+        }
         $calendarPlanId = $this->stepValue(
             $autopilotRun,
             'calendar',

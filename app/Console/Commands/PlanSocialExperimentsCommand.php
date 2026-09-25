@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 use App\Jobs\PlanTenantSocialExperimentJob;
 use App\Models\SocialConnection;
 use App\Models\SocialExperiment;
+use App\Models\Tenant;
 use Illuminate\Console\Command;
 
 final class PlanSocialExperimentsCommand extends Command
@@ -41,6 +42,11 @@ final class PlanSocialExperimentsCommand extends Command
         $queued = 0;
 
         foreach ($tenantIds as $tenantId) {
+            $tenant = Tenant::query()->with('settings')->find((int) $tenantId);
+            if (! $tenant || ($tenant->settings && ! $tenant->settings->agentEnabled('experiments'))) {
+                continue;
+            }
+
             $running = SocialExperiment::query()
                 ->where('tenant_id', (int) $tenantId)
                 ->where('status', 'running')

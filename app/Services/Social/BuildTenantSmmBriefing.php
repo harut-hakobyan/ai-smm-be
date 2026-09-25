@@ -93,10 +93,15 @@ final class BuildTenantSmmBriefing
         $audienceIntelligence = $this->audience->build($tenant, max(60, $days));
         $contentFatigue = $this->fatigue->build($tenant, min(90, max(30, $days)));
         $visualIntelligence = $this->visualIntelligence->build($tenant, max(60, $days));
-        $reelIntelligence = $this->reelIntelligence->build(
-            $tenant,
-            (int) config('social.openai.reels.learning_window_days', 120),
-        );
+        $reelIntelligence = ($operating['stages']['reel_intelligence'] ?? false) === true
+            ? $this->reelIntelligence->build(
+                $tenant,
+                (int) config('social.openai.reels.learning_window_days', 120),
+            )
+            : [
+                'enabled' => false,
+                'reason' => 'Reel Intelligence is disabled for this tenant.',
+            ];
         $publicationPerformanceIntelligence = $this->publicationPerformance->build(
             $tenant,
             max(60, $days),
@@ -195,6 +200,9 @@ final class BuildTenantSmmBriefing
                         'seasonal_fit' => $profile['seasonal_fit'] ?? [],
                         'occasion_fit' => $profile['occasion_fit'] ?? [],
                         'seasonal_signals' => $profile['seasonal_signals'] ?? [],
+                        'domain_summary' => $profile['domain_summary'] ?? null,
+                        'business_entities' => $profile['business_entities'] ?? [],
+                        'business_attributes' => $profile['business_attributes'] ?? [],
                         'usage_count' => (int) $asset->usage_count,
                         'last_used_at' => $asset->last_used_at?->toIso8601String(),
                         'profile_confidence' => $profile['confidence'] ?? null,
@@ -227,6 +235,9 @@ final class BuildTenantSmmBriefing
                         'seasonal_fit' => $profile['seasonal_fit'] ?? [],
                         'occasion_fit' => $profile['occasion_fit'] ?? [],
                         'seasonal_signals' => $profile['seasonal_signals'] ?? [],
+                        'domain_summary' => $profile['domain_summary'] ?? null,
+                        'business_entities' => $profile['business_entities'] ?? [],
+                        'business_attributes' => $profile['business_attributes'] ?? [],
                         'summary' => $profile['summary'] ?? null,
                         'tags' => $profile['tags'] ?? [],
                         'profile_confidence' => $profile['confidence'] ?? null,
@@ -258,7 +269,12 @@ final class BuildTenantSmmBriefing
         ];
 
         $seasonalityIntelligence = $this->seasonality->build($tenant, 365, 3);
-        $trendIntelligence = $this->trendIntelligence->build($tenant);
+        $trendIntelligence = ($operating['stages']['trend_intelligence'] ?? false) === true
+            ? $this->trendIntelligence->build($tenant)
+            : [
+                'enabled' => false,
+                'reason' => 'Trend Intelligence is disabled for this tenant.',
+            ];
         $scheduleIntelligence = $this->scheduleIntelligence->build($tenant, max(60, $days));
         $agentHealth = $this->agentHealth->build($tenant, 30);
 
@@ -310,7 +326,22 @@ final class BuildTenantSmmBriefing
             ],
         ];
 
-        $conversationIntelligence = [
+        if (($operating['stages']['experiments'] ?? false) !== true) {
+            $experimentIntelligence = [
+                'enabled' => false,
+                'reason' => 'Experiment Agent is disabled for this tenant.',
+                'active' => null,
+                'recent_results' => [],
+                'rules' => [
+                    'medium_high_confidence_can_inform_strategy' => false,
+                    'low_confidence_is_exploratory' => false,
+                    'single_variable_experiments_only' => true,
+                ],
+            ];
+        }
+
+        $conversationIntelligence = ($operating['stages']['conversation_intelligence'] ?? false) === true
+            ? [
             'total_signals' => $conversationSignals->count(),
             'questions' => $conversationSignals->where('is_question', true)->count(),
             'ready_to_contact' => $conversationSignals
@@ -364,7 +395,20 @@ final class BuildTenantSmmBriefing
                 'raw_messages_in_director_context' => false,
                 'sender_identity_in_director_context' => false,
             ],
-        ];
+        ]
+            : [
+                'enabled' => false,
+                'reason' => 'Conversation Intelligence is disabled for this tenant.',
+                'total_signals' => 0,
+                'questions' => 0,
+                'ready_to_contact' => 0,
+                'top_intents' => [],
+                'top_questions' => [],
+                'privacy' => [
+                    'raw_messages_in_director_context' => false,
+                    'sender_identity_in_director_context' => false,
+                ],
+            ];
 
         return [
             'tenant' => [
@@ -481,6 +525,7 @@ final class BuildTenantSmmBriefing
                 'objective' => 'sustainable organic social performance and useful brand content',
                 'decision_policy' => 'Prefer measured medium/high-confidence evidence; use low-confidence signals only for exploration; actively diversify high-fatigue concepts.',
                 'media_seasonality_rule' => 'Use asset seasonal_fit and occasion_fit together with seasonality_intelligence calendar timing. Treat them as creative suitability signals, never as proof of current events, weather, stock, offers or demand.',
+                'media_domain_rule' => 'Use tenant-specific business_entities and business_attributes to understand real source media. These are visual recognition hints with confidence, not verified inventory, availability, exact identity or business facts.',
             ],
         ];
     }
