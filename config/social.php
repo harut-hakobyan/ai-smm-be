@@ -46,6 +46,11 @@ return [
                 'SOCIAL_VISUAL_CRITIC_MODEL',
                 env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             ),
+            'intelligence_enabled' => (bool) env('SOCIAL_VISUAL_INTELLIGENCE_ENABLED', true),
+            'intelligence_model' => env(
+                'SOCIAL_VISUAL_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
         ],
     ],
     'instagram' => [
