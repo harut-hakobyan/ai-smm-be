@@ -14,7 +14,7 @@ final class RefreshSocialLearningCommand extends Command
 
     public function handle(RefreshSocialLearningPatterns $learning): int
     {
-        $query = Tenant::query()->where('status', 'active');
+        $query = Tenant::query()->with('settings')->where('status', 'active');
 
         if ($tenantId = $this->option('tenant')) {
             $query->whereKey((int) $tenantId);
@@ -23,6 +23,10 @@ final class RefreshSocialLearningCommand extends Command
         $total = 0;
 
         $query->orderBy('id')->each(function (Tenant $tenant) use ($learning, &$total): void {
+            if ($tenant->settings && ! $tenant->settings->agentEnabled('learning')) {
+                return;
+            }
+
             if (! $tenant->socialConnections()
                 ->where('platform', 'instagram')
                 ->where('status', 'active')
