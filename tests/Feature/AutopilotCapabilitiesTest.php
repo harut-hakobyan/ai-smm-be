@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\SocialConnection;
 use App\Models\Tenant;
 use App\Models\TenantSetting;
 use App\Services\Social\ResolveTenantSmmCapabilities;
@@ -16,6 +17,7 @@ final class AutopilotCapabilitiesTest extends TestCase
     public function test_manual_mode_when_autopilot_is_disabled(): void
     {
         $tenant = $this->tenant('manual');
+        $this->connectInstagram($tenant);
 
         TenantSetting::query()->create([
             'tenant_id' => $tenant->id,
@@ -38,6 +40,7 @@ final class AutopilotCapabilitiesTest extends TestCase
     public function test_draft_mode_stops_before_approval(): void
     {
         $tenant = $this->tenant('draft');
+        $this->connectInstagram($tenant);
 
         TenantSetting::query()->create([
             'tenant_id' => $tenant->id,
@@ -60,6 +63,7 @@ final class AutopilotCapabilitiesTest extends TestCase
     public function test_approval_mode_requires_human_approval(): void
     {
         $tenant = $this->tenant('approval');
+        $this->connectInstagram($tenant);
 
         TenantSetting::query()->create([
             'tenant_id' => $tenant->id,
@@ -82,6 +86,7 @@ final class AutopilotCapabilitiesTest extends TestCase
     public function test_autopilot_mode_still_respects_global_publish_kill_switch(): void
     {
         $tenant = $this->tenant('autopilot');
+        $this->connectInstagram($tenant);
 
         TenantSetting::query()->create([
             'tenant_id' => $tenant->id,
@@ -106,6 +111,23 @@ final class AutopilotCapabilitiesTest extends TestCase
         $this->assertTrue($allowed['approved_publishing_allowed']);
         $this->assertTrue($allowed['automatic_publishing_allowed']);
         $this->assertSame('publish', $allowed['stop_after']);
+    }
+
+    private function connectInstagram(Tenant $tenant): void
+    {
+        config()->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+
+        SocialConnection::query()->create([
+            'tenant_id' => $tenant->id,
+            'platform' => 'instagram',
+            'account_id' => 'ig-'.$tenant->id,
+            'username' => 'tenant_'.$tenant->id,
+            'access_token' => 'test-access-token',
+            'scopes' => ['instagram_business_content_publish'],
+            'status' => 'active',
+            'connected_at' => now(),
+            'token_expires_at' => now()->addDay(),
+        ]);
     }
 
     private function tenant(string $slug): Tenant
