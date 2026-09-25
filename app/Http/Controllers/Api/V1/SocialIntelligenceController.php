@@ -8,6 +8,7 @@ use App\Models\Tenant;
 use App\Services\Social\BuildTenantAgentHealth;
 use App\Services\Social\BuildTenantAudienceIntelligence;
 use App\Services\Social\BuildTenantContentFatigue;
+use App\Services\Social\BuildTenantVisualIntelligence;
 use Illuminate\Http\JsonResponse;
 
 final class SocialIntelligenceController extends Controller
@@ -16,12 +17,14 @@ final class SocialIntelligenceController extends Controller
         Tenant $tenant,
         BuildTenantAudienceIntelligence $audience,
         BuildTenantContentFatigue $fatigue,
+        BuildTenantVisualIntelligence $visual,
         BuildTenantAgentHealth $health,
     ): JsonResponse {
         return response()->json([
             'data' => [
                 'audience' => $audience->build($tenant),
                 'content_fatigue' => $fatigue->build($tenant),
+                'visual' => $visual->build($tenant),
                 'agent_health' => $health->build($tenant),
             ],
         ]);
