@@ -20,12 +20,18 @@ final class PlanTenantSocialCampaign
         private readonly RecordTenantAgentDecision $decisions,
     ) {}
 
-    public function plan(Tenant $tenant): SocialCampaignPlan
-    {
+    public function plan(
+        Tenant $tenant,
+        ?int $directorRunId = null,
+    ): SocialCampaignPlan {
         $director = SmmDirectorRun::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'completed')
             ->whereNotNull('result')
+            ->when(
+                $directorRunId !== null,
+                fn ($query) => $query->whereKey($directorRunId),
+            )
             ->latest('id')
             ->first();
 
