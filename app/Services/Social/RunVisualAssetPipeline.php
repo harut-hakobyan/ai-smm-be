@@ -113,8 +113,21 @@ final class RunVisualAssetPipeline
                 }
                 $latest = $asset->refresh();
 
-                if ($review->status === 'needs_revision') {
+                $maxRevisions = max(
+                    0,
+                    min(
+                        3,
+                        (int) config('social.openai.visual.max_revisions', 2),
+                    ),
+                );
+                $revisionAttempt = 0;
+
+                while ($review->status === 'needs_revision'
+                    && $revisionAttempt < $maxRevisions) {
+                    $revisionAttempt++;
                     $feedback = [
+                        'revision_attempt' => $revisionAttempt,
+                        'max_revisions' => $maxRevisions,
                         'rationale' => $review->rationale,
                         'issues' => $review->issues ?? [],
                         'suggestions' => $review->suggestions ?? [],
@@ -133,20 +146,21 @@ final class RunVisualAssetPipeline
                             $tenant,
                             $item,
                             $run,
-                            $asset,
+                            $latest,
                             $feedback,
                         );
-                        $this->reelCritic->review($tenant, $latest);
+                        $review = $this->reelCritic->review($tenant, $latest);
                     } else {
                         $latest = $this->creator->generate(
                             $tenant,
                             $item,
                             $run,
-                            $asset,
+                            $latest,
                             $feedback,
                         );
-                        $this->critic->review($tenant, $latest);
+                        $review = $this->critic->review($tenant, $latest);
                     }
+
                     $latest = $latest->refresh();
                 }
 
