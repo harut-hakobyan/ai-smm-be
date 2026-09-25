@@ -1,4 +1,5 @@
 <?php
+use App\Http\Controllers\Api\V1\ApprovalQueueController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\ContentDraftController;
@@ -50,6 +51,10 @@ Route::prefix('v1')->group(function (): void {
             Route::get('visual-assets', [VisualAssetController::class, 'index']);
             Route::post('visual-assets/generate', [VisualAssetController::class, 'generate']);
             Route::get('visual-assets/{asset}/file', [VisualAssetController::class, 'file']);
+            Route::get('approval-queue', [ApprovalQueueController::class, 'index']);
+            Route::post('approval-queue/{calendarItem}/approve', [ApprovalQueueController::class, 'approve']);
+            Route::post('approval-queue/{calendarItem}/request-changes', [ApprovalQueueController::class, 'requestChanges']);
+            Route::post('approval-queue/{calendarItem}/reject', [ApprovalQueueController::class, 'reject']);
 
             Route::get('social-connections', [SocialConnectionController::class, 'index']);
             Route::post('social-connections/instagram/connect', [InstagramOAuthController::class, 'connect']);
