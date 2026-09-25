@@ -22,6 +22,10 @@ final class InstagramOAuthController extends Controller
     {
         $this->ensureCanManageConnections($request, $tenant);
 
+        $validated = $request->validate([
+            'return_to' => ['nullable', 'in:/dashboard,/onboarding'],
+        ]);
+
         if (! $this->instagram->isConfigured()) {
             return response()->json([
                 'message' => 'Instagram OAuth is not configured on this server yet.',
@@ -35,6 +39,7 @@ final class InstagramOAuthController extends Controller
             'tenant_id' => $tenant->id,
             'user_id' => $request->user()->id,
             'provider' => 'instagram',
+            'return_to' => $validated['return_to'] ?? '/dashboard',
             'state_hash' => hash('sha256', $plainState),
             'expires_at' => $expiresAt,
         ]);
@@ -109,8 +114,12 @@ final class InstagramOAuthController extends Controller
 
             $tenant = Tenant::query()->findOrFail($oauthState->tenant_id);
 
+            $returnTo = in_array($oauthState->return_to, ['/dashboard', '/onboarding'], true)
+                ? $oauthState->return_to
+                : '/dashboard';
+
             return redirect()->away(
-                $frontend.'/dashboard?instagram=connected&workspace='.rawurlencode($tenant->slug),
+                $frontend.$returnTo.'?instagram=connected&workspace='.rawurlencode($tenant->slug),
             );
         } catch (Throwable $exception) {
             report($exception);

@@ -14,6 +14,7 @@ final class SocialOAuthState extends Model
         'tenant_id',
         'user_id',
         'provider',
+        'return_to',
         'state_hash',
         'expires_at',
         'consumed_at',
