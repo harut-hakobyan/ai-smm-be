@@ -1,0 +1,56 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Jobs;
+
+use App\Models\SocialSourceAsset;
+use App\Services\Social\AnalyzeTenantSourceVideo;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
+
+final class AnalyzeTenantSourceVideoJob implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 2;
+    public int $timeout = 300;
+
+    public function __construct(
+        public readonly int $tenantId,
+        public readonly int $assetId,
+    ) {}
+
+    public function middleware(): array
+    {
+        return [
+            (new WithoutOverlapping('tenant-source-video-'.$this->assetId))
+                ->expireAfter(360),
+        ];
+    }
+
+    public function handle(AnalyzeTenantSourceVideo $analyzer): void
+    {
+        if (config('social.openai.reels.intelligence_enabled') !== true) {
+            return;
+        }
+
+        $asset = SocialSourceAsset::query()
+            ->where('tenant_id', $this->tenantId)
+            ->where('status', 'active')
+            ->where('asset_type', 'video')
+            ->whereKey($this->assetId)
+            ->first();
+
+        if (! $asset) {
+            return;
+        }
+
+        $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+        if (is_array($metadata['video_profile'] ?? null)) {
+            return;
+        }
+
+        $analyzer->analyze($asset);
+    }
+}
