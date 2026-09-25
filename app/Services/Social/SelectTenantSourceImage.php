@@ -43,7 +43,12 @@ final class SelectTenantSourceImage
             ->filter(static function (SocialSourceAsset $asset): bool {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                return is_array($metadata['image_profile'] ?? null);
+                $profile = is_array($metadata['image_profile'] ?? null)
+                    ? $metadata['image_profile']
+                    : null;
+
+                return is_array($profile)
+                    && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceImage::PROFILE_VERSION;
             })
             ->map(function (SocialSourceAsset $asset) use ($draft): array {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
