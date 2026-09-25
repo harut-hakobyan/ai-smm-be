@@ -207,11 +207,13 @@ final class GenerateTenantReelAsset
                     'generated_at' => now(),
                 ]);
 
-                SocialSourceAsset::query()
-                    ->whereKey($source->id)
-                    ->increment('usage_count');
+                if ($supersedes === null) {
+                    SocialSourceAsset::query()
+                        ->whereKey($source->id)
+                        ->increment('usage_count');
 
-                $source->forceFill(['last_used_at' => now()])->save();
+                    $source->forceFill(['last_used_at' => now()])->save();
+                }
 
                 return $visual;
             } catch (Throwable $exception) {
