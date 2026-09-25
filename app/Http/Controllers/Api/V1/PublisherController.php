@@ -127,10 +127,13 @@ final class PublisherController extends Controller
         );
         abort_if($row->instagram_media_id !== null, 422, 'Publication is already linked to Instagram media.');
 
+        $reconcileOnly = $row->status === 'reconcile_required';
+
         $row->forceFill([
-            'status' => $row->status === 'reconcile_required'
-                ? 'reconcile_required'
-                : 'pending',
+            'status' => $reconcileOnly ? 'reconcile_required' : 'pending',
+            'instagram_container_id' => $reconcileOnly
+                ? $row->instagram_container_id
+                : null,
             'next_attempt_at' => null,
             'failed_at' => null,
             'last_error' => null,
