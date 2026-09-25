@@ -104,6 +104,7 @@ return [
         ),
         'graph_base_url' => env('INSTAGRAM_GRAPH_BASE_URL', 'https://graph.instagram.com'),
         'graph_version' => env('INSTAGRAM_GRAPH_VERSION', ''),
+        'reels_share_to_feed' => (bool) env('INSTAGRAM_REELS_SHARE_TO_FEED', true),
         'webhook_verify_token' => env('INSTAGRAM_WEBHOOK_VERIFY_TOKEN'),
         'scopes' => array_values(array_filter(array_map(
             'trim',
