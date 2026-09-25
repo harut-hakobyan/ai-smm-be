@@ -401,7 +401,12 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'generation_run_id',
         );
 
-        $plan = $planner->plan($tenant, true);
+        $plan = $planner->plan(
+            $tenant,
+            true,
+            $expectedDirector,
+            $expectedGeneration,
+        );
 
         if ((int) $plan->smm_director_run_id !== $expectedDirector
             || (int) $plan->generation_run_id !== $expectedGeneration) {
