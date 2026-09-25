@@ -16,3 +16,7 @@ Schedule::command('social:analyze-instagram-visuals --limit=12')
 Schedule::command('social:plan-experiments')
     ->dailyAt('04:40')
     ->withoutOverlapping(120);
+
+Schedule::command('social:evaluate-experiments')
+    ->cron('20 */6 * * *')
+    ->withoutOverlapping(120);
