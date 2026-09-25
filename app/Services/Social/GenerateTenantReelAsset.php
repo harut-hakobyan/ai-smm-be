@@ -330,6 +330,7 @@ final class GenerateTenantReelAsset
                 ...$command,
                 '-map', '[abase]',
                 '-c:a', 'aac',
+                '-ar', '48000',
                 '-b:a', '128k',
             ];
         } else {
