@@ -71,6 +71,12 @@ final class ConversationIntelligenceController extends Controller
                             true,
                         )
                         : false,
+                    'subscribed_fields' => $connection?->webhook_subscribed_fields ?? [],
+                    'subscription_checked_at' => $connection?->webhook_subscription_checked_at?->toIso8601String(),
+                    'last_webhook_at' => $connection?->last_webhook_at?->toIso8601String(),
+                    'last_reconciled_at' => $connection?->last_conversation_reconciled_at?->toIso8601String(),
+                    'reconcile_stats' => $connection?->conversation_reconcile_stats,
+                    'reconcile_error' => $connection?->conversation_reconcile_error,
                 ],
                 'stats' => [
                     'signals' => $signals->count(),

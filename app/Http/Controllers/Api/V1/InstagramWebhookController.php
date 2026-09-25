@@ -68,6 +68,8 @@ final class InstagramWebhookController extends Controller
                 continue;
             }
 
+            $connection->forceFill(['last_webhook_at' => now()])->save();
+
             foreach ($this->commentEvents($entry) as $event) {
                 if ($this->store($connection, $event)) {
                     $accepted++;

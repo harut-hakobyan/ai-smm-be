@@ -11,6 +11,8 @@ final class SocialConnection extends Model
     protected $fillable = [
         'tenant_id', 'platform', 'account_id', 'username', 'access_token', 'refresh_token',
         'scopes', 'profile_data', 'status', 'connected_at', 'token_expires_at', 'last_synced_at', 'sync_error',
+        'last_webhook_at', 'last_conversation_reconciled_at', 'conversation_reconcile_stats',
+        'conversation_reconcile_error', 'webhook_subscribed_fields', 'webhook_subscription_checked_at',
     ];
 
     protected $hidden = ['access_token', 'refresh_token'];
@@ -25,6 +27,11 @@ final class SocialConnection extends Model
             'connected_at' => 'immutable_datetime',
             'token_expires_at' => 'immutable_datetime',
             'last_synced_at' => 'immutable_datetime',
+            'last_webhook_at' => 'immutable_datetime',
+            'last_conversation_reconciled_at' => 'immutable_datetime',
+            'conversation_reconcile_stats' => 'array',
+            'webhook_subscribed_fields' => 'array',
+            'webhook_subscription_checked_at' => 'immutable_datetime',
         ];
     }
 

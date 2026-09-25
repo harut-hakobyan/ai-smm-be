@@ -90,7 +90,7 @@ final class InstagramOAuthController extends Controller
 
         try {
             $account = $this->instagram->exchangeAuthorizationCode($validated['code']);
-            $this->instagram->subscribeWebhooks(
+            $subscribedFields = $this->instagram->subscribeWebhooks(
                 $account['account_id'],
                 $account['access_token'],
             );
@@ -109,6 +109,8 @@ final class InstagramOAuthController extends Controller
                     'status' => 'active',
                     'connected_at' => now(),
                     'token_expires_at' => now()->addSeconds($account['expires_in']),
+                    'webhook_subscribed_fields' => $subscribedFields,
+                    'webhook_subscription_checked_at' => now(),
                 ],
             );
 
