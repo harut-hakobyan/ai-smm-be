@@ -19,4 +19,7 @@ final class Tenant extends Model
     public function businessProfile(): HasOne { return $this->hasOne(BusinessProfile::class); }
     public function settings(): HasOne { return $this->hasOne(TenantSetting::class); }
     public function socialConnections(): HasMany { return $this->hasMany(SocialConnection::class); }
+    public function learningPatterns(): HasMany { return $this->hasMany(SocialLearningPattern::class); }
+    public function directorSessions(): HasMany { return $this->hasMany(SmmDirectorSession::class); }
+    public function directorRuns(): HasMany { return $this->hasMany(SmmDirectorRun::class); }
 }

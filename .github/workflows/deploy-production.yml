@@ -22,7 +22,7 @@ jobs:
           username: ${{ secrets.SERVER_USERNAME }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT || 22 }}
-          source: "app,bootstrap,config,database,docker,public,routes,tests,artisan,composer.json,Dockerfile,docker-compose.production.yml,phpunit.xml,.dockerignore,.env.example"
+          source: "app,bootstrap,config,database,docker,public,resources,routes,tests,artisan,composer.json,Dockerfile,docker-compose.production.yml,phpunit.xml,.dockerignore,.env.example"
           target: "/srv/ai-smm/be"
           overwrite: true
 
