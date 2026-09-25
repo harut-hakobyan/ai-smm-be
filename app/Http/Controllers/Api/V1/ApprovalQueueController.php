@@ -10,14 +10,18 @@ use App\Models\SocialVisualAsset;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Social\ManageContentApproval;
+use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 
 final class ApprovalQueueController extends Controller
 {
-    public function index(Tenant $tenant): JsonResponse
-    {
+    public function index(
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
+        $resolved = $capabilities->resolve($tenant);
         $plan = SocialContentCalendarPlan::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
@@ -40,8 +44,12 @@ final class ApprovalQueueController extends Controller
 
         return response()->json([
             'data' => [
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
+                'mode' => $resolved['mode'],
+                'approval_mode' => $resolved['approval_mode'],
+                'human_approval_required' => $resolved['human_approval_required'],
+                'automatic_approval_allowed' => $resolved['automatic_approval_allowed'],
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+                'publishing_allowed' => $resolved['approved_publishing_allowed'],
                 'active_plan_id' => $plan?->id,
                 'timezone' => $plan?->timezone ?? $tenant->timezone,
                 'stats' => [
