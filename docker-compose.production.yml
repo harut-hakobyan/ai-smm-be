@@ -6,6 +6,7 @@ services:
     depends_on:
       mysql: {condition: service_healthy}
       redis: {condition: service_healthy}
+    volumes: [asset_data:/var/www/html/storage/app/private]
     networks: [ai_smm]
 
   nginx:
@@ -22,10 +23,11 @@ services:
     build: {context: ., dockerfile: Dockerfile}
     restart: unless-stopped
     env_file: .env
-    command: php artisan queue:work redis --sleep=2 --tries=3 --timeout=120 --max-time=3600
+    command: php artisan queue:work redis --sleep=2 --tries=3 --timeout=600 --max-time=3600
     depends_on:
       mysql: {condition: service_healthy}
       redis: {condition: service_healthy}
+    volumes: [asset_data:/var/www/html/storage/app/private]
     networks: [ai_smm]
 
   scheduler:
@@ -36,6 +38,7 @@ services:
     depends_on:
       mysql: {condition: service_healthy}
       redis: {condition: service_healthy}
+    volumes: [asset_data:/var/www/html/storage/app/private]
     networks: [ai_smm]
 
   mysql:
@@ -69,6 +72,7 @@ services:
 volumes:
   mysql_data:
   redis_data:
+  asset_data:
 
 networks:
   ai_smm:
