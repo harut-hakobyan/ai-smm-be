@@ -33,6 +33,15 @@ final class InstagramCapabilityVerificationTest extends TestCase
                     ],
                 ]],
             ], 200),
+            'https://graph.instagram.com/me/media*' => Http::response([
+                'data' => [['id' => 'media-1']],
+            ], 200),
+            'https://graph.instagram.com/media-1/insights*' => Http::response([
+                'data' => [[
+                    'name' => 'reach',
+                    'values' => [['value' => 123]],
+                ]],
+            ], 200),
         ]);
 
         $connection = $this->connection('alpha', 'ig-1');
@@ -47,6 +56,7 @@ final class InstagramCapabilityVerificationTest extends TestCase
             'instagram_business_manage_comments',
             'instagram_business_manage_messages',
             'instagram_business_content_publish',
+            'instagram_business_manage_insights',
         ], $fresh->scopes);
 
         $this->assertTrue(
@@ -60,6 +70,9 @@ final class InstagramCapabilityVerificationTest extends TestCase
         );
         $this->assertTrue(
             $fresh->profile_data['verified_capabilities']['content_publish'],
+        );
+        $this->assertTrue(
+            $fresh->profile_data['verified_capabilities']['manage_insights'],
         );
         $this->assertSame(
             ['comments', 'messages'],
@@ -93,11 +106,21 @@ final class InstagramCapabilityVerificationTest extends TestCase
                     'code' => 200,
                 ],
             ], 400),
+            'https://graph.instagram.com/me/media*' => Http::response([
+                'data' => [['id' => 'media-2']],
+            ], 200),
+            'https://graph.instagram.com/media-2/insights*' => Http::response([
+                'data' => [[
+                    'name' => 'reach',
+                    'values' => [['value' => 99]],
+                ]],
+            ], 200),
         ]);
 
         $connection = $this->connection('beta', 'ig-2', [
             'instagram_business_basic',
             'instagram_business_content_publish',
+            'instagram_business_manage_insights',
             'instagram_business_manage_comments',
             'instagram_business_manage_messages',
         ]);
@@ -111,6 +134,7 @@ final class InstagramCapabilityVerificationTest extends TestCase
             'instagram_business_basic',
             'instagram_business_manage_comments',
             'instagram_business_manage_messages',
+            'instagram_business_manage_insights',
         ], $fresh->scopes);
 
         $this->assertFalse(
@@ -124,6 +148,62 @@ final class InstagramCapabilityVerificationTest extends TestCase
             400,
             $fresh->profile_data['capability_diagnostics']
                 ['content_publishing_limit']['http_status'],
+        );
+    }
+
+    public function test_refresh_removes_insights_scope_when_media_insights_probe_fails(): void
+    {
+        $this->configureInstagram();
+
+        Http::fake([
+            'https://graph.instagram.com/ig-3/subscribed_apps' => Http::response([
+                'data' => [[
+                    'subscribed_fields' => ['comments', 'messages'],
+                ]],
+            ], 200),
+            'https://graph.instagram.com/ig-3/content_publishing_limit*' => Http::response([
+                'data' => [[
+                    'quota_usage' => 1,
+                    'config' => [
+                        'quota_total' => 100,
+                        'quota_duration' => 86400,
+                    ],
+                ]],
+            ], 200),
+            'https://graph.instagram.com/me/media*' => Http::response([
+                'data' => [['id' => 'media-3']],
+            ], 200),
+            'https://graph.instagram.com/media-3/insights*' => Http::response([
+                'error' => [
+                    'message' => 'Application does not have permission for this action',
+                    'type' => 'IGApiException',
+                    'code' => 10,
+                ],
+            ], 403),
+        ]);
+
+        $connection = $this->connection('gamma', 'ig-3', [
+            'instagram_business_basic',
+            'instagram_business_content_publish',
+            'instagram_business_manage_insights',
+        ]);
+
+        app(RefreshInstagramConnectionCapabilities::class)
+            ->refresh($connection);
+
+        $fresh = $connection->fresh();
+
+        $this->assertNotContains(
+            'instagram_business_manage_insights',
+            $fresh->scopes,
+        );
+        $this->assertFalse(
+            $fresh->profile_data['verified_capabilities']['manage_insights'],
+        );
+        $this->assertSame(
+            403,
+            $fresh->profile_data['capability_diagnostics']
+                ['media_insights']['http_status'],
         );
     }
 

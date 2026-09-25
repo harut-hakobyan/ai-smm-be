@@ -153,6 +153,30 @@ final class InstagramOAuthService
             $verifiedScopes[] = 'instagram_business_content_publish';
         }
 
+        $mediaLookupResponse = $this->http()
+            ->withToken($accessToken)
+            ->get($this->graphUrl('me/media'), [
+                'fields' => 'id',
+                'limit' => 1,
+            ]);
+
+        $insightsMediaId = $mediaLookupResponse->successful()
+            && is_string($mediaLookupResponse->json('data.0.id'))
+                ? (string) $mediaLookupResponse->json('data.0.id')
+                : null;
+        $insightsResponse = $insightsMediaId !== null
+            ? $this->http()
+                ->withToken($accessToken)
+                ->get($this->graphUrl($insightsMediaId.'/insights'), [
+                    'metric' => 'reach',
+                ])
+            : null;
+        $insightsVerified = $insightsResponse?->successful() === true;
+
+        if ($insightsVerified) {
+            $verifiedScopes[] = 'instagram_business_manage_insights';
+        }
+
         return [
             'verified_scopes' => array_values(array_unique($verifiedScopes)),
             'capabilities' => [
@@ -160,6 +184,7 @@ final class InstagramOAuthService
                 'manage_comments' => $commentsVerified,
                 'manage_messages' => $messagesVerified,
                 'content_publish' => $publishVerified,
+                'manage_insights' => $insightsVerified,
             ],
             'diagnostics' => [
                 'requested_scopes' => array_values(
@@ -177,6 +202,19 @@ final class InstagramOAuthService
                     'error' => $publishVerified
                         ? null
                         : $this->metaFailure($publishResponse),
+                ],
+                'media_insights' => [
+                    'verified' => $insightsVerified,
+                    'probe_media_id' => $insightsMediaId,
+                    'media_lookup_http_status' => $mediaLookupResponse->status(),
+                    'http_status' => $insightsResponse?->status(),
+                    'error' => $insightsVerified
+                        ? null
+                        : ($insightsResponse !== null
+                            ? $this->metaFailure($insightsResponse)
+                            : ($mediaLookupResponse->successful()
+                                ? 'No recent media is available to verify Instagram insights access.'
+                                : $this->metaFailure($mediaLookupResponse))),
                 ],
                 'verified_at' => now()->toIso8601String(),
             ],

@@ -31,7 +31,14 @@ final class InstagramSyncService
     ];
 
     /**
-     * @return array{profile:array<string,mixed>,synced_media:int,synced_insights:int,insight_warnings:int}
+     * @return array{
+     *   profile:array<string,mixed>,
+     *   synced_media:int,
+     *   synced_insights:int,
+     *   insight_warnings:int,
+     *   insights_available:bool,
+     *   insights_skipped_missing_scope:int
+     * }
      */
     public function sync(SocialConnection $connection): array
     {
@@ -44,6 +51,12 @@ final class InstagramSyncService
             throw new RuntimeException('Instagram access token is missing.');
         }
 
+        $insightsScopeGranted = in_array(
+            'instagram_business_manage_insights',
+            $connection->scopes ?? [],
+            true,
+        );
+
         try {
             $profile = $this->fetchProfile($accessToken);
             $items = $this->fetchRecentMedia($accessToken);
@@ -51,6 +64,7 @@ final class InstagramSyncService
             $syncedMedia = 0;
             $syncedInsights = 0;
             $insightWarnings = 0;
+            $insightsSkippedMissingScope = 0;
 
             foreach ($items as $item) {
                 if (! is_array($item) || empty($item['id'])) {
@@ -102,9 +116,15 @@ final class InstagramSyncService
                 $syncedMedia++;
 
                 try {
-                    if ($this->shouldRefreshInsights($media) &&
-                        $this->syncMediaInsights($connection, $media, $accessToken)) {
-                        $syncedInsights++;
+                    if ($this->shouldRefreshInsights($media)) {
+                        if (! $insightsScopeGranted) {
+                            $insightsSkippedMissingScope++;
+                            continue;
+                        }
+
+                        if ($this->syncMediaInsights($connection, $media, $accessToken)) {
+                            $syncedInsights++;
+                        }
                     }
                 } catch (Throwable $exception) {
                     report($exception);
@@ -124,6 +144,8 @@ final class InstagramSyncService
                 'synced_media' => $syncedMedia,
                 'synced_insights' => $syncedInsights,
                 'insight_warnings' => $insightWarnings,
+                'insights_available' => $insightsScopeGranted,
+                'insights_skipped_missing_scope' => $insightsSkippedMissingScope,
             ];
         } catch (Throwable $exception) {
             $message = $exception instanceof RuntimeException

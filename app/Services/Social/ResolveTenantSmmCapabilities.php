@@ -55,9 +55,17 @@ final class ResolveTenantSmmCapabilities
                 $connection->scopes ?? [],
                 true,
             );
+        $insightsScopeGranted = $connection !== null
+            && in_array(
+                'instagram_business_manage_insights',
+                $connection->scopes ?? [],
+                true,
+            );
         $instagramSyncReady = $instagramConnected
             && $instagramTokenPresent
             && $instagramTokenValid;
+        $instagramInsightsReady = $instagramSyncReady
+            && $insightsScopeGranted;
 
         $globalPublishing = config('social.publish_enabled') === true;
         $tenantPublishing = $settings->publishing_enabled === true;
@@ -140,6 +148,8 @@ final class ResolveTenantSmmCapabilities
                 'token_present' => $instagramTokenPresent,
                 'token_valid' => $instagramTokenValid,
                 'publish_scope_granted' => $publishScopeGranted,
+                'insights_scope_granted' => $insightsScopeGranted,
+                'insights_ready' => $instagramInsightsReady,
                 'sync_ready' => $instagramSyncReady,
             ],
             'stages' => $stages,
