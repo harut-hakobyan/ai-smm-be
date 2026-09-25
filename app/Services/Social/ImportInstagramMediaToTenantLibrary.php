@@ -5,7 +5,8 @@ namespace App\Services\Social;
 
 use App\Models\SocialMediaItem;
 use App\Models\Tenant;
-use App\Models\TenantMediaAsset;
+use App\Jobs\AnalyzeTenantSourceVideoJob;
+use App\Models\SocialSourceAsset;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -14,10 +15,20 @@ use Symfony\Component\Process\Process;
 
 final class ImportInstagramMediaToTenantLibrary
 {
-    public function import(Tenant $tenant, SocialMediaItem $media): ?TenantMediaAsset
+    public function import(Tenant $tenant, SocialMediaItem $media): ?SocialSourceAsset
     {
         if ($media->tenant_id !== $tenant->id || $media->platform !== 'instagram') {
             throw new RuntimeException('Instagram media does not belong to this tenant.');
+        }
+
+        $existing = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('source_type', 'instagram_import')
+            ->where('metadata->instagram_media_item_id', $media->id)
+            ->first();
+
+        if ($existing) {
+            return $existing;
         }
 
         $url = $this->sourceUrl($media);
@@ -51,13 +62,13 @@ final class ImportInstagramMediaToTenantLibrary
                 return null;
             }
 
-            $existing = TenantMediaAsset::query()
+            $duplicate = SocialSourceAsset::query()
                 ->where('tenant_id', $tenant->id)
-                ->where('sha256', $sha256)
+                ->where('metadata->sha256', $sha256)
                 ->first();
 
-            if ($existing) {
-                return $existing;
+            if ($duplicate) {
+                return $duplicate;
             }
 
             $kind = $this->isVideo($media) ? 'video' : 'image';
@@ -93,34 +104,47 @@ final class ImportInstagramMediaToTenantLibrary
             }
 
             try {
-                return TenantMediaAsset::query()->create([
+                $asset = SocialSourceAsset::query()->create([
                     'uuid' => $uuid,
                     'tenant_id' => $tenant->id,
+                    'created_by_user_id' => null,
                     'status' => 'active',
-                    'kind' => $kind,
+                    'asset_type' => $kind,
                     'source_type' => 'instagram_import',
                     'disk' => 'local',
                     'path' => $path,
                     'original_name' => 'instagram-'.$media->external_id.'.'.$extension,
                     'mime_type' => $meta['mime_type'],
+                    'bytes' => $bytes,
                     'width' => $meta['width'] ?? null,
                     'height' => $meta['height'] ?? null,
                     'duration_ms' => $meta['duration_ms'] ?? null,
-                    'bytes' => $bytes,
-                    'sha256' => $sha256,
+                    'orientation' => $meta['orientation'] ?? null,
+                    'title' => null,
                     'alt_text' => $media->caption
                         ? mb_substr(trim((string) $media->caption), 0, 1000)
                         : null,
+                    'tags' => [],
                     'metadata' => [
+                        'sha256' => $sha256,
                         'instagram_media_item_id' => $media->id,
                         'instagram_external_id' => $media->external_id,
                         'media_type' => $media->media_type,
                         'media_product_type' => $media->media_product_type,
                         'permalink' => $media->permalink,
                         'published_at' => $media->published_at?->toIso8601String(),
+                        'imported_at' => now()->toIso8601String(),
                     ],
-                    'imported_at' => now(),
                 ]);
+
+                if ($asset->asset_type === 'video') {
+                    AnalyzeTenantSourceVideoJob::dispatch(
+                        (int) $tenant->id,
+                        (int) $asset->id,
+                    );
+                }
+
+                return $asset;
             } catch (\Throwable $exception) {
                 Storage::disk('local')->delete($path);
                 throw $exception;
@@ -184,10 +208,15 @@ final class ImportInstagramMediaToTenantLibrary
             return null;
         }
 
+        $width = (int) ($info[0] ?? 0);
+        $height = (int) ($info[1] ?? 0);
+
         return [
             'mime_type' => $mime,
-            'width' => (int) ($info[0] ?? 0),
-            'height' => (int) ($info[1] ?? 0),
+            'width' => $width,
+            'height' => $height,
+            'duration_ms' => null,
+            'orientation' => $this->orientation($width, $height),
         ];
     }
 
@@ -232,7 +261,17 @@ final class ImportInstagramMediaToTenantLibrary
             'width' => $width ?: null,
             'height' => $height ?: null,
             'duration_ms' => $duration > 0 ? (int) round($duration * 1000) : null,
+            'orientation' => $this->orientation($width, $height),
         ];
+    }
+
+    private function orientation(int $width, int $height): ?string
+    {
+        if ($width <= 0 || $height <= 0) return null;
+        if ($height > $width) return 'vertical';
+        if ($width > $height) return 'horizontal';
+
+        return 'square';
     }
 
     private function extension(string $mime): string
