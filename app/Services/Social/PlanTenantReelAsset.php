@@ -6,7 +6,7 @@ namespace App\Services\Social;
 use App\Models\SocialContentCalendarItem;
 use App\Models\SocialMediaItem;
 use App\Models\Tenant;
-use App\Models\TenantMediaAsset;
+use App\Models\SocialSourceAsset;
 use App\Services\OpenAI\OpenAiStructuredResponsesClient;
 use RuntimeException;
 
@@ -97,10 +97,10 @@ final class PlanTenantReelAsset
     /** @return list<array<string,mixed>> */
     private function candidates(Tenant $tenant): array
     {
-        $assets = TenantMediaAsset::query()
+        $assets = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
-            ->where('kind', 'video')
+            ->where('asset_type', 'video')
             ->whereNotNull('duration_ms')
             ->where('duration_ms', '>=', 5000)
             ->latest('imported_at')
@@ -109,11 +109,11 @@ final class PlanTenantReelAsset
             ->get();
 
         return $assets
-            ->map(function (TenantMediaAsset $asset) use ($tenant): array {
+            ->map(function (SocialSourceAsset $asset) use ($tenant): array {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
                 $instagramItemId = (int) ($metadata['instagram_media_item_id'] ?? 0);
 
-                $profile = $instagramItemId > 0
+                $instagramProfile = $instagramItemId > 0
                     ? SocialMediaItem::query()
                         ->where('tenant_id', $tenant->id)
                         ->whereKey($instagramItemId)
@@ -121,7 +121,13 @@ final class PlanTenantReelAsset
                         ->first()?->videoProfile
                     : null;
 
-                $orientation = match (true) {
+                $sourceProfile = is_array($metadata['video_profile'] ?? null)
+                    ? $metadata['video_profile']
+                    : [];
+
+                $profile = $instagramProfile;
+
+                $orientation = $asset->orientation ?: match (true) {
                     ($asset->height ?? 0) > ($asset->width ?? 0) => 'vertical',
                     ($asset->width ?? 0) > ($asset->height ?? 0) => 'horizontal',
                     ($asset->width ?? 0) > 0 => 'square',
@@ -138,17 +144,30 @@ final class PlanTenantReelAsset
                     'width' => $asset->width,
                     'height' => $asset->height,
                     'alt_text' => $asset->alt_text,
-                    'opening_scene_type' => $profile?->opening_scene_type,
-                    'dominant_scene_type' => $profile?->dominant_scene_type,
-                    'human_presence' => $profile?->human_presence,
-                    'lighting' => $profile?->lighting,
-                    'visual_energy' => $profile?->visual_energy,
-                    'scene_variety' => $profile?->scene_variety,
-                    'authenticity' => $profile?->authenticity,
-                    'summary' => $profile?->summary,
-                    'tags' => $profile?->tags ?? [],
-                    'profile_confidence' => $profile?->confidence,
+                    'opening_scene_type' => $profile?->opening_scene_type
+                        ?? ($sourceProfile['opening_scene_type'] ?? null),
+                    'dominant_scene_type' => $profile?->dominant_scene_type
+                        ?? ($sourceProfile['dominant_scene_type'] ?? null),
+                    'human_presence' => $profile?->human_presence
+                        ?? ($sourceProfile['human_presence'] ?? null),
+                    'lighting' => $profile?->lighting
+                        ?? ($sourceProfile['lighting'] ?? null),
+                    'visual_energy' => $profile?->visual_energy
+                        ?? ($sourceProfile['visual_energy'] ?? null),
+                    'scene_variety' => $profile?->scene_variety
+                        ?? ($sourceProfile['scene_variety'] ?? null),
+                    'authenticity' => $profile?->authenticity
+                        ?? ($sourceProfile['authenticity'] ?? null),
+                    'summary' => $profile?->summary
+                        ?? ($sourceProfile['summary'] ?? null),
+                    'tags' => $profile?->tags
+                        ?? ($sourceProfile['tags'] ?? [])
+                        ?? [],
+                    'profile_confidence' => $profile?->confidence
+                        ?? ($sourceProfile['confidence'] ?? null),
                     'source_type' => $asset->source_type,
+                    'title' => $asset->title,
+                    'tags' => $asset->tags ?? [],
                     'published_at' => $metadata['published_at'] ?? null,
                 ];
             })
@@ -179,7 +198,7 @@ final class PlanTenantReelAsset
             throw new RuntimeException('Reel Planner selected an invalid source video.');
         }
 
-        $asset = TenantMediaAsset::query()
+        $asset = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->whereKey($mediaAssetId)
             ->firstOrFail();
