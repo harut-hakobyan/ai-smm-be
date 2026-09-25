@@ -25,11 +25,14 @@ final class BuildTenantSmmBriefing
         private readonly BuildTenantTrendIntelligence $trendIntelligence,
         private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
         private readonly BuildTenantAgentHealth $agentHealth,
+        private readonly ResolveTenantSmmCapabilities $capabilities,
     ) {}
 
     /** @return array<string,mixed> */
     public function build(Tenant $tenant, int $days = 60): array
     {
+        $operating = $this->capabilities->resolve($tenant);
+
         $latestLearning = SocialLearningPattern::query()
             ->where('tenant_id', $tenant->id)
             ->where('platform', 'instagram')
@@ -358,6 +361,15 @@ final class BuildTenantSmmBriefing
             'reel_intelligence' => $reelIntelligence,
             'source_media_inventory' => $sourceMediaInventory,
             'execution_capabilities' => $executionCapabilities,
+            'operating_capabilities' => [
+                'mode' => $operating['mode'],
+                'approval_mode' => $operating['approval_mode'],
+                'human_approval_required' => $operating['human_approval_required'],
+                'automatic_approval_allowed' => $operating['automatic_approval_allowed'],
+                'approved_publishing_allowed' => $operating['approved_publishing_allowed'],
+                'automatic_publishing_allowed' => $operating['automatic_publishing_allowed'],
+                'stop_after' => $operating['stop_after'],
+            ],
             'seasonality_intelligence' => $seasonalityIntelligence,
             'trend_intelligence' => $trendIntelligence,
             'schedule_intelligence' => $scheduleIntelligence,
@@ -377,9 +389,9 @@ final class BuildTenantSmmBriefing
                 ],
             )->values()->all(),
             'rules' => [
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
-                'autopilot_allowed' => false,
+                'director_authority' => 'advisory_only',
+                'execution_is_owned_by_downstream_orchestrator' => true,
+                'director_must_not_publish_or_approve' => true,
                 'low_confidence_is_exploratory' => true,
                 'objective' => 'sustainable organic social performance and useful brand content',
                 'decision_policy' => 'Prefer measured medium/high-confidence evidence; use low-confidence signals only for exploration; actively diversify high-fatigue concepts.',
