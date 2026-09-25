@@ -45,12 +45,20 @@ final class RefreshInstagramCapabilitiesCommand extends Command
                 );
             } catch (Throwable $exception) {
                 $failed++;
+                $profileData = is_array($connection->profile_data)
+                    ? $connection->profile_data
+                    : [];
+
                 $connection->forceFill([
-                    'sync_error' => mb_substr(
-                        'Capability verification: '.$exception->getMessage(),
-                        0,
-                        2000,
-                    ),
+                    'profile_data' => [
+                        ...$profileData,
+                        'capability_verification_error' => mb_substr(
+                            $exception->getMessage(),
+                            0,
+                            2000,
+                        ),
+                        'capability_verification_failed_at' => now()->toIso8601String(),
+                    ],
                 ])->save();
 
                 $this->error(
