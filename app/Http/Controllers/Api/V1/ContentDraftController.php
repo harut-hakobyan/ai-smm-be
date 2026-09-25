@@ -51,8 +51,8 @@ final class ContentDraftController extends Controller
                 'mode' => $resolved['mode'],
                 'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
                 'publishing_allowed' => $resolved['approved_publishing_allowed'],
-                'creator_enabled' => config('social.openai.creator.enabled') === true,
-                'critic_enabled' => config('social.openai.critic.enabled') === true,
+                'creator_enabled' => ($resolved['stages']['creator'] ?? false) === true,
+                'critic_enabled' => ($resolved['stages']['critic'] ?? false) === true,
                 'latest_generation_run' => $latestRun,
                 'groups' => $drafts,
             ],
@@ -73,14 +73,14 @@ final class ContentDraftController extends Controller
             'OpenAI API key is not configured.',
         );
         abort_unless(
-            config('social.openai.creator.enabled') === true,
+            ($resolved['stages']['creator'] ?? false) === true,
             422,
-            'Creator is disabled.',
+            'Creator is disabled for this tenant.',
         );
         abort_unless(
-            config('social.openai.critic.enabled') === true,
+            ($resolved['stages']['critic'] ?? false) === true,
             422,
-            'Critic is disabled.',
+            'Critic is disabled for this tenant.',
         );
 
         $active = SocialContentGenerationRun::query()
