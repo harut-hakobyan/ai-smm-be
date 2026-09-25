@@ -24,3 +24,7 @@ Schedule::command('social:evaluate-experiments')
 Schedule::command('social:refresh-trends')
     ->dailyAt('05:10')
     ->withoutOverlapping(180);
+
+Schedule::command('social:analyze-instagram-reels --limit=8')
+    ->dailyAt('05:40')
+    ->withoutOverlapping(180);
