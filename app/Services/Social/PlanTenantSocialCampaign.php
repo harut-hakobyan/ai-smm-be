@@ -44,6 +44,26 @@ final class PlanTenantSocialCampaign
         ));
 
         $context = $this->briefing->build($tenant, 90);
+        $execution = is_array($context['execution_capabilities'] ?? null)
+            ? $context['execution_capabilities']
+            : [];
+        $allowedFormats = collect(
+            is_array($execution['recommended_content_types'] ?? null)
+                ? $execution['recommended_content_types']
+                : ['photo'],
+        )
+            ->filter(static fn ($format): bool =>
+                is_string($format)
+                && in_array($format, ['photo', 'reel'], true)
+            )
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($allowedFormats === []) {
+            $allowedFormats = ['photo'];
+        }
+
         $today = CarbonImmutable::now($tenant->timezone)->startOfDay();
 
         $decoded = $this->openai->generate(
@@ -65,6 +85,8 @@ final class PlanTenantSocialCampaign
                 'content_fatigue' => $context['content_fatigue'] ?? [],
                 'visual_intelligence' => $context['visual_intelligence'] ?? [],
                 'reel_intelligence' => $context['reel_intelligence'] ?? [],
+                'source_media_inventory' => $context['source_media_inventory'] ?? [],
+                'execution_capabilities' => $execution,
                 'seasonality_intelligence' => $context['seasonality_intelligence'] ?? [],
                 'trend_intelligence' => $context['trend_intelligence'] ?? [],
                 'conversation_intelligence' => $context['conversation_intelligence'] ?? [],
@@ -74,7 +96,7 @@ final class PlanTenantSocialCampaign
                     'starts_on' => $today->toDateString(),
                     'duration_days' => 7,
                     'timezone' => $tenant->timezone,
-                    'allowed_formats' => ['photo', 'carousel', 'reel'],
+                    'allowed_formats' => $allowedFormats,
                     'allowed_funnel_stages' => [
                         'discovery', 'consideration', 'intent', 'trust', 'retention',
                     ],
@@ -93,6 +115,18 @@ final class PlanTenantSocialCampaign
             throw new RuntimeException(
                 "Campaign Planner returned ".count($items)." items; expected {$targetPosts}.",
             );
+        }
+
+        foreach ($items as $item) {
+            $format = is_array($item)
+                ? (string) ($item['preferred_format'] ?? '')
+                : '';
+
+            if (! in_array($format, $allowedFormats, true)) {
+                throw new RuntimeException(
+                    'Campaign Planner returned an unsupported content format: '.$format.'.',
+                );
+            }
         }
 
         return DB::transaction(function () use (
@@ -133,6 +167,8 @@ final class PlanTenantSocialCampaign
                     'content_fatigue' => $this->compact($context['content_fatigue'] ?? []),
                     'visual_intelligence' => $this->compact($context['visual_intelligence'] ?? []),
                     'reel_intelligence' => $this->compact($context['reel_intelligence'] ?? []),
+                    'source_media_inventory' => $context['source_media_inventory'] ?? [],
+                    'execution_capabilities' => $execution,
                     'seasonality_intelligence' => $this->compact($context['seasonality_intelligence'] ?? []),
                     'trend_intelligence' => $this->compact($context['trend_intelligence'] ?? []),
                     'conversation_intelligence' => $this->compact($context['conversation_intelligence'] ?? []),
@@ -287,7 +323,10 @@ Requirements:
 - Actively avoid high-fatigue themes/angles unless there is a materially different treatment.
 - Use recurring conversation questions as content opportunities when appropriate, without exposing individual message text or identity.
 - Respect the tenant's real languages.
-- Mix formats intentionally; do not request Reels or carousels merely for variety if evidence or creative need does not justify them.
+- Only use formats listed in campaign_constraints.allowed_formats. This is a hard execution constraint.
+- A Reel requires source_media_inventory.usable_reel_sources > 0 and execution_capabilities.reel_generation_available = true.
+- Never request carousel while execution_capabilities.carousel_publish_supported is false.
+- Mix allowed formats intentionally; do not request Reels merely for variety if evidence or creative need does not justify them.
 - Each item must have a distinct content_role and contribution to the campaign story.
 - Evidence strings should name the concrete supplied signal behind the choice, or explicitly state "exploratory" when data is weak.
 - Never invent prices, offers, availability, products, services, locations, testimonials, awards, urgency or operational facts.
