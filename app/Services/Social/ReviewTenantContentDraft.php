@@ -34,7 +34,11 @@ final class ReviewTenantContentDraft
             $this->instructions(),
             [
                 'business_facts' => $source['business_facts'] ?? [],
-                'director_recommendation' => $source['director_recommendation'] ?? [],
+                'content_direction' => $source['direction']
+                    ?? $source['director_recommendation']
+                    ?? [],
+                'campaign' => $source['campaign'] ?? null,
+                'experiment_assignment' => $source['experiment_assignment'] ?? null,
                 'recent_caption_samples_for_repetition_check' => $source['recent_caption_samples'] ?? [],
                 'draft' => [
                     'language' => $draft->language,
@@ -142,6 +146,8 @@ Score 0-100:
 - repetition_safety_score: 100 means fresh/distinct; low scores mean it repeats recent hooks, phrases or themes too closely.
 
 Be conservative. Penalize unsupported claims, fake urgency, fabricated proof, generic filler, awkward translations, misleading CTAs and visual briefs that imply nonexistent assets.
+
+If experiment_assignment is present, treat its variant instruction as an intentional controlled creative constraint. Judge whether the draft executes that constraint well, but do not reward it if it harms factual safety, language quality or usefulness.
 
 Do not approve based on style if factual safety is weak. Return only the requested structured review. Do not publish or modify anything.
 PROMPT;
