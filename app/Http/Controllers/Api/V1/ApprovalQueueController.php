@@ -11,12 +11,17 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Social\ManageContentApproval;
 use App\Services\Social\ResolveTenantSmmCapabilities;
+use App\Services\Social\ValidateTenantPublishableVisual;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 
 final class ApprovalQueueController extends Controller
 {
+    public function __construct(
+        private readonly ValidateTenantPublishableVisual $visualValidator,
+    ) {}
+
     public function index(
         Tenant $tenant,
         ResolveTenantSmmCapabilities $capabilities,
@@ -188,9 +193,31 @@ final class ApprovalQueueController extends Controller
         };
 
         $recommendedVisual = $approvedVisuals
-            ->first(static fn (SocialVisualAsset $asset): bool =>
+            ->filter(static fn (SocialVisualAsset $asset): bool =>
                 $asset->purpose === $recommendedPurpose
-            );
+            )
+            ->first(function (SocialVisualAsset $asset) use (
+                $tenant,
+                $item,
+                $draft,
+            ): bool {
+                if (! $draft) {
+                    return false;
+                }
+
+                try {
+                    $this->visualValidator->validate(
+                        $tenant,
+                        $item,
+                        $draft,
+                        $asset,
+                    );
+
+                    return true;
+                } catch (RuntimeException) {
+                    return false;
+                }
+            });
 
         return [
             'id' => $item->id,
