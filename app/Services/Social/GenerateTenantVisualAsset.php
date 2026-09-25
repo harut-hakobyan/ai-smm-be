@@ -45,14 +45,19 @@ final class GenerateTenantVisualAsset
 
             if (is_array($selection)
                 && ($selection['asset'] ?? null) instanceof SocialSourceAsset) {
-                return $this->fromSourceImage(
-                    $tenant,
-                    $calendarItem,
-                    $generationRun,
-                    $selection['asset'],
-                    (string) ($selection['confidence'] ?? 'low'),
-                    (string) ($selection['rationale'] ?? ''),
-                );
+                try {
+                    return $this->fromSourceImage(
+                        $tenant,
+                        $calendarItem,
+                        $generationRun,
+                        $selection['asset'],
+                        (string) ($selection['confidence'] ?? 'low'),
+                        (string) ($selection['rationale'] ?? ''),
+                    );
+                } catch (Throwable $exception) {
+                    report($exception);
+                    // Fall back to generated media rather than failing the whole visual cycle.
+                }
             }
         }
 
