@@ -185,7 +185,7 @@ final class ManageContentApproval
                 );
             }
 
-            $this->assertRepresentativeVisual(
+            $visualBundle = $this->visualValidator->validate(
                 $tenant,
                 $item,
                 $draft,
