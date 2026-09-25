@@ -196,7 +196,7 @@ final class SelectTenantSourceImage
                 collect(is_array($profile['business_entities'] ?? null)
                     ? $profile['business_entities']
                     : [])
-                    ->filter('is_array')
+                    ->filter(static fn ($value): bool => is_array($value))
                     ->map(static fn (array $entity): string =>
                         trim((string) ($entity['category'] ?? '')).' '.
                         trim((string) ($entity['name'] ?? ''))
@@ -208,7 +208,7 @@ final class SelectTenantSourceImage
                 collect(is_array($profile['business_attributes'] ?? null)
                     ? $profile['business_attributes']
                     : [])
-                    ->filter('is_array')
+                    ->filter(static fn ($value): bool => is_array($value))
                     ->map(static fn (array $attribute): string =>
                         trim((string) ($attribute['key'] ?? '')).' '.
                         trim((string) ($attribute['value'] ?? ''))
