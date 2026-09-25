@@ -114,6 +114,49 @@ final class AutopilotCapabilitiesTest extends TestCase
         $this->assertSame('publish', $allowed['stop_after']);
     }
 
+    public function test_autopilot_readiness_reports_missing_required_stages(): void
+    {
+        $tenant = $this->tenant('preflight');
+
+        TenantSetting::query()->create([
+            'tenant_id' => $tenant->id,
+            'autopilot_enabled' => true,
+            'publishing_enabled' => false,
+            'approval_mode' => 'approval_required',
+        ]);
+
+        config()->set('social.openai.api_key', 'test-openai-key');
+        config()->set('social.openai.director.enabled', true);
+        config()->set('social.openai.creator.enabled', true);
+        config()->set('social.openai.critic.enabled', true);
+        config()->set('social.openai.visual.enabled', true);
+
+        $resolver = app(ResolveTenantSmmCapabilities::class);
+
+        $blocked = $resolver->resolve($tenant);
+
+        $this->assertSame([
+            'instagram_sync',
+            'director',
+            'creator',
+            'critic',
+            'visual_creator',
+            'visual_critic',
+        ], $blocked['required_autopilot_stages']);
+        $this->assertSame(
+            ['instagram_sync'],
+            $blocked['missing_autopilot_stages'],
+        );
+        $this->assertFalse($blocked['autopilot_ready']);
+
+        $this->connectInstagram($tenant);
+
+        $ready = $resolver->resolve($tenant);
+
+        $this->assertSame([], $ready['missing_autopilot_stages']);
+        $this->assertTrue($ready['autopilot_ready']);
+    }
+
     public function test_reel_generation_requires_a_usable_source_video(): void
     {
         $tenant = $this->tenant('reel-ready');
