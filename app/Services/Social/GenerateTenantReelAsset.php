@@ -47,7 +47,8 @@ final class GenerateTenantReelAsset
         $source = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
-            ->where('kind', 'video')
+            ->where('ai_enabled', true)
+            ->where('asset_type', 'video')
             ->whereKey((int) $blueprint['source_media_asset_id'])
             ->first();
 
@@ -163,7 +164,7 @@ final class GenerateTenantReelAsset
                     JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
                 );
 
-                return SocialVisualAsset::query()->create([
+                $visual = SocialVisualAsset::query()->create([
                     'tenant_id' => $tenant->id,
                     'visual_generation_run_id' => $generationRun->id,
                     'calendar_item_id' => $calendarItem->id,
@@ -205,6 +206,14 @@ final class GenerateTenantReelAsset
                     ],
                     'generated_at' => now(),
                 ]);
+
+                SocialSourceAsset::query()
+                    ->whereKey($source->id)
+                    ->increment('usage_count');
+
+                $source->forceFill(['last_used_at' => now()])->save();
+
+                return $visual;
             } catch (Throwable $exception) {
                 $disk->delete($path);
                 throw $exception;
