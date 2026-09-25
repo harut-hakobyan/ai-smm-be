@@ -36,12 +36,16 @@ final class AnalyzeSocialMediaVideoJob implements ShouldQueue
         }
 
         $media = SocialMediaItem::query()
+            ->with('tenant.settings')
             ->where('tenant_id', $this->tenantId)
             ->where('platform', 'instagram')
             ->whereKey($this->mediaId)
             ->first();
 
-        if (! $media || $media->videoProfile()->exists()) {
+        if (! $media
+            || ($media->tenant?->settings
+                && ! $media->tenant->settings->agentEnabled('reel_intelligence'))
+            || $media->videoProfile()->exists()) {
             return;
         }
 
