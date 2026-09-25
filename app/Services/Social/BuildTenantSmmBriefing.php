@@ -5,6 +5,7 @@ namespace App\Services\Social;
 
 use App\Models\BusinessKnowledgeItem;
 use App\Models\SocialConversationSignal;
+use App\Models\SocialExperiment;
 use App\Models\SocialLearningPattern;
 use App\Models\SocialMediaItem;
 use App\Models\Tenant;
@@ -84,6 +85,54 @@ final class BuildTenantSmmBriefing
         $contentFatigue = $this->fatigue->build($tenant, min(90, max(30, $days)));
         $visualIntelligence = $this->visualIntelligence->build($tenant, max(60, $days));
         $agentHealth = $this->agentHealth->build($tenant, 30);
+
+        $activeExperiment = SocialExperiment::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'running')
+            ->with('variants:id,social_experiment_id,key,label,instruction')
+            ->latest('id')
+            ->first();
+
+        $completedExperiments = SocialExperiment::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'completed')
+            ->whereNotNull('result_summary')
+            ->latest('completed_at')
+            ->limit(8)
+            ->get();
+
+        $experimentIntelligence = [
+            'active' => $activeExperiment ? [
+                'uuid' => $activeExperiment->uuid,
+                'dimension' => $activeExperiment->dimension,
+                'objective' => $activeExperiment->objective,
+                'hypothesis' => $activeExperiment->hypothesis,
+                'planner_confidence' => $activeExperiment->planner_confidence,
+                'started_at' => $activeExperiment->started_at?->toIso8601String(),
+                'variants' => $activeExperiment->variants->map(
+                    static fn ($variant): array => [
+                        'key' => $variant->key,
+                        'label' => $variant->label,
+                        'instruction' => $variant->instruction,
+                    ],
+                )->all(),
+            ] : null,
+            'recent_results' => $completedExperiments->map(
+                static fn (SocialExperiment $experiment): array => [
+                    'uuid' => $experiment->uuid,
+                    'dimension' => $experiment->dimension,
+                    'hypothesis' => $experiment->hypothesis,
+                    'planner_confidence' => $experiment->planner_confidence,
+                    'result' => $experiment->result_summary ?? [],
+                    'completed_at' => $experiment->completed_at?->toIso8601String(),
+                ],
+            )->values()->all(),
+            'rules' => [
+                'medium_high_confidence_can_inform_strategy' => true,
+                'low_confidence_is_exploratory' => true,
+                'single_variable_experiments_only' => true,
+            ],
+        ];
 
         $conversationIntelligence = [
             'total_signals' => $conversationSignals->count(),
@@ -212,6 +261,7 @@ final class BuildTenantSmmBriefing
             'audience_intelligence' => $audienceIntelligence,
             'content_fatigue' => $contentFatigue,
             'visual_intelligence' => $visualIntelligence,
+            'experiment_intelligence' => $experimentIntelligence,
             'agent_health' => $agentHealth,
             'recent_content' => $media->take(24)->map(
                 fn (SocialMediaItem $item): array => [
