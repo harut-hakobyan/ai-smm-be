@@ -12,3 +12,7 @@ Schedule::command('social:reconcile-conversations --limit=100')->everyTenMinutes
 Schedule::command('social:analyze-instagram-visuals --limit=12')
     ->dailyAt('04:10')
     ->withoutOverlapping(120);
+
+Schedule::command('social:plan-experiments')
+    ->dailyAt('04:40')
+    ->withoutOverlapping(120);
