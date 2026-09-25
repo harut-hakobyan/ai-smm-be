@@ -15,6 +15,7 @@ final class RunSmmDirector
     public function __construct(
         private readonly OpenAiAgentsClient $client,
         private readonly BuildTenantSmmBriefing $briefing,
+        private readonly RecordTenantAgentDecision $decisions,
     ) {}
 
     public function run(Tenant $tenant, SmmDirectorRun $run): SmmDirectorRun
@@ -57,6 +58,27 @@ final class RunSmmDirector
                 'last_used_at' => now(),
             ])->save();
 
+            $this->decisions->record(
+                $tenant,
+                'director_strategy',
+                'completed',
+                in_array($result['confidence'] ?? null, ['low', 'medium', 'high'], true)
+                    ? (string) $result['confidence']
+                    : 'low',
+                is_string($result['summary'] ?? null) ? (string) $result['summary'] : null,
+                [
+                    'priorities' => $result['priorities'] ?? [],
+                    'schedule_guidance' => $result['schedule_guidance'] ?? [],
+                    'recommendations' => $result['recommendations'] ?? [],
+                ],
+                [
+                    'risks' => $result['risks'] ?? [],
+                    'next_actions' => $result['next_actions'] ?? [],
+                    'shadow_mode' => true,
+                ],
+                $run,
+            );
+
             return $run->refresh();
         } catch (Throwable $exception) {
             $message = mb_substr($exception->getMessage(), 0, 4000);
@@ -71,6 +93,17 @@ final class RunSmmDirector
                 'last_error' => $message,
                 'last_used_at' => now(),
             ])->save();
+
+            $this->decisions->record(
+                $tenant,
+                'director_strategy',
+                'failed',
+                'low',
+                $message,
+                [],
+                ['shadow_mode' => true],
+                $run,
+            );
 
             throw $exception;
         }
