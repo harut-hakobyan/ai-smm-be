@@ -62,9 +62,12 @@ final class TenantSetting extends Model
             ? $this->agent_overrides
             : [];
 
-        return array_key_exists($agent, $overrides)
-            ? $overrides[$agent] === true
-            : $default;
+        if (! $default) {
+            return false;
+        }
+
+        return ! array_key_exists($agent, $overrides)
+            || $overrides[$agent] === true;
     }
 
     public function tenant(): BelongsTo { return $this->belongsTo(Tenant::class); }
