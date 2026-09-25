@@ -13,6 +13,7 @@ use Symfony\Component\Process\Process;
 
 final class AnalyzeTenantSourceVideo
 {
+    public const PROFILE_VERSION = 2;
     /** @return array<string,mixed> */
     public function analyze(SocialSourceAsset $asset, bool $force = false): array
     {
@@ -23,11 +24,17 @@ final class AnalyzeTenantSourceVideo
         }
 
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
-        if (! $force && is_array($metadata['video_profile'] ?? null)) {
+        $existingProfile = is_array($metadata['video_profile'] ?? null)
+            ? $metadata['video_profile']
+            : null;
+
+        if (! $force
+            && is_array($existingProfile)
+            && (int) ($existingProfile['profile_version'] ?? 1) >= self::PROFILE_VERSION) {
             return [
                 'status' => 'cached',
                 'asset_id' => $asset->id,
-                'profile' => $metadata['video_profile'],
+                'profile' => $existingProfile,
             ];
         }
 
@@ -111,7 +118,7 @@ final class AnalyzeTenantSourceVideo
                     'model' => $model,
                     'store' => false,
                     'reasoning' => ['effort' => 'low'],
-                    'max_output_tokens' => 1800,
+                    'max_output_tokens' => 2500,
                     'instructions' => $this->instructions(),
                     'input' => [[
                         'role' => 'user',
@@ -141,6 +148,7 @@ final class AnalyzeTenantSourceVideo
             );
 
             $profile = [
+                'profile_version' => self::PROFILE_VERSION,
                 'duration_seconds' => round($duration, 2),
                 'orientation' => $probe['orientation'],
                 'has_audio' => $probe['has_audio'],
@@ -151,6 +159,28 @@ final class AnalyzeTenantSourceVideo
                 'visual_energy' => (string) $decoded['visual_energy'],
                 'scene_variety' => (string) $decoded['scene_variety'],
                 'authenticity' => (string) $decoded['authenticity'],
+                'seasonality' => (string) $decoded['seasonality'],
+                'seasonal_fit' => collect(is_array($decoded['seasonal_fit'] ?? null) ? $decoded['seasonal_fit'] : [])
+                    ->filter(static fn ($value): bool => is_string($value) && trim($value) !== '')
+                    ->map(static fn (string $value): string => trim($value))
+                    ->unique()
+                    ->take(5)
+                    ->values()
+                    ->all(),
+                'occasion_fit' => collect(is_array($decoded['occasion_fit'] ?? null) ? $decoded['occasion_fit'] : [])
+                    ->filter(static fn ($value): bool => is_string($value) && trim($value) !== '')
+                    ->map(static fn (string $value): string => Str::limit(trim($value), 80, ''))
+                    ->unique()
+                    ->take(8)
+                    ->values()
+                    ->all(),
+                'seasonal_signals' => collect(is_array($decoded['seasonal_signals'] ?? null) ? $decoded['seasonal_signals'] : [])
+                    ->filter(static fn ($value): bool => is_string($value) && trim($value) !== '')
+                    ->map(static fn (string $value): string => Str::limit(trim($value), 120, ''))
+                    ->unique()
+                    ->take(6)
+                    ->values()
+                    ->all(),
                 'summary' => Str::limit(trim((string) $decoded['summary']), 700, ''),
                 'tags' => collect(is_array($decoded['tags'] ?? null) ? $decoded['tags'] : [])
                     ->filter(static fn ($tag): bool => is_string($tag) && trim($tag) !== '')
@@ -272,6 +302,11 @@ Rules:
 - dominant_scene_type describes the overall sampled visual theme.
 - scene_variety describes how much the sampled visual content changes.
 - authenticity describes presentation style, not factual truth.
+- Analyze seasonal suitability from visible creative signals across the sampled frames, not from assumptions about when or where the video was captured.
+- seasonality means whether the creative appears broadly year-round, season-specific, mixed, or unclear.
+- seasonal_fit means seasons in which the visible creative could naturally fit. Use year_round when no meaningful seasonal restriction is visible.
+- occasion_fit may describe plausible marketing occasions suggested by visible creative signals, but must never claim the footage was actually recorded for that occasion.
+- seasonal_signals must contain only visible cues supporting that assessment. If cues are weak, use unclear/year_round conservatively.
 - Return only visible creative traits.
 PROMPT;
     }
@@ -312,6 +347,31 @@ PROMPT;
                     'type' => 'string',
                     'enum' => ['candid', 'documentary', 'editorial', 'polished', 'mixed'],
                 ],
+                'seasonality' => [
+                    'type' => 'string',
+                    'enum' => ['year_round', 'seasonal', 'mixed', 'unclear'],
+                ],
+                'seasonal_fit' => [
+                    'type' => 'array',
+                    'minItems' => 1,
+                    'maxItems' => 5,
+                    'items' => [
+                        'type' => 'string',
+                        'enum' => ['spring', 'summer', 'autumn', 'winter', 'year_round'],
+                    ],
+                ],
+                'occasion_fit' => [
+                    'type' => 'array',
+                    'minItems' => 0,
+                    'maxItems' => 8,
+                    'items' => ['type' => 'string'],
+                ],
+                'seasonal_signals' => [
+                    'type' => 'array',
+                    'minItems' => 0,
+                    'maxItems' => 6,
+                    'items' => ['type' => 'string'],
+                ],
                 'summary' => ['type' => 'string'],
                 'tags' => [
                     'type' => 'array',
@@ -332,6 +392,10 @@ PROMPT;
                 'visual_energy',
                 'scene_variety',
                 'authenticity',
+                'seasonality',
+                'seasonal_fit',
+                'occasion_fit',
+                'seasonal_signals',
                 'summary',
                 'tags',
                 'confidence',
