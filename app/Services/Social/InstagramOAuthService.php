@@ -102,6 +102,77 @@ final class InstagramOAuthService
         ];
     }
 
+    /**
+     * Verify effective Instagram capabilities using safe authenticated calls.
+     *
+     * @param list<string> $subscribedFields
+     * @return array{
+     *   verified_scopes:list<string>,
+     *   capabilities:array<string,bool>,
+     *   diagnostics:array<string,mixed>
+     * }
+     */
+    public function verifyCapabilities(
+        string $accountId,
+        string $accessToken,
+        array $subscribedFields,
+    ): array {
+        $verifiedScopes = ['instagram_business_basic'];
+
+        $commentsVerified = in_array('comments', $subscribedFields, true);
+        $messagesVerified = in_array('messages', $subscribedFields, true);
+
+        if ($commentsVerified) {
+            $verifiedScopes[] = 'instagram_business_manage_comments';
+        }
+
+        if ($messagesVerified) {
+            $verifiedScopes[] = 'instagram_business_manage_messages';
+        }
+
+        $publishResponse = $this->http()
+            ->withToken($accessToken)
+            ->get(
+                $this->graphUrl($accountId.'/content_publishing_limit'),
+                ['fields' => 'quota_usage,config'],
+            );
+
+        $publishVerified = $publishResponse->successful();
+
+        if ($publishVerified) {
+            $verifiedScopes[] = 'instagram_business_content_publish';
+        }
+
+        return [
+            'verified_scopes' => array_values(array_unique($verifiedScopes)),
+            'capabilities' => [
+                'basic' => true,
+                'manage_comments' => $commentsVerified,
+                'manage_messages' => $messagesVerified,
+                'content_publish' => $publishVerified,
+            ],
+            'diagnostics' => [
+                'requested_scopes' => array_values(
+                    config('social.instagram.scopes', []),
+                ),
+                'webhook_subscribed_fields' => array_values(
+                    array_unique($subscribedFields),
+                ),
+                'content_publishing_limit' => [
+                    'verified' => $publishVerified,
+                    'http_status' => $publishResponse->status(),
+                    'quota_usage' => $publishResponse->json('data.0.quota_usage'),
+                    'quota_total' => $publishResponse->json('data.0.config.quota_total'),
+                    'quota_duration' => $publishResponse->json('data.0.config.quota_duration'),
+                    'error' => $publishVerified
+                        ? null
+                        : $this->metaFailure($publishResponse),
+                ],
+                'verified_at' => now()->toIso8601String(),
+            ],
+        ];
+    }
+
     /** @return list<string> */
     public function subscribeWebhooks(string $accountId, string $accessToken): array
     {
