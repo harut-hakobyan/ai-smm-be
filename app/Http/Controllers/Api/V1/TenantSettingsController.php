@@ -29,6 +29,8 @@ final class TenantSettingsController extends Controller
         $validated = $request->validate([
             'autopilot_enabled' => ['sometimes', 'boolean'],
             'publishing_enabled' => ['sometimes', 'boolean'],
+            'conversation_intelligence_enabled' => ['sometimes', 'boolean'],
+            'reply_drafts_enabled' => ['sometimes', 'boolean'],
             'approval_mode' => ['sometimes', 'in:draft,approval_required,auto_publish'],
             'default_languages' => ['sometimes', 'array', 'max:10'],
             'default_languages.*' => ['string', 'max:12'],

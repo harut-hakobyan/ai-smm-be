@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\VisualAssetController;
 use App\Http\Controllers\Api\V1\InstagramOAuthController;
 use App\Http\Controllers\Api\V1\InstagramPublishAssetController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
+use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\PublisherController;
 use App\Http\Controllers\Api\V1\SmmDirectorController;
@@ -28,6 +29,11 @@ Route::prefix('v1')->group(function (): void {
     Route::get('publish-assets/{publication}/{asset}', [InstagramPublishAssetController::class, 'show'])
         ->middleware('signed:relative')
         ->name('instagram.publish.asset');
+
+    Route::get('webhooks/instagram', [InstagramWebhookController::class, 'verify'])
+        ->name('instagram.webhook.verify');
+    Route::post('webhooks/instagram', [InstagramWebhookController::class, 'receive'])
+        ->name('instagram.webhook.receive');
 
     Route::prefix('auth')->group(function (): void {
         Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');

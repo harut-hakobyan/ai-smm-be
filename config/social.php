@@ -23,6 +23,17 @@ return [
             ),
             'model' => env('SOCIAL_CRITIC_MODEL', env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6')),
         ],
+        'conversation' => [
+            'enabled' => (bool) env(
+                'SOCIAL_CONVERSATION_INTELLIGENCE_ENABLED',
+                env('SOCIAL_SMM_DIRECTOR_ENABLED', false),
+            ),
+            'model' => env(
+                'SOCIAL_CONVERSATION_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'auto_reply_enabled' => false,
+        ],
         'visual' => [
             'enabled' => (bool) env(
                 'SOCIAL_VISUAL_ENABLED',
@@ -45,6 +56,7 @@ return [
         ),
         'graph_base_url' => env('INSTAGRAM_GRAPH_BASE_URL', 'https://graph.instagram.com'),
         'graph_version' => env('INSTAGRAM_GRAPH_VERSION', ''),
+        'webhook_verify_token' => env('INSTAGRAM_WEBHOOK_VERIFY_TOKEN'),
         'scopes' => array_values(array_filter(array_map(
             'trim',
             explode(',', (string) env(

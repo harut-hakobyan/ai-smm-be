@@ -8,12 +8,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 final class TenantSetting extends Model
 {
     protected $fillable = [
-        'tenant_id', 'autopilot_enabled', 'publishing_enabled', 'approval_mode', 'default_languages',
+        'tenant_id', 'autopilot_enabled', 'publishing_enabled',
+        'conversation_intelligence_enabled', 'reply_drafts_enabled',
+        'approval_mode', 'default_languages',
     ];
 
     protected $attributes = [
         'autopilot_enabled' => false,
         'publishing_enabled' => false,
+        'conversation_intelligence_enabled' => true,
+        'reply_drafts_enabled' => true,
         'approval_mode' => 'approval_required',
     ];
 
@@ -22,6 +26,8 @@ final class TenantSetting extends Model
         return [
             'autopilot_enabled' => 'boolean',
             'publishing_enabled' => 'boolean',
+            'conversation_intelligence_enabled' => 'boolean',
+            'reply_drafts_enabled' => 'boolean',
             'default_languages' => 'array',
         ];
     }

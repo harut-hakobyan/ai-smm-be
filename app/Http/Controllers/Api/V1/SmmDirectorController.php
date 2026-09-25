@@ -49,6 +49,7 @@ final class SmmDirectorController extends Controller
                     ['name' => 'SMM Director', 'status' => 'installed', 'mode' => 'shadow'],
                     ['name' => 'Strategist', 'status' => 'installed', 'mode' => 'director_strategy'],
                     ['name' => 'Learning', 'status' => 'installed', 'mode' => 'performance_patterns'],
+                    ['name' => 'Conversation Intelligence', 'status' => 'installed', 'mode' => 'inbound_analysis'],
                     ['name' => 'Creator', 'status' => 'installed', 'mode' => 'draft_only'],
                     ['name' => 'Critic', 'status' => 'installed', 'mode' => 'quality_gate'],
                     ['name' => 'Calendar Planner', 'status' => 'installed', 'mode' => 'evidence_schedule'],

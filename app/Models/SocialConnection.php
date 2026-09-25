@@ -31,4 +31,5 @@ final class SocialConnection extends Model
     public function tenant(): BelongsTo { return $this->belongsTo(Tenant::class); }
     public function mediaItems(): HasMany { return $this->hasMany(SocialMediaItem::class); }
     public function publications(): HasMany { return $this->hasMany(SocialPublication::class); }
+    public function inboundEvents(): HasMany { return $this->hasMany(SocialInboundEvent::class); }
 }
