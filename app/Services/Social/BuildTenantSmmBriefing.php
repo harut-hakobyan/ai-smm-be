@@ -6,6 +6,7 @@ namespace App\Services\Social;
 use App\Models\SocialLearningPattern;
 use App\Models\SocialMediaItem;
 use App\Models\Tenant;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 final class BuildTenantSmmBriefing
@@ -20,7 +21,7 @@ final class BuildTenantSmmBriefing
             ->where('platform', 'instagram')
             ->max('refreshed_at');
 
-        if ($latestLearning === null || now()->parse($latestLearning)->lt(now()->subDay())) {
+        if ($latestLearning === null || CarbonImmutable::parse($latestLearning)->lt(now()->subDay())) {
             $this->learning->refresh($tenant);
         }
 
