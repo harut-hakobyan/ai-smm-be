@@ -59,4 +59,9 @@ final class SocialMediaItem extends Model
     {
         return $this->hasOne(SocialMediaVisualProfile::class);
     }
+
+    public function videoProfile(): HasOne
+    {
+        return $this->hasOne(SocialMediaVideoProfile::class);
+    }
 }
