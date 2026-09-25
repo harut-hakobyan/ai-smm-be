@@ -41,7 +41,7 @@ final class SmmDirectorController extends Controller
                 'capabilities' => $resolved,
                 'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
                 'configured' => filled(config('social.openai.api_key')),
-                'enabled' => config('social.openai.director.enabled') === true,
+                'enabled' => ($resolved['stages']['director'] ?? false) === true,
                 'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
                 'latest_run' => $latest,
                 'recent_runs' => $runs,
@@ -55,13 +55,13 @@ final class SmmDirectorController extends Controller
                 'agents' => [
                     ['name' => 'SMM Director', 'status' => ($resolved['stages']['director'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'strategy'],
                     ['name' => 'Campaign Planner', 'status' => ($resolved['stages']['campaign_planner'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'campaign_strategy'],
-                    ['name' => 'Learning', 'status' => 'enabled', 'mode' => 'performance_patterns'],
+                    ['name' => 'Learning', 'status' => ($resolved['stages']['learning'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'performance_patterns'],
                     ['name' => 'Trend Intelligence', 'status' => ($resolved['stages']['trend_intelligence'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'external_signals'],
                     ['name' => 'Reel Intelligence', 'status' => ($resolved['stages']['reel_intelligence'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'video_learning'],
                     ['name' => 'Conversation Intelligence', 'status' => ($resolved['stages']['conversation_intelligence'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'inbound_analysis'],
                     ['name' => 'Creator', 'status' => ($resolved['stages']['creator'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'content_generation'],
                     ['name' => 'Critic', 'status' => ($resolved['stages']['critic'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'quality_gate'],
-                    ['name' => 'Calendar Planner', 'status' => 'enabled', 'mode' => 'evidence_schedule'],
+                    ['name' => 'Calendar Planner', 'status' => ($resolved['stages']['calendar'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'evidence_schedule'],
                     ['name' => 'Visual Creator', 'status' => ($resolved['stages']['visual_creator'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'asset_generation'],
                     ['name' => 'Visual/Reel Critic', 'status' => ($resolved['stages']['visual_critic'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'visual_quality_gate'],
                     ['name' => 'Experiment Agent', 'status' => ($resolved['stages']['experiments'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'controlled_learning'],
@@ -81,7 +81,11 @@ final class SmmDirectorController extends Controller
         $resolved = $capabilities->resolve($tenant);
 
         abort_unless(filled(config('social.openai.api_key')), 422, 'OpenAI API key is not configured.');
-        abort_unless(config('social.openai.director.enabled') === true, 422, 'SMM Director is disabled.');
+        abort_unless(
+            ($resolved['stages']['director'] ?? false) === true,
+            422,
+            'SMM Director is disabled for this tenant.',
+        );
 
         $hasInstagram = $tenant->socialConnections()
             ->where('platform', 'instagram')
