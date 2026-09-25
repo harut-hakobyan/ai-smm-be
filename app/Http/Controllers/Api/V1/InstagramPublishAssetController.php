@@ -32,7 +32,7 @@ final class InstagramPublishAssetController extends Controller
             ->where('tenant_id', $row->tenant_id)
             ->whereKey($asset)
             ->where('status', 'approved')
-            ->where('mime_type', 'image/jpeg')
+            ->whereIn('mime_type', ['image/jpeg', 'video/mp4'])
             ->firstOrFail();
 
         $disk = Storage::disk($visual->disk);
@@ -42,7 +42,7 @@ final class InstagramPublishAssetController extends Controller
             $visual->path,
             null,
             [
-                'Content-Type' => 'image/jpeg',
+                'Content-Type' => $visual->mime_type,
                 'Cache-Control' => 'private, no-store',
                 'X-Content-Type-Options' => 'nosniff',
             ],
