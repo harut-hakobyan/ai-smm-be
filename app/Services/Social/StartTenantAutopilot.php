@@ -27,6 +27,29 @@ final class StartTenantAutopilot
             );
         }
 
+        $requiredStages = [
+            'instagram_sync',
+            'director',
+            'creator',
+            'critic',
+            'visual_creator',
+            'visual_critic',
+        ];
+
+        $missingStages = collect($requiredStages)
+            ->reject(static fn (string $stage): bool =>
+                ($resolved['stages'][$stage] ?? false) === true
+            )
+            ->values()
+            ->all();
+
+        if ($missingStages !== []) {
+            throw new RuntimeException(
+                'Autopilot prerequisites are not ready: '
+                .implode(', ', $missingStages).'.',
+            );
+        }
+
         $active = SocialAutopilotRun::query()
             ->where('tenant_id', $tenant->id)
             ->whereIn('status', ['queued', 'running'])
