@@ -64,6 +64,7 @@ final class PlanTenantSocialCampaign
                 'audience_intelligence' => $context['audience_intelligence'] ?? [],
                 'content_fatigue' => $context['content_fatigue'] ?? [],
                 'visual_intelligence' => $context['visual_intelligence'] ?? [],
+                'reel_intelligence' => $context['reel_intelligence'] ?? [],
                 'seasonality_intelligence' => $context['seasonality_intelligence'] ?? [],
                 'trend_intelligence' => $context['trend_intelligence'] ?? [],
                 'conversation_intelligence' => $context['conversation_intelligence'] ?? [],
@@ -131,6 +132,7 @@ final class PlanTenantSocialCampaign
                     'audience_intelligence' => $this->compact($context['audience_intelligence'] ?? []),
                     'content_fatigue' => $this->compact($context['content_fatigue'] ?? []),
                     'visual_intelligence' => $this->compact($context['visual_intelligence'] ?? []),
+                    'reel_intelligence' => $this->compact($context['reel_intelligence'] ?? []),
                     'seasonality_intelligence' => $this->compact($context['seasonality_intelligence'] ?? []),
                     'trend_intelligence' => $this->compact($context['trend_intelligence'] ?? []),
                     'conversation_intelligence' => $this->compact($context['conversation_intelligence'] ?? []),
@@ -278,6 +280,7 @@ Requirements:
 - Balance discovery, consideration, trust, intent and retention according to the available evidence; do not force every stage if evidence does not support it.
 - Use Director priorities as strategic guidance, not as facts.
 - Use reliable audience and visual patterns when relevant. Low-confidence patterns are experiment candidates only.
+- If Reel intelligence is ready, use only medium/high-confidence Reel patterns to decide when a Reel is justified and what structural direction it should have. Do not force Reels merely for variety.
 - Use medium/high-confidence seasonality patterns to improve timing and framing. Calendar context alone never proves weather, events, availability or operations.
 - Use only medium/high-confidence fresh trend signals for strategic inspiration. External trend evidence must never become a public factual claim unless independently present in business knowledge.
 - Actively avoid high-fatigue themes/angles unless there is a materially different treatment.
