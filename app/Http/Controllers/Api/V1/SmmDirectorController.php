@@ -75,8 +75,10 @@ final class SmmDirectorController extends Controller
     public function run(
         Request $request,
         Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
     ): JsonResponse {
         $this->ensureCanManage($request, $tenant);
+        $resolved = $capabilities->resolve($tenant);
 
         abort_unless(filled(config('social.openai.api_key')), 422, 'OpenAI API key is not configured.');
         abort_unless(config('social.openai.director.enabled') === true, 422, 'SMM Director is disabled.');
@@ -105,7 +107,9 @@ final class SmmDirectorController extends Controller
                 'trigger' => 'dashboard',
                 'triggered_by_user_id' => $request->user()?->id,
                 'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
-                'shadow_mode' => true,
+                'mode' => $resolved['mode'],
+                'director_authority' => 'advisory_only',
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
             ],
         ]);
 
