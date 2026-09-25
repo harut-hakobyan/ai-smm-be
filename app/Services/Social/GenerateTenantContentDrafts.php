@@ -43,6 +43,15 @@ final class GenerateTenantContentDrafts
             return $existing;
         }
 
+        $generationRequest = is_array($generationRun->request)
+            ? $generationRun->request
+            : [];
+        $requestedDraftCount = is_numeric(
+            $generationRequest['requested_draft_count'] ?? null,
+        )
+            ? max(1, min(7, (int) $generationRequest['requested_draft_count']))
+            : null;
+
         $result = is_array($directorRun->result) ? $directorRun->result : [];
         $directorRecommendations = array_values(array_filter(
             is_array($result['recommendations'] ?? null) ? $result['recommendations'] : [],
@@ -99,8 +108,12 @@ final class GenerateTenantContentDrafts
                 array_slice($directorRecommendations, 0, 3),
             );
 
-        if (count($directions) < 3 || count($directions) > 7) {
-            throw new RuntimeException('Creator requires between three and seven content directions.');
+        if ($requestedDraftCount !== null) {
+            $directions = array_slice($directions, 0, $requestedDraftCount);
+        }
+
+        if (count($directions) < 1 || count($directions) > 7) {
+            throw new RuntimeException('Creator requires between one and seven content directions.');
         }
 
         $reelGenerationAvailable = SocialSourceAsset::query()
@@ -391,7 +404,7 @@ final class GenerateTenantContentDrafts
             'properties' => [
                 'drafts' => [
                     'type' => 'array',
-                    'minItems' => 3,
+                    'minItems' => 1,
                     'maxItems' => 7,
                     'items' => [
                         'type' => 'object',
@@ -435,7 +448,7 @@ final class GenerateTenantContentDrafts
         return <<<'PROMPT'
 Act as the Creator agent for an isolated business tenant's organic Instagram strategy.
 
-Generate exactly one draft for each supplied content direction. There will be between three and seven directions.
+Generate exactly one draft for each supplied content direction. There will be between one and seven directions.
 
 When campaign is present, the directions are coordinated parts of one campaign. Preserve the intended progression and distinct content_role of each direction so the posts feel connected without repeating each other.
 
