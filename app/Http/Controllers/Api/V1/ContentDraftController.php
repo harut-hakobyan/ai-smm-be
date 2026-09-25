@@ -1,0 +1,182 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Jobs\RunCreatorCriticPipelineJob;
+use App\Models\SmmDirectorRun;
+use App\Models\SocialContentDraft;
+use App\Models\SocialContentGenerationRun;
+use App\Models\Tenant;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class ContentDraftController extends Controller
+{
+    public function index(Tenant $tenant): JsonResponse
+    {
+        $latestRun = SocialContentGenerationRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->latest('id')
+            ->first();
+
+        $drafts = SocialContentDraft::query()
+            ->where('tenant_id', $tenant->id)
+            ->with('review')
+            ->latest('id')
+            ->limit(60)
+            ->get()
+            ->groupBy('draft_group_uuid')
+            ->map(function ($versions, string $groupUuid): array {
+                $ordered = $versions->sortBy('version')->values();
+                $latest = $ordered->last();
+
+                return [
+                    'draft_group_uuid' => $groupUuid,
+                    'latest' => $latest ? $this->draftRow($latest) : null,
+                    'versions' => $ordered
+                        ->map(fn (SocialContentDraft $draft): array => $this->draftRow($draft))
+                        ->all(),
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'data' => [
+                'shadow_mode' => true,
+                'publishing_allowed' => false,
+                'creator_enabled' => config('social.openai.creator.enabled') === true,
+                'critic_enabled' => config('social.openai.critic.enabled') === true,
+                'latest_generation_run' => $latestRun,
+                'groups' => $drafts,
+            ],
+        ]);
+    }
+
+    public function generate(Request $request, Tenant $tenant): JsonResponse
+    {
+        $this->ensureCanManage($request, $tenant);
+
+        abort_unless(
+            filled(config('social.openai.api_key')),
+            422,
+            'OpenAI API key is not configured.',
+        );
+        abort_unless(
+            config('social.openai.creator.enabled') === true,
+            422,
+            'Creator is disabled.',
+        );
+        abort_unless(
+            config('social.openai.critic.enabled') === true,
+            422,
+            'Critic is disabled.',
+        );
+
+        $active = SocialContentGenerationRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('status', ['queued', 'running'])
+            ->latest('id')
+            ->first();
+
+        if ($active) {
+            return response()->json(['data' => $active], 202);
+        }
+
+        $directorRun = SmmDirectorRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'completed')
+            ->whereNotNull('result')
+            ->latest('id')
+            ->first();
+
+        abort_unless(
+            $directorRun !== null,
+            422,
+            'Run the SMM Director successfully before generating drafts.',
+        );
+
+        $recommendations = is_array($directorRun->result['recommendations'] ?? null)
+            ? $directorRun->result['recommendations']
+            : [];
+
+        abort_unless(
+            count($recommendations) >= 3,
+            422,
+            'The latest Director result does not contain three strategy directions.',
+        );
+
+        $run = SocialContentGenerationRun::query()->create([
+            'tenant_id' => $tenant->id,
+            'smm_director_run_id' => $directorRun->id,
+            'status' => 'queued',
+            'request' => [
+                'trigger' => 'dashboard',
+                'triggered_by_user_id' => $request->user()?->id,
+                'creator_model' => (string) config('social.openai.creator.model', 'gpt-5.6'),
+                'critic_model' => (string) config('social.openai.critic.model', 'gpt-5.6'),
+                'shadow_mode' => true,
+                'publishing_allowed' => false,
+            ],
+        ]);
+
+        RunCreatorCriticPipelineJob::dispatch((int) $tenant->id, (int) $run->id);
+
+        return response()->json(['data' => $run], 202);
+    }
+
+    /** @return array<string,mixed> */
+    private function draftRow(SocialContentDraft $draft): array
+    {
+        return [
+            'id' => $draft->id,
+            'tenant_id' => $draft->tenant_id,
+            'smm_director_run_id' => $draft->smm_director_run_id,
+            'generation_run_id' => $draft->generation_run_id,
+            'draft_group_uuid' => $draft->draft_group_uuid,
+            'supersedes_draft_id' => $draft->supersedes_draft_id,
+            'version' => $draft->version,
+            'status' => $draft->status,
+            'language' => $draft->language,
+            'content_type' => $draft->content_type,
+            'funnel_stage' => $draft->funnel_stage,
+            'target_audience' => $draft->target_audience,
+            'content_pillar' => $draft->content_pillar,
+            'angle' => $draft->angle,
+            'hook' => $draft->hook,
+            'headline' => $draft->headline,
+            'caption' => $draft->caption,
+            'cta' => $draft->cta,
+            'hashtags' => $draft->hashtags ?? [],
+            'visual_brief' => $draft->visual_brief,
+            'approved_at' => $draft->approved_at?->toIso8601String(),
+            'review' => $draft->review ? [
+                'id' => $draft->review->id,
+                'status' => $draft->review->status,
+                'score' => $draft->review->score,
+                'factual_safety_score' => $draft->review->factual_safety_score,
+                'brand_fit_score' => $draft->review->brand_fit_score,
+                'language_quality_score' => $draft->review->language_quality_score,
+                'repetition_safety_score' => $draft->review->repetition_safety_score,
+                'rationale' => $draft->review->rationale,
+                'issues' => $draft->review->issues ?? [],
+                'suggestions' => $draft->review->suggestions ?? [],
+            ] : null,
+            'created_at' => $draft->created_at?->toIso8601String(),
+        ];
+    }
+
+    private function ensureCanManage(Request $request, Tenant $tenant): void
+    {
+        $membership = $request->user()
+            ->tenants()
+            ->whereKey($tenant->id)
+            ->first();
+
+        abort_unless(
+            in_array($membership?->pivot?->role, ['owner', 'admin'], true),
+            403,
+        );
+    }
+}

@@ -9,6 +9,20 @@ return [
             'model' => env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             'timeout_seconds' => (int) env('SOCIAL_SMM_DIRECTOR_TIMEOUT_SECONDS', 180),
         ],
+        'creator' => [
+            'enabled' => (bool) env(
+                'SOCIAL_CREATOR_ENABLED',
+                env('SOCIAL_SMM_DIRECTOR_ENABLED', false),
+            ),
+            'model' => env('SOCIAL_CREATOR_MODEL', env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6')),
+        ],
+        'critic' => [
+            'enabled' => (bool) env(
+                'SOCIAL_CRITIC_ENABLED',
+                env('SOCIAL_SMM_DIRECTOR_ENABLED', false),
+            ),
+            'model' => env('SOCIAL_CRITIC_MODEL', env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6')),
+        ],
     ],
     'instagram' => [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),

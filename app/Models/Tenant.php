@@ -22,4 +22,6 @@ final class Tenant extends Model
     public function learningPatterns(): HasMany { return $this->hasMany(SocialLearningPattern::class); }
     public function directorSessions(): HasMany { return $this->hasMany(SmmDirectorSession::class); }
     public function directorRuns(): HasMany { return $this->hasMany(SmmDirectorRun::class); }
+    public function contentGenerationRuns(): HasMany { return $this->hasMany(SocialContentGenerationRun::class); }
+    public function contentDrafts(): HasMany { return $this->hasMany(SocialContentDraft::class); }
 }
