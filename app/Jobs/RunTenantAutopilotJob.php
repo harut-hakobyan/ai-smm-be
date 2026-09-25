@@ -207,6 +207,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'creator_critic' => $this->runCreatorCritic(
                 $tenant,
                 $run,
+                $step,
                 $resolved,
                 $creatorCritic,
             ),
@@ -218,6 +219,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'visual' => $this->runVisuals(
                 $tenant,
                 $run,
+                $step,
                 $resolved,
                 $visualPipeline,
             ),
@@ -378,6 +380,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
     private function runCreatorCritic(
         Tenant $tenant,
         SocialAutopilotRun $autopilotRun,
+        SocialAutopilotStep $step,
         array $resolved,
         RunCreatorCriticPipeline $pipeline,
     ): array {
@@ -402,20 +405,47 @@ final class RunTenantAutopilotJob implements ShouldQueue
             throw new RuntimeException('Autopilot Director run is unavailable.');
         }
 
-        $generation = SocialContentGenerationRun::query()->create([
-            'tenant_id' => $tenant->id,
-            'smm_director_run_id' => $directorRun->id,
-            'status' => 'queued',
-            'request' => [
-                'trigger' => 'autopilot',
-                'autopilot_run_id' => $autopilotRun->id,
-                'autopilot_run_uuid' => $autopilotRun->uuid,
-                'creator_model' => (string) config('social.openai.creator.model', 'gpt-5.6'),
-                'critic_model' => (string) config('social.openai.critic.model', 'gpt-5.6'),
-            ],
-        ]);
+        $checkpoint = is_array($step->request)
+            ? $step->request
+            : [];
+        $generationRunId = is_numeric($checkpoint['generation_run_id'] ?? null)
+            ? (int) $checkpoint['generation_run_id']
+            : null;
 
-        $completed = $pipeline->run($tenant, $directorRun, $generation);
+        $generation = $generationRunId
+            ? SocialContentGenerationRun::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('smm_director_run_id', $directorRun->id)
+                ->whereKey($generationRunId)
+                ->first()
+            : null;
+
+        if (! $generation) {
+            $generation = SocialContentGenerationRun::query()->create([
+                'tenant_id' => $tenant->id,
+                'smm_director_run_id' => $directorRun->id,
+                'status' => 'queued',
+                'request' => [
+                    'trigger' => 'autopilot',
+                    'autopilot_run_id' => $autopilotRun->id,
+                    'autopilot_run_uuid' => $autopilotRun->uuid,
+                    'creator_model' => (string) config('social.openai.creator.model', 'gpt-5.6'),
+                    'critic_model' => (string) config('social.openai.critic.model', 'gpt-5.6'),
+                ],
+            ]);
+
+            $step->forceFill([
+                'request' => [
+                    ...$checkpoint,
+                    'generation_run_id' => $generation->id,
+                    'generation_run_checkpointed_at' => now()->toIso8601String(),
+                ],
+            ])->save();
+        }
+
+        $completed = $generation->status === 'completed'
+            ? $generation
+            : $pipeline->run($tenant, $directorRun, $generation);
 
         return [
             'generation_run_id' => $completed->id,
@@ -467,6 +497,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
     private function runVisuals(
         Tenant $tenant,
         SocialAutopilotRun $autopilotRun,
+        SocialAutopilotStep $step,
         array $resolved,
         RunVisualAssetPipeline $pipeline,
     ): array {
@@ -493,26 +524,53 @@ final class RunTenantAutopilotJob implements ShouldQueue
             throw new RuntimeException('Autopilot calendar plan is unavailable.');
         }
 
-        $visualRun = SocialVisualGenerationRun::query()->create([
-            'tenant_id' => $tenant->id,
-            'calendar_plan_id' => $plan->id,
-            'status' => 'queued',
-            'request' => [
-                'trigger' => 'autopilot',
-                'autopilot_run_id' => $autopilotRun->id,
-                'autopilot_run_uuid' => $autopilotRun->uuid,
-                'image_model' => (string) config(
-                    'social.openai.visual.image_model',
-                    'gpt-image-2.5-sunburst',
-                ),
-                'reel_planner_model' => (string) config(
-                    'social.openai.reels.planner_model',
-                    'gpt-5.6',
-                ),
-            ],
-        ]);
+        $checkpoint = is_array($step->request)
+            ? $step->request
+            : [];
+        $visualRunId = is_numeric($checkpoint['visual_generation_run_id'] ?? null)
+            ? (int) $checkpoint['visual_generation_run_id']
+            : null;
 
-        $completed = $pipeline->run($tenant, $plan, $visualRun);
+        $visualRun = $visualRunId
+            ? SocialVisualGenerationRun::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('calendar_plan_id', $plan->id)
+                ->whereKey($visualRunId)
+                ->first()
+            : null;
+
+        if (! $visualRun) {
+            $visualRun = SocialVisualGenerationRun::query()->create([
+                'tenant_id' => $tenant->id,
+                'calendar_plan_id' => $plan->id,
+                'status' => 'queued',
+                'request' => [
+                    'trigger' => 'autopilot',
+                    'autopilot_run_id' => $autopilotRun->id,
+                    'autopilot_run_uuid' => $autopilotRun->uuid,
+                    'image_model' => (string) config(
+                        'social.openai.visual.image_model',
+                        'gpt-image-2.5-sunburst',
+                    ),
+                    'reel_planner_model' => (string) config(
+                        'social.openai.reels.planner_model',
+                        'gpt-5.6',
+                    ),
+                ],
+            ]);
+
+            $step->forceFill([
+                'request' => [
+                    ...$checkpoint,
+                    'visual_generation_run_id' => $visualRun->id,
+                    'visual_run_checkpointed_at' => now()->toIso8601String(),
+                ],
+            ])->save();
+        }
+
+        $completed = $visualRun->status === 'completed'
+            ? $visualRun
+            : $pipeline->run($tenant, $plan, $visualRun);
 
         return [
             'visual_generation_run_id' => $completed->id,
