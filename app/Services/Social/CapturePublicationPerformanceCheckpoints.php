@@ -79,8 +79,9 @@ final class CapturePublicationPerformanceCheckpoints
                     continue;
                 }
 
-                $insight = $this->insightAtOrAfter(
+                $insight = $this->insightNearCheckpoint(
                     $media,
+                    (string) $checkpoint,
                     CarbonImmutable::parse($targetAt),
                 );
 
