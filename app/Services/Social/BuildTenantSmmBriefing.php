@@ -22,6 +22,7 @@ final class BuildTenantSmmBriefing
         private readonly BuildTenantVisualIntelligence $visualIntelligence,
         private readonly BuildTenantReelIntelligence $reelIntelligence,
         private readonly BuildTenantSeasonalityIntelligence $seasonality,
+        private readonly BuildTenantTrendIntelligence $trendIntelligence,
         private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
         private readonly BuildTenantAgentHealth $agentHealth,
     ) {}
@@ -88,7 +89,94 @@ final class BuildTenantSmmBriefing
         $audienceIntelligence = $this->audience->build($tenant, max(60, $days));
         $contentFatigue = $this->fatigue->build($tenant, min(90, max(30, $days)));
         $visualIntelligence = $this->visualIntelligence->build($tenant, max(60, $days));
+        $reelIntelligence = $this->reelIntelligence->build(
+            $tenant,
+            (int) config('social.openai.reels.learning_window_days', 120),
+        );
+
+        $sourceAssets = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->latest('id')
+            ->limit(200)
+            ->get();
+
+        $sourceVideos = $sourceAssets
+            ->where('asset_type', 'video')
+            ->values();
+
+        $usableReelSources = $sourceVideos
+            ->filter(static fn (SocialSourceAsset $asset): bool =>
+                (int) ($asset->duration_ms ?? 0) >= 5000
+            )
+            ->values();
+
+        $sourceMediaInventory = [
+            'active_assets' => $sourceAssets->count(),
+            'images' => $sourceAssets->where('asset_type', 'image')->count(),
+            'videos' => $sourceVideos->count(),
+            'usable_reel_sources' => $usableReelSources->count(),
+            'vertical_videos' => $usableReelSources
+                ->where('orientation', 'vertical')
+                ->count(),
+            'analyzed_videos' => $sourceVideos
+                ->filter(static function (SocialSourceAsset $asset): bool {
+                    $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+
+                    return is_array($metadata['video_profile'] ?? null);
+                })
+                ->count(),
+            'recent_video_examples' => $usableReelSources
+                ->take(8)
+                ->map(static function (SocialSourceAsset $asset): array {
+                    $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+                    $profile = is_array($metadata['video_profile'] ?? null)
+                        ? $metadata['video_profile']
+                        : [];
+
+                    return [
+                        'asset_id' => $asset->id,
+                        'source_type' => $asset->source_type,
+                        'title' => $asset->title,
+                        'alt_text' => $asset->alt_text,
+                        'duration_seconds' => $asset->duration_ms !== null
+                            ? round($asset->duration_ms / 1000, 1)
+                            : null,
+                        'orientation' => $asset->orientation,
+                        'opening_scene_type' => $profile['opening_scene_type'] ?? null,
+                        'dominant_scene_type' => $profile['dominant_scene_type'] ?? null,
+                        'visual_energy' => $profile['visual_energy'] ?? null,
+                        'scene_variety' => $profile['scene_variety'] ?? null,
+                        'summary' => $profile['summary'] ?? null,
+                        'tags' => $profile['tags'] ?? [],
+                        'profile_confidence' => $profile['confidence'] ?? null,
+                    ];
+                })
+                ->values()
+                ->all(),
+            'rules' => [
+                'reel_requires_usable_source_video' => true,
+                'source_metadata_is_descriptive_not_factual_authority' => true,
+            ],
+        ];
+
+        $generatableContentTypes = $usableReelSources->isNotEmpty()
+            ? ['photo', 'reel']
+            : ['photo'];
+
+        $executionCapabilities = [
+            'publishable_content_types' => ['photo', 'reel'],
+            'generatable_content_types' => $generatableContentTypes,
+            'recommended_content_types' => $generatableContentTypes,
+            'photo_publish_supported' => true,
+            'reel_publish_supported' => true,
+            'carousel_publish_supported' => false,
+            'reel_generation_available' => $usableReelSources->isNotEmpty(),
+            'rule' => 'Only recommend formats that are both currently generatable for this tenant and supported by the downstream publishing pipeline.',
+        ];
+
         $seasonalityIntelligence = $this->seasonality->build($tenant, 365, 3);
+        $trendIntelligence = $this->trendIntelligence->build($tenant);
         $scheduleIntelligence = $this->scheduleIntelligence->build($tenant, max(60, $days));
         $agentHealth = $this->agentHealth->build($tenant, 30);
 
@@ -271,6 +359,7 @@ final class BuildTenantSmmBriefing
             'source_media_inventory' => $sourceMediaInventory,
             'execution_capabilities' => $executionCapabilities,
             'seasonality_intelligence' => $seasonalityIntelligence,
+            'trend_intelligence' => $trendIntelligence,
             'schedule_intelligence' => $scheduleIntelligence,
             'experiment_intelligence' => $experimentIntelligence,
             'agent_health' => $agentHealth,
