@@ -143,6 +143,7 @@ final class GenerateTenantVisualAsset
                     'revised_prompt' => $response->json('data.0.revised_prompt'),
                     'visual_brief' => $draft->visual_brief,
                     'shadow_mode' => true,
+                    'text_policy' => 'textless_base_image',
                     'publishing_allowed' => false,
                 ],
                 'generated_at' => now(),
@@ -194,9 +195,11 @@ final class GenerateTenantVisualAsset
             'Visual brief: '.mb_substr(trim((string) $visualBrief), 0, 1400),
             'Style: premium, realistic, editorial social-media photography; natural light; believable materials and proportions; modern composition.',
             'Do not render any visible words, captions, logos, watermarks, QR codes, UI, price tags, signs created for the image, or brand marks.',
+            'If the visual brief describes a headline, checklist, labels, questions, branded card, or other typography, translate that request into a polished TEXT-FREE base composition using layout, empty safe areas, icons, panels, dividers, or other non-text visual structure.',
+            'Do not imitate copy with fake words, gibberish, placeholder text bars, pseudo-letters, or fabricated branding.',
             'Do not fabricate recognizable landmarks, products, uniforms, awards, testimonials, celebrities, or official affiliations.',
             'If the brief is too specific for the supported facts, make the scene more generic rather than inventing facts.',
-            'Leave comfortable visual breathing room for later optional overlays, but generate the image itself without text.',
+            'Leave comfortable visual breathing room for a later verified text-overlay stage, but generate the base image itself without text.',
             $feedback,
         ]);
     }
