@@ -64,24 +64,29 @@ final class ResumeTenantAutopilot
             );
         }
 
-        $activeOther = SocialAutopilotRun::query()
-            ->where('tenant_id', $tenant->id)
-            ->where('id', '!=', $run->id)
-            ->whereIn('status', ['queued', 'running'])
-            ->exists();
-
-        if ($activeOther) {
-            throw new RuntimeException(
-                'Another Autopilot run is already active for this tenant.',
-            );
-        }
-
         DB::transaction(function () use (
             $tenant,
             $run,
             $resolved,
             $request,
         ): void {
+            Tenant::query()
+                ->whereKey($tenant->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $activeOther = SocialAutopilotRun::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('id', '!=', $run->id)
+                ->whereIn('status', ['queued', 'running'])
+                ->exists();
+
+            if ($activeOther) {
+                throw new RuntimeException(
+                    'Another Autopilot run is already active for this tenant.',
+                );
+            }
+
             $lockedRun = SocialAutopilotRun::query()
                 ->where('tenant_id', $tenant->id)
                 ->whereKey($run->id)
