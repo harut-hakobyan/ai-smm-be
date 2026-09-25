@@ -78,6 +78,7 @@ final class ReviewTenantVisualAsset
                                     'slide_plan' => $asset->metadata['slide_plan'] ?? null,
                                     'carousel_theme' => $asset->metadata['carousel_theme'] ?? null,
                                     'carousel_continuity' => $asset->metadata['carousel_continuity'] ?? null,
+                                    'text_policy' => $asset->metadata['text_policy'] ?? 'textless_base_image',
                                 ],
                                 'expected_dimensions' => [
                                     'width' => $asset->width,
@@ -213,6 +214,9 @@ Score 0-100:
 - brand_fit_score: whether the image feels appropriate for the stated business/industry and tone.
 - platform_fit_score: crop/composition/readability/safe-space suitability for the requested Instagram purpose.
 - If asset_purpose is carousel_cover or carousel_slide, evaluate the image against asset_metadata.slide_plan and its role in the shared carousel_theme/carousel_continuity. A later slide may intentionally be less hook-like than the cover; judge it by its assigned role.
+- The base-image pipeline intentionally generates TEXT-FREE creative assets. When asset_metadata.text_policy is "textless_base_image", NEVER penalize the absence of the supplied headline, hook, labels, questions, CTA, business name, logo, or other typography. Treat those fields only as semantic/compositional intent for a later verified overlay stage.
+- For text-heavy briefs, judge whether the image provides an effective text-free structural equivalent: clear panels, hierarchy, safe areas, meaningful icons, visual grouping, or other composition that could support the later overlay. Do not demand visible copy.
+- Do not ask for a logo, wordmark, website, or branded text unless the asset policy explicitly permits visible branding.
 - Carousel slides are intentionally generated without visible text. Do not penalize the absence of typography when the supplied plan does not require it.
 - text_safety_score: 100 when there is no unintended or malformed visible text/logo/watermark; strongly penalize gibberish, misspellings, accidental signage-like text, or fabricated branding.
 
