@@ -8,7 +8,6 @@ use App\Jobs\RunSmmDirectorJob;
 use App\Models\SmmDirectorRun;
 use App\Models\SocialLearningPattern;
 use App\Models\Tenant;
-use App\Services\Social\RefreshSocialLearningPatterns;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -61,7 +60,6 @@ final class SmmDirectorController extends Controller
     public function run(
         Request $request,
         Tenant $tenant,
-        RefreshSocialLearningPatterns $learning,
     ): JsonResponse {
         $this->ensureCanManage($request, $tenant);
 
@@ -74,8 +72,6 @@ final class SmmDirectorController extends Controller
             ->exists();
 
         abort_unless($hasInstagram, 422, 'Connect Instagram before running the Director.');
-
-        $learning->refresh($tenant);
 
         $running = SmmDirectorRun::query()
             ->where('tenant_id', $tenant->id)
