@@ -97,22 +97,19 @@ final class InstagramSyncService
                     ],
                 );
 
+                $publicationUpdate = [
+                    'social_media_item_id' => $media->id,
+                ];
+
+                if ($media->published_at !== null) {
+                    $publicationUpdate['published_at'] = $media->published_at;
+                }
+
                 SocialPublication::query()
                     ->where('tenant_id', $connection->tenant_id)
                     ->where('social_connection_id', $connection->id)
                     ->where('instagram_media_id', $media->external_id)
-                    ->where(function ($query) use ($media): void {
-                        $query
-                            ->whereNull('social_media_item_id')
-                            ->orWhere(
-                                'social_media_item_id',
-                                '!=',
-                                $media->id,
-                            );
-                    })
-                    ->update([
-                        'social_media_item_id' => $media->id,
-                    ]);
+                    ->update($publicationUpdate);
 
                 $syncedMedia++;
 
