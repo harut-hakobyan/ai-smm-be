@@ -10,6 +10,14 @@ return [
             'model' => env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             'timeout_seconds' => (int) env('SOCIAL_SMM_DIRECTOR_TIMEOUT_SECONDS', 180),
         ],
+        'trends' => [
+            'enabled' => (bool) env('SOCIAL_TREND_INTELLIGENCE_ENABLED', false),
+            'model' => env(
+                'SOCIAL_TREND_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'lookback_days' => (int) env('SOCIAL_TREND_LOOKBACK_DAYS', 14),
+        ],
         'experiments' => [
             'enabled' => (bool) env('SOCIAL_EXPERIMENTS_ENABLED', false),
             'model' => env(
