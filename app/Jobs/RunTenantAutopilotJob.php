@@ -312,7 +312,19 @@ final class RunTenantAutopilotJob implements ShouldQueue
             ];
         }
 
-        $plan = $planner->plan($tenant);
+        $directorRunId = $this->stepValue(
+            $autopilotRun,
+            'director',
+            'director_run_id',
+        );
+
+        $plan = $planner->plan($tenant, $directorRunId);
+
+        if ((int) $plan->smm_director_run_id !== $directorRunId) {
+            throw new RuntimeException(
+                'Campaign Planner selected a Director run outside this Autopilot run.',
+            );
+        }
 
         return [
             'campaign_plan_id' => $plan->id,
