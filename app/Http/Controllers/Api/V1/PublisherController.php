@@ -121,13 +121,39 @@ final class PublisherController extends Controller
             ->firstOrFail();
 
         abort_unless(
-            in_array($row->status, ['failed', 'retry_scheduled', 'reconcile_required'], true),
+            in_array(
+                $row->status,
+                ['failed', 'retry_scheduled', 'reconcile_required', 'reconcile_manual'],
+                true,
+            ),
             422,
             'Only failed or retryable publications can be retried.',
         );
         abort_if($row->instagram_media_id !== null, 422, 'Publication is already linked to Instagram media.');
 
-        $reconcileOnly = $row->status === 'reconcile_required';
+        $row->loadMissing('calendarItem.plan');
+        abort_unless(
+            $row->calendarItem?->plan?->status === 'active',
+            422,
+            'Publication calendar plan is no longer active.',
+        );
+        abort_unless(
+            $row->calendarItem?->isReadyToPublish(),
+            422,
+            'Calendar item is no longer ready to publish.',
+        );
+        abort_unless(
+            $row->calendarItem->locked_draft_id === $row->locked_draft_id
+                && $row->calendarItem->locked_visual_asset_id === $row->locked_visual_asset_id,
+            422,
+            'Locked approval versions no longer match this publication.',
+        );
+
+        $reconcileOnly = in_array(
+            $row->status,
+            ['reconcile_required', 'reconcile_manual'],
+            true,
+        );
 
         $row->forceFill([
             'status' => $reconcileOnly ? 'reconcile_required' : 'pending',
