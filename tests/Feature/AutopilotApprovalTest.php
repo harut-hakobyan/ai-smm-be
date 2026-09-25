@@ -89,6 +89,149 @@ final class AutopilotApprovalTest extends TestCase
         $this->assertSame(0, $fresh->approvalEvents()->count());
     }
 
+    public function test_complete_carousel_bundle_can_be_auto_approved(): void
+    {
+        $fixture = $this->carouselFixture('carousel-complete');
+
+        $item = app(ManageContentApproval::class)->approveAutomatically(
+            $fixture['tenant'],
+            $fixture['item'],
+            $fixture['draft']->id,
+            $fixture['cover']->id,
+        );
+
+        $this->assertSame('approved', $item->approval_status);
+        $this->assertSame($fixture['cover']->id, $item->locked_visual_asset_id);
+
+        $event = $item->approvalEvents()->latest('id')->firstOrFail();
+
+        $this->assertSame('auto_approved', $event->action);
+        $this->assertSame(
+            $fixture['assets']->pluck('id')->map('intval')->values()->all(),
+            $event->snapshot['visual_bundle']['asset_ids'] ?? [],
+        );
+        $this->assertSame(
+            $fixture['set_uuid'],
+            $event->snapshot['visual_bundle']['carousel_set_uuid'] ?? null,
+        );
+    }
+
+    public function test_incomplete_carousel_bundle_cannot_be_auto_approved(): void
+    {
+        $fixture = $this->carouselFixture('carousel-incomplete');
+
+        $fixture['assets']->last()->forceFill([
+            'status' => 'rejected',
+            'approved_at' => null,
+        ])->save();
+
+        try {
+            app(ManageContentApproval::class)->approveAutomatically(
+                $fixture['tenant'],
+                $fixture['item'],
+                $fixture['draft']->id,
+                $fixture['cover']->id,
+            );
+
+            $this->fail(
+                'Expected incomplete carousel approval to be rejected.',
+            );
+        } catch (RuntimeException $exception) {
+            $this->assertSame(
+                'Carousel approval requires all four slides to be approved.',
+                $exception->getMessage(),
+            );
+        }
+
+        $fresh = SocialContentCalendarItem::query()
+            ->findOrFail($fixture['item']->id);
+
+        $this->assertSame('pending', $fresh->approval_status);
+        $this->assertNull($fresh->locked_visual_asset_id);
+        $this->assertNull($fresh->ready_to_publish_at);
+        $this->assertSame(0, $fresh->approvalEvents()->count());
+    }
+
+    /**
+     * @return array{
+     *   tenant:Tenant,
+     *   draft:SocialContentDraft,
+     *   item:SocialContentCalendarItem,
+     *   cover:SocialVisualAsset,
+     *   assets:\Illuminate\Support\Collection<int,SocialVisualAsset>,
+     *   set_uuid:string
+     * }
+     */
+    private function carouselFixture(string $slug): array
+    {
+        $fixture = $this->fixture($slug);
+
+        $fixture['draft']->forceFill([
+            'content_type' => 'carousel',
+        ])->save();
+
+        $visualRunId = $fixture['visual']->visual_generation_run_id;
+        $fixture['visual']->delete();
+
+        $setUuid = (string) Str::uuid();
+        $assets = collect();
+
+        for ($index = 1; $index <= 4; $index++) {
+            $assets->push(SocialVisualAsset::query()->create([
+                'tenant_id' => $fixture['tenant']->id,
+                'visual_generation_run_id' => $visualRunId,
+                'calendar_item_id' => $fixture['item']->id,
+                'social_content_draft_id' => $fixture['draft']->id,
+                'asset_group_uuid' => (string) Str::uuid(),
+                'version' => 1,
+                'status' => 'approved',
+                'asset_type' => 'image',
+                'purpose' => $index === 1
+                    ? 'carousel_cover'
+                    : 'carousel_slide',
+                'disk' => 'local',
+                'path' => 'tests/'.$slug.'/slide-'.$index.'.jpg',
+                'mime_type' => 'image/jpeg',
+                'width' => 1024,
+                'height' => 1280,
+                'bytes' => 2048,
+                'model' => 'test-model',
+                'prompt_hash' => hash('sha256', $slug.'-'.$index),
+                'metadata' => [
+                    'carousel_set_uuid' => $setUuid,
+                    'slide_index' => $index,
+                    'slide_count' => 4,
+                ],
+                'generated_at' => now(),
+                'approved_at' => now(),
+            ]));
+        }
+
+        $assetIds = $assets
+            ->pluck('id')
+            ->map('intval')
+            ->values()
+            ->all();
+
+        foreach ($assets as $asset) {
+            $asset->forceFill([
+                'metadata' => [
+                    ...($asset->metadata ?? []),
+                    'carousel_asset_ids' => $assetIds,
+                ],
+            ])->save();
+        }
+
+        return [
+            'tenant' => $fixture['tenant'],
+            'draft' => $fixture['draft']->refresh(),
+            'item' => $fixture['item']->refresh(),
+            'cover' => $assets->first()->refresh(),
+            'assets' => $assets->map->refresh(),
+            'set_uuid' => $setUuid,
+        ];
+    }
+
     /**
      * @return array{
      *   tenant:Tenant,
