@@ -1,0 +1,132 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\SocialContentCalendarPlan;
+use App\Models\Tenant;
+use App\Services\Social\PlanTenantContentCalendar;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class ContentCalendarController extends Controller
+{
+    public function show(Tenant $tenant): JsonResponse
+    {
+        $active = SocialContentCalendarPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->with(['items.draft.review'])
+            ->latest('id')
+            ->first();
+
+        $history = SocialContentCalendarPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->latest('id')
+            ->limit(5)
+            ->get();
+
+        return response()->json([
+            'data' => [
+                'shadow_mode' => true,
+                'publishing_allowed' => false,
+                'active_plan' => $active ? $this->planRow($active) : null,
+                'recent_plans' => $history->map(fn (SocialContentCalendarPlan $plan): array => [
+                    'id' => $plan->id,
+                    'status' => $plan->status,
+                    'confidence' => $plan->confidence,
+                    'starts_on' => $plan->starts_on?->toDateString(),
+                    'ends_on' => $plan->ends_on?->toDateString(),
+                    'planned_items' => $plan->planned_items,
+                    'planned_at' => $plan->planned_at?->toIso8601String(),
+                ])->all(),
+            ],
+        ]);
+    }
+
+    public function plan(
+        Request $request,
+        Tenant $tenant,
+        PlanTenantContentCalendar $planner,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $force = filter_var($request->input('force', false), FILTER_VALIDATE_BOOL);
+        $plan = $planner->plan($tenant, $force);
+
+        return response()->json([
+            'data' => $this->planRow($plan),
+        ]);
+    }
+
+    /** @return array<string,mixed> */
+    private function planRow(SocialContentCalendarPlan $plan): array
+    {
+        $plan->loadMissing(['items.draft.review']);
+
+        return [
+            'id' => $plan->id,
+            'tenant_id' => $plan->tenant_id,
+            'smm_director_run_id' => $plan->smm_director_run_id,
+            'generation_run_id' => $plan->generation_run_id,
+            'status' => $plan->status,
+            'timezone' => $plan->timezone,
+            'starts_on' => $plan->starts_on?->toDateString(),
+            'ends_on' => $plan->ends_on?->toDateString(),
+            'recommended_posts_per_week' => $plan->recommended_posts_per_week,
+            'planned_items' => $plan->planned_items,
+            'confidence' => $plan->confidence,
+            'rationale' => $plan->rationale,
+            'evidence' => $plan->evidence ?? [],
+            'planned_at' => $plan->planned_at?->toIso8601String(),
+            'items' => $plan->items->map(function ($item) use ($plan): array {
+                $draft = $item->draft;
+
+                return [
+                    'id' => $item->id,
+                    'sequence' => $item->sequence,
+                    'planned_for' => $item->planned_for?->toIso8601String(),
+                    'planned_for_local' => $item->planned_for
+                        ? $item->planned_for
+                            ->setTimezone($plan->timezone)
+                            ->format('Y-m-d H:i')
+                        : null,
+                    'status' => $item->status,
+                    'slot_source' => $item->slot_source,
+                    'slot_confidence' => $item->slot_confidence,
+                    'rationale' => $item->rationale,
+                    'evidence' => $item->evidence ?? [],
+                    'draft' => $draft ? [
+                        'id' => $draft->id,
+                        'draft_group_uuid' => $draft->draft_group_uuid,
+                        'version' => $draft->version,
+                        'status' => $draft->status,
+                        'language' => $draft->language,
+                        'content_type' => $draft->content_type,
+                        'funnel_stage' => $draft->funnel_stage,
+                        'content_pillar' => $draft->content_pillar,
+                        'headline' => $draft->headline,
+                        'hook' => $draft->hook,
+                        'caption' => $draft->caption,
+                        'visual_brief' => $draft->visual_brief,
+                        'review_score' => $draft->review?->score,
+                    ] : null,
+                ];
+            })->all(),
+        ];
+    }
+
+    private function ensureCanManage(Request $request, Tenant $tenant): void
+    {
+        $membership = $request->user()
+            ->tenants()
+            ->whereKey($tenant->id)
+            ->first();
+
+        abort_unless(
+            in_array($membership?->pivot?->role, ['owner', 'admin'], true),
+            403,
+        );
+    }
+}
