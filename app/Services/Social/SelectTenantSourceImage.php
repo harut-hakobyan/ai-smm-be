@@ -190,6 +190,31 @@ final class SelectTenantSourceImage
             $asset->alt_text,
             implode(' ', is_array($asset->tags) ? $asset->tags : []),
             (string) ($profile['summary'] ?? ''),
+            (string) ($profile['domain_summary'] ?? ''),
+            implode(
+                ' ',
+                collect(is_array($profile['business_entities'] ?? null)
+                    ? $profile['business_entities']
+                    : [])
+                    ->filter('is_array')
+                    ->map(static fn (array $entity): string =>
+                        trim((string) ($entity['category'] ?? '')).' '.
+                        trim((string) ($entity['name'] ?? ''))
+                    )
+                    ->all(),
+            ),
+            implode(
+                ' ',
+                collect(is_array($profile['business_attributes'] ?? null)
+                    ? $profile['business_attributes']
+                    : [])
+                    ->filter('is_array')
+                    ->map(static fn (array $attribute): string =>
+                        trim((string) ($attribute['key'] ?? '')).' '.
+                        trim((string) ($attribute['value'] ?? ''))
+                    )
+                    ->all(),
+            ),
             implode(' ', is_array($profile['tags'] ?? null) ? $profile['tags'] : []),
             implode(
                 ' ',
@@ -270,6 +295,8 @@ Rules:
 - Use seasonality_context together with each candidate image_profile.seasonality, seasonal_fit, occasion_fit and seasonal_signals as timing relevance signals.
 - Seasonal suitability is supportive evidence, never proof that an event, offer, weather condition or product availability is current.
 - Do not force a seasonal asset merely because the calendar is near a season; the approved draft remains primary.
+- Use image_profile.domain_summary, business_entities and business_attributes to understand tenant-specific visible subjects such as flower types, destination types, car parts, food items or other domain entities when relevant.
+- Low-confidence entity recognition is only a weak hint and must not become a factual claim in copy.
 - A strong selection should support the content pillar, angle, hook and visual brief while preserving brand credibility.
 PROMPT;
     }
