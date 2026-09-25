@@ -10,6 +10,13 @@ return [
             'model' => env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             'timeout_seconds' => (int) env('SOCIAL_SMM_DIRECTOR_TIMEOUT_SECONDS', 180),
         ],
+        'experiments' => [
+            'enabled' => (bool) env('SOCIAL_EXPERIMENTS_ENABLED', false),
+            'model' => env(
+                'SOCIAL_EXPERIMENTS_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+        ],
         'campaign' => [
             'enabled' => (bool) env(
                 'SOCIAL_CAMPAIGN_PLANNER_ENABLED',
