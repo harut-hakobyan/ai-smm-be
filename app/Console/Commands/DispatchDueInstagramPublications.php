@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 final class DispatchDueInstagramPublications extends Command
 {
     protected $signature = 'social:publish-due {--tenant=}';
-    protected $description = 'Dispatch due, approved Instagram photo publications when publishing switches allow it.';
+    protected $description = 'Dispatch due, approved Instagram photo and Reel publications when publishing switches allow it.';
 
     public function handle(): int
     {
@@ -52,9 +52,22 @@ final class DispatchDueInstagramPublications extends Command
 
                 if (! $item->isReadyToPublish()
                     || $item->lockedDraft?->status !== 'approved'
-                    || $item->lockedDraft?->content_type !== 'photo'
-                    || $item->lockedVisualAsset?->status !== 'approved'
-                    || $item->lockedVisualAsset?->mime_type !== 'image/jpeg') {
+                    || $item->lockedVisualAsset?->status !== 'approved') {
+                    continue;
+                }
+
+                $contentType = (string) $item->lockedDraft->content_type;
+                $visual = $item->lockedVisualAsset;
+
+                $supported = match ($contentType) {
+                    'photo' => $visual->mime_type === 'image/jpeg',
+                    'reel' => $visual->asset_type === 'video'
+                        && $visual->purpose === 'reel'
+                        && $visual->mime_type === 'video/mp4',
+                    default => false,
+                };
+
+                if (! $supported) {
                     continue;
                 }
 
