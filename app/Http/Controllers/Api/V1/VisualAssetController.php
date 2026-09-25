@@ -1,0 +1,209 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Jobs\RunVisualAssetPipelineJob;
+use App\Models\SocialContentCalendarPlan;
+use App\Models\SocialVisualAsset;
+use App\Models\SocialVisualGenerationRun;
+use App\Models\Tenant;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+final class VisualAssetController extends Controller
+{
+    public function index(Tenant $tenant): JsonResponse
+    {
+        $latestRun = SocialVisualGenerationRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->latest('id')
+            ->first();
+
+        $assets = SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->with(['review', 'draft:id,headline,content_type,language'])
+            ->latest('id')
+            ->limit(80)
+            ->get()
+            ->groupBy('asset_group_uuid')
+            ->map(function ($versions, string $groupUuid) use ($tenant): array {
+                $ordered = $versions->sortBy('version')->values();
+                $latest = $ordered->last();
+
+                return [
+                    'asset_group_uuid' => $groupUuid,
+                    'latest' => $latest ? $this->assetRow($tenant, $latest) : null,
+                    'versions' => $ordered
+                        ->map(fn (SocialVisualAsset $asset): array => $this->assetRow($tenant, $asset))
+                        ->all(),
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'data' => [
+                'shadow_mode' => true,
+                'publishing_allowed' => false,
+                'enabled' => config('social.openai.visual.enabled') === true,
+                'image_model' => (string) config(
+                    'social.openai.visual.image_model',
+                    'gpt-image-2.5-sunburst',
+                ),
+                'quality' => (string) config('social.openai.visual.quality', 'medium'),
+                'latest_generation_run' => $latestRun,
+                'groups' => $assets,
+            ],
+        ]);
+    }
+
+    public function generate(Request $request, Tenant $tenant): JsonResponse
+    {
+        $this->ensureCanManage($request, $tenant);
+
+        abort_unless(
+            filled(config('social.openai.api_key')),
+            422,
+            'OpenAI API key is not configured.',
+        );
+        abort_unless(
+            config('social.openai.visual.enabled') === true,
+            422,
+            'Visual Creator is disabled.',
+        );
+
+        $plan = SocialContentCalendarPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->with('items.draft')
+            ->latest('id')
+            ->first();
+
+        abort_unless($plan !== null, 422, 'Plan the content calendar before generating visuals.');
+        abort_unless(
+            $plan->items->contains(fn ($item): bool => $item->draft?->status === 'approved'),
+            422,
+            'The active calendar has no Critic-approved drafts.',
+        );
+
+        $active = SocialVisualGenerationRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('status', ['queued', 'running'])
+            ->latest('id')
+            ->first();
+
+        if ($active) {
+            return response()->json(['data' => $active], 202);
+        }
+
+        $run = SocialVisualGenerationRun::query()->create([
+            'tenant_id' => $tenant->id,
+            'calendar_plan_id' => $plan->id,
+            'status' => 'queued',
+            'request' => [
+                'trigger' => 'dashboard',
+                'triggered_by_user_id' => $request->user()?->id,
+                'image_model' => (string) config(
+                    'social.openai.visual.image_model',
+                    'gpt-image-2.5-sunburst',
+                ),
+                'quality' => (string) config('social.openai.visual.quality', 'medium'),
+                'critic_model' => (string) config(
+                    'social.openai.visual.critic_model',
+                    'gpt-5.6',
+                ),
+                'shadow_mode' => true,
+                'publishing_allowed' => false,
+            ],
+        ]);
+
+        RunVisualAssetPipelineJob::dispatch((int) $tenant->id, (int) $run->id);
+
+        return response()->json(['data' => $run], 202);
+    }
+
+    public function file(Tenant $tenant, int $asset): StreamedResponse
+    {
+        $visual = SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($asset)
+            ->firstOrFail();
+
+        $disk = Storage::disk($visual->disk);
+        abort_unless($disk->exists($visual->path), 404);
+
+        return $disk->response(
+            $visual->path,
+            null,
+            [
+                'Content-Type' => $visual->mime_type,
+                'Cache-Control' => 'private, max-age=3600',
+                'X-Content-Type-Options' => 'nosniff',
+            ],
+        );
+    }
+
+    /** @return array<string,mixed> */
+    private function assetRow(Tenant $tenant, SocialVisualAsset $asset): array
+    {
+        return [
+            'id' => $asset->id,
+            'tenant_id' => $asset->tenant_id,
+            'visual_generation_run_id' => $asset->visual_generation_run_id,
+            'calendar_item_id' => $asset->calendar_item_id,
+            'social_content_draft_id' => $asset->social_content_draft_id,
+            'asset_group_uuid' => $asset->asset_group_uuid,
+            'supersedes_asset_id' => $asset->supersedes_asset_id,
+            'version' => $asset->version,
+            'status' => $asset->status,
+            'asset_type' => $asset->asset_type,
+            'purpose' => $asset->purpose,
+            'mime_type' => $asset->mime_type,
+            'width' => $asset->width,
+            'height' => $asset->height,
+            'bytes' => $asset->bytes,
+            'model' => $asset->model,
+            'generated_at' => $asset->generated_at?->toIso8601String(),
+            'approved_at' => $asset->approved_at?->toIso8601String(),
+            'file_url' => '/api/v1/tenants/'.
+                rawurlencode($tenant->getRouteKey()).
+                '/visual-assets/'.$asset->id.'/file',
+            'draft' => $asset->draft ? [
+                'id' => $asset->draft->id,
+                'headline' => $asset->draft->headline,
+                'content_type' => $asset->draft->content_type,
+                'language' => $asset->draft->language,
+            ] : null,
+            'review' => $asset->review ? [
+                'id' => $asset->review->id,
+                'status' => $asset->review->status,
+                'score' => $asset->review->score,
+                'brief_alignment_score' => $asset->review->brief_alignment_score,
+                'factual_visual_safety_score' => $asset->review->factual_visual_safety_score,
+                'brand_fit_score' => $asset->review->brand_fit_score,
+                'platform_fit_score' => $asset->review->platform_fit_score,
+                'text_safety_score' => $asset->review->text_safety_score,
+                'rationale' => $asset->review->rationale,
+                'issues' => $asset->review->issues ?? [],
+                'suggestions' => $asset->review->suggestions ?? [],
+            ] : null,
+            'created_at' => $asset->created_at?->toIso8601String(),
+        ];
+    }
+
+    private function ensureCanManage(Request $request, Tenant $tenant): void
+    {
+        $membership = $request->user()
+            ->tenants()
+            ->whereKey($tenant->id)
+            ->first();
+
+        abort_unless(
+            in_array($membership?->pivot?->role, ['owner', 'admin'], true),
+            403,
+        );
+    }
+}

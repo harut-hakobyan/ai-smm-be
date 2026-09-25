@@ -72,4 +72,9 @@ final class SocialContentDraft extends Model
     {
         return $this->hasOne(SocialContentReview::class);
     }
+
+    public function visualAssets(): HasMany
+    {
+        return $this->hasMany(SocialVisualAsset::class, 'social_content_draft_id');
+    }
 }

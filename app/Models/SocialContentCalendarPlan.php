@@ -59,4 +59,9 @@ final class SocialContentCalendarPlan extends Model
         return $this->hasMany(SocialContentCalendarItem::class, 'calendar_plan_id')
             ->orderBy('sequence');
     }
+
+    public function visualGenerationRuns(): HasMany
+    {
+        return $this->hasMany(SocialVisualGenerationRun::class, 'calendar_plan_id');
+    }
 }

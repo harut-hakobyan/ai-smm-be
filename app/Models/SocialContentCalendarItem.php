@@ -5,6 +5,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class SocialContentCalendarItem extends Model
 {
@@ -38,5 +39,10 @@ final class SocialContentCalendarItem extends Model
     public function draft(): BelongsTo
     {
         return $this->belongsTo(SocialContentDraft::class, 'social_content_draft_id');
+    }
+
+    public function visualAssets(): HasMany
+    {
+        return $this->hasMany(SocialVisualAsset::class, 'calendar_item_id');
     }
 }

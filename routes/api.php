@@ -3,6 +3,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\ContentDraftController;
 use App\Http\Controllers\Api\V1\ContentCalendarController;
+use App\Http\Controllers\Api\V1\VisualAssetController;
 use App\Http\Controllers\Api\V1\InstagramOAuthController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
@@ -46,6 +47,9 @@ Route::prefix('v1')->group(function (): void {
             Route::post('content-drafts/generate', [ContentDraftController::class, 'generate']);
             Route::get('content-calendar', [ContentCalendarController::class, 'show']);
             Route::post('content-calendar/plan', [ContentCalendarController::class, 'plan']);
+            Route::get('visual-assets', [VisualAssetController::class, 'index']);
+            Route::post('visual-assets/generate', [VisualAssetController::class, 'generate']);
+            Route::get('visual-assets/{asset}/file', [VisualAssetController::class, 'file']);
 
             Route::get('social-connections', [SocialConnectionController::class, 'index']);
             Route::post('social-connections/instagram/connect', [InstagramOAuthController::class, 'connect']);

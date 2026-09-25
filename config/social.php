@@ -23,6 +23,18 @@ return [
             ),
             'model' => env('SOCIAL_CRITIC_MODEL', env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6')),
         ],
+        'visual' => [
+            'enabled' => (bool) env(
+                'SOCIAL_VISUAL_ENABLED',
+                env('SOCIAL_SMM_DIRECTOR_ENABLED', false),
+            ),
+            'image_model' => env('SOCIAL_VISUAL_IMAGE_MODEL', 'gpt-image-2.5-sunburst'),
+            'quality' => env('SOCIAL_VISUAL_QUALITY', 'medium'),
+            'critic_model' => env(
+                'SOCIAL_VISUAL_CRITIC_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+        ],
     ],
     'instagram' => [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),
