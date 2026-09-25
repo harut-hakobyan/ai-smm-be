@@ -117,7 +117,7 @@ final class ValidateTenantPublishableVisual
             : [];
         $setUuid = $metadata['carousel_set_uuid'] ?? null;
         $assetIds = collect($metadata['carousel_asset_ids'] ?? [])
-            ->filter('is_numeric')
+            ->filter(static fn ($value): bool => is_numeric($value))
             ->map('intval')
             ->unique()
             ->values();
