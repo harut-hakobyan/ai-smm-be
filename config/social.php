@@ -2,6 +2,7 @@
 
 return [
     'publish_enabled' => (bool) env('SOCIAL_PUBLISH_ENABLED', false),
+    'reply_send_enabled' => (bool) env('SOCIAL_REPLY_SEND_ENABLED', false),
     'openai' => [
         'api_key' => env('OPENAI_API_KEY'),
         'director' => [

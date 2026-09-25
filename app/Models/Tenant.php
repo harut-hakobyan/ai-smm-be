@@ -32,4 +32,5 @@ final class Tenant extends Model
     public function inboundEvents(): HasMany { return $this->hasMany(SocialInboundEvent::class); }
     public function conversationSignals(): HasMany { return $this->hasMany(SocialConversationSignal::class); }
     public function replyDrafts(): HasMany { return $this->hasMany(SocialReplyDraft::class); }
+    public function replySends(): HasMany { return $this->hasMany(SocialReplySend::class); }
 }

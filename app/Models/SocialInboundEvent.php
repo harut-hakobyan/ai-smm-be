@@ -65,4 +65,9 @@ final class SocialInboundEvent extends Model
     {
         return $this->hasOne(SocialReplyDraft::class);
     }
+
+    public function replySend(): HasOne
+    {
+        return $this->hasOne(SocialReplySend::class);
+    }
 }
