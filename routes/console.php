@@ -8,3 +8,7 @@ Schedule::command('social:refresh-learning')->dailyAt('03:15')->withoutOverlappi
 Schedule::command('social:publish-due')->everyMinute()->withoutOverlapping(1);
 
 Schedule::command('social:reconcile-conversations --limit=100')->everyTenMinutes()->withoutOverlapping(8);
+
+Schedule::command('social:analyze-instagram-visuals --limit=12')
+    ->dailyAt('04:10')
+    ->withoutOverlapping(120);
