@@ -80,7 +80,7 @@ final class ManageContentApproval
                 );
             }
 
-            $this->assertRepresentativeVisual(
+            $visualBundle = $this->visualValidator->validate(
                 $tenant,
                 $item,
                 $draft,
@@ -336,98 +336,6 @@ final class ManageContentApproval
 
             return $item->refresh();
         });
-    }
-
-    private function assertRepresentativeVisual(
-        Tenant $tenant,
-        SocialContentCalendarItem $item,
-        SocialContentDraft $draft,
-        SocialVisualAsset $visual,
-    ): void {
-        $expectedPurpose = match ($draft->content_type) {
-            'reel' => 'reel',
-            'carousel' => 'carousel_cover',
-            default => 'post_image',
-        };
-
-        if ($visual->purpose !== $expectedPurpose) {
-            throw new RuntimeException(
-                'The selected visual is not the representative asset for this content type.',
-            );
-        }
-
-        if ($draft->content_type !== 'carousel') {
-            return;
-        }
-
-        $metadata = is_array($visual->metadata)
-            ? $visual->metadata
-            : [];
-
-        $setUuid = $metadata['carousel_set_uuid'] ?? null;
-        $assetIds = collect($metadata['carousel_asset_ids'] ?? [])
-            ->filter('is_numeric')
-            ->map('intval')
-            ->unique()
-            ->values();
-
-        if (! is_string($setUuid)
-            || $setUuid === ''
-            || $assetIds->count() !== 4
-            || $assetIds->first() !== (int) $visual->id) {
-            throw new RuntimeException(
-                'The selected carousel cover has an invalid slide manifest.',
-            );
-        }
-
-        $assets = SocialVisualAsset::query()
-            ->where('tenant_id', $tenant->id)
-            ->where('calendar_item_id', $item->id)
-            ->where('social_content_draft_id', $draft->id)
-            ->whereIn('id', $assetIds->all())
-            ->where('status', 'approved')
-            ->where('asset_type', 'image')
-            ->where('mime_type', 'image/jpeg')
-            ->get()
-            ->filter(static function (
-                SocialVisualAsset $asset,
-            ) use ($setUuid): bool {
-                $metadata = is_array($asset->metadata)
-                    ? $asset->metadata
-                    : [];
-
-                return ($metadata['carousel_set_uuid'] ?? null)
-                    === $setUuid;
-            })
-            ->sortBy(static function (
-                SocialVisualAsset $asset,
-            ): int {
-                $metadata = is_array($asset->metadata)
-                    ? $asset->metadata
-                    : [];
-
-                return (int) ($metadata['slide_index'] ?? 0);
-            })
-            ->values();
-
-        if ($assets->count() !== 4
-            || $assets
-                ->map(static function (
-                    SocialVisualAsset $asset,
-                ): int {
-                    $metadata = is_array($asset->metadata)
-                        ? $asset->metadata
-                        : [];
-
-                    return (int) ($metadata['slide_index'] ?? 0);
-                })
-                ->all() !== [1, 2, 3, 4]
-            || $assets->pluck('id')->map('intval')->all()
-                !== $assetIds->all()) {
-            throw new RuntimeException(
-                'The selected carousel cover does not reference four approved ordered slides.',
-            );
-        }
     }
 
     private function event(
