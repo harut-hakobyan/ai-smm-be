@@ -71,7 +71,7 @@ final class DispatchDueInstagramPublications extends Command
                             is_array($visual->metadata)
                                 ? ($visual->metadata['carousel_asset_ids'] ?? [])
                                 : [],
-                        )->filter('is_numeric')->unique()->count() === 4,
+                        )->filter(static fn ($value): bool => is_numeric($value))->unique()->count() === 4,
                     default => false,
                 };
 
