@@ -14,6 +14,7 @@ final class SocialSourceAsset extends Model
         'tenant_id',
         'created_by_user_id',
         'status',
+        'ai_enabled',
         'asset_type',
         'source_type',
         'disk',
@@ -29,6 +30,8 @@ final class SocialSourceAsset extends Model
         'alt_text',
         'tags',
         'metadata',
+        'usage_count',
+        'last_used_at',
     ];
 
     protected static function booted(): void
@@ -41,12 +44,15 @@ final class SocialSourceAsset extends Model
     protected function casts(): array
     {
         return [
+            'ai_enabled' => 'boolean',
             'bytes' => 'integer',
             'width' => 'integer',
             'height' => 'integer',
             'duration_ms' => 'integer',
             'tags' => 'array',
             'metadata' => 'array',
+            'usage_count' => 'integer',
+            'last_used_at' => 'immutable_datetime',
         ];
     }
 
