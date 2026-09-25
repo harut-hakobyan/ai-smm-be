@@ -7,6 +7,7 @@ use App\Jobs\RunTenantAutopilotJob;
 use App\Models\SocialConnection;
 use App\Models\Tenant;
 use App\Models\TenantSetting;
+use App\Services\Social\ResumeTenantAutopilot;
 use App\Services\Social\StartTenantAutopilot;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -79,6 +80,94 @@ final class AutopilotStartTest extends TestCase
             static fn (RunTenantAutopilotJob $job): bool =>
                 $job->tenantId === $tenant->id
                 && $job->runId === $first->id,
+        );
+    }
+
+    public function test_resume_reuses_same_run_and_only_retries_failed_stage(): void
+    {
+        Bus::fake();
+
+        $tenant = $this->tenant('autopilot-resume');
+        $this->enableCoreAutopilot();
+        $this->connectInstagram($tenant);
+
+        TenantSetting::query()->create([
+            'tenant_id' => $tenant->id,
+            'autopilot_enabled' => true,
+            'publishing_enabled' => false,
+            'approval_mode' => 'approval_required',
+        ]);
+
+        $run = app(StartTenantAutopilot::class)->start(
+            $tenant,
+            'test',
+            ['source' => 'resume-test'],
+        );
+
+        $sync = $run->steps()->where('stage', 'instagram_sync')->firstOrFail();
+        $learning = $run->steps()->where('stage', 'learning')->firstOrFail();
+
+        $sync->forceFill([
+            'status' => 'completed',
+            'attempt' => 1,
+            'result' => ['synced_media' => 12],
+            'started_at' => now()->subMinute(),
+            'completed_at' => now()->subSeconds(30),
+        ])->save();
+
+        $learning->forceFill([
+            'status' => 'failed',
+            'attempt' => 1,
+            'error' => 'simulated timeout',
+            'started_at' => now()->subSeconds(20),
+            'completed_at' => now()->subSeconds(5),
+        ])->save();
+
+        $run->forceFill([
+            'status' => 'failed',
+            'error' => 'simulated timeout',
+            'completed_at' => now()->subSeconds(5),
+        ])->save();
+
+        Bus::fake();
+
+        $resumed = app(ResumeTenantAutopilot::class)->resume(
+            $tenant,
+            $run->fresh(),
+            ['source' => 'feature-test-resume'],
+        );
+
+        $this->assertSame($run->id, $resumed->id);
+        $this->assertSame('queued', $resumed->status);
+        $this->assertNull($resumed->error);
+        $this->assertNull($resumed->completed_at);
+
+        $resumedSync = $resumed->steps->firstWhere('stage', 'instagram_sync');
+        $resumedLearning = $resumed->steps->firstWhere('stage', 'learning');
+        $resumedDirector = $resumed->steps->firstWhere('stage', 'director');
+
+        $this->assertSame('completed', $resumedSync?->status);
+        $this->assertSame(['synced_media' => 12], $resumedSync?->result);
+        $this->assertSame(1, $resumedSync?->attempt);
+
+        $this->assertSame('pending', $resumedLearning?->status);
+        $this->assertNull($resumedLearning?->error);
+        $this->assertSame(1, $resumedLearning?->attempt);
+        $this->assertNull($resumedLearning?->completed_at);
+        $this->assertSame(
+            'feature-test-resume',
+            $resumedLearning?->request['resume']['source'] ?? null,
+        );
+
+        $this->assertSame('pending', $resumedDirector?->status);
+        $this->assertSame(1, $tenant->autopilotRuns()->count());
+
+        Bus::assertDispatchedTimes(RunTenantAutopilotJob::class, 1);
+        Bus::assertDispatched(
+            RunTenantAutopilotJob::class,
+            static fn (RunTenantAutopilotJob $job): bool =>
+                $job->tenantId === $tenant->id
+                && $job->runId === $run->id,
         );
     }
 
