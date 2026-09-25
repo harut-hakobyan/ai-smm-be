@@ -202,26 +202,10 @@ final class InstagramOAuthService
             );
         }
 
-        $verify = $this->http()
-            ->withToken($accessToken)
-            ->get($url);
-
-        if (! $verify->successful()) {
-            throw new RuntimeException(
-                'Instagram webhook subscription verification failed'.$this->metaFailure($verify).'.',
-            );
-        }
-
-        $subscribed = collect($verify->json('data', []))
-            ->flatMap(static fn ($row): array =>
-                is_array($row) && is_array($row['subscribed_fields'] ?? null)
-                    ? $row['subscribed_fields']
-                    : []
-            )
-            ->filter(static fn ($field): bool => is_string($field))
-            ->unique()
-            ->values()
-            ->all();
+        $subscribed = $this->currentWebhookSubscriptions(
+            $accountId,
+            $accessToken,
+        );
 
         foreach ($fields as $field) {
             if (! in_array($field, $subscribed, true)) {
@@ -232,6 +216,31 @@ final class InstagramOAuthService
         }
 
         return $subscribed;
+    }
+
+    /** @return list<string> */
+    public function currentWebhookSubscriptions(
+        string $accountId,
+        string $accessToken,
+    ): array {
+        $response = $this->http()
+            ->withToken($accessToken)
+            ->get($this->graphUrl($accountId.'/subscribed_apps'));
+
+        if (! $response->successful()) {
+            return [];
+        }
+
+        return collect($response->json('data', []))
+            ->flatMap(static fn ($row): array =>
+                is_array($row) && is_array($row['subscribed_fields'] ?? null)
+                    ? $row['subscribed_fields']
+                    : []
+            )
+            ->filter(static fn ($field): bool => is_string($field))
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function graphUrl(string $path): string
