@@ -4,6 +4,8 @@ use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\InstagramOAuthController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
+use App\Http\Controllers\Api\V1\SmmDirectorController;
+use App\Http\Controllers\Api\V1\SmmDirectorController;
 use App\Http\Controllers\Api\V1\TenantController;
 use App\Http\Controllers\Api\V1\TenantSettingsController;
 use Illuminate\Support\Facades\Route;
@@ -36,6 +38,11 @@ Route::prefix('v1')->group(function (): void {
             Route::put('business-profile', [BusinessProfileController::class, 'update']);
             Route::get('settings', [TenantSettingsController::class, 'show']);
             Route::put('settings', [TenantSettingsController::class, 'update']);
+            Route::get('director', [SmmDirectorController::class, 'show']);
+            Route::post('director/run', [SmmDirectorController::class, 'run']);
+
+            Route::get('director', [SmmDirectorController::class, 'show']);
+            Route::post('director/run', [SmmDirectorController::class, 'run']);
 
             Route::get('social-connections', [SocialConnectionController::class, 'index']);
             Route::post('social-connections/instagram/connect', [InstagramOAuthController::class, 'connect']);
