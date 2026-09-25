@@ -76,6 +76,7 @@ final class ResolveTenantSmmCapabilities
 
         $stages = [
                 'instagram_sync' => $instagramSyncReady,
+                'instagram_insights' => $instagramInsightsReady,
                 'learning' => true,
                 'director' => $openAiConfigured
                     && config('social.openai.director.enabled') === true,
