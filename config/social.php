@@ -5,10 +5,7 @@ return [
     'openai' => [
         'api_key' => env('OPENAI_API_KEY'),
         'director' => [
-            'enabled' => (bool) env(
-                'SOCIAL_SMM_DIRECTOR_ENABLED',
-                filled(env('OPENAI_API_KEY')),
-            ),
+            'enabled' => (bool) env('SOCIAL_SMM_DIRECTOR_ENABLED', false),
             'model' => env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             'timeout_seconds' => (int) env('SOCIAL_SMM_DIRECTOR_TIMEOUT_SECONDS', 180),
         ],
