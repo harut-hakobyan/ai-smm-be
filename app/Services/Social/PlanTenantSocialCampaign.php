@@ -280,6 +280,7 @@ Requirements:
 - Balance discovery, consideration, trust, intent and retention according to the available evidence; do not force every stage if evidence does not support it.
 - Use Director priorities as strategic guidance, not as facts.
 - Use reliable audience and visual patterns when relevant. Low-confidence patterns are experiment candidates only.
+- Use reliable Reel intelligence when selecting Reel structure, pacing, duration and hook direction. Provisional Reel patterns are exploratory only.
 - If Reel intelligence is ready, use only medium/high-confidence Reel patterns to decide when a Reel is justified and what structural direction it should have. Do not force Reels merely for variety.
 - Use medium/high-confidence seasonality patterns to improve timing and framing. Calendar context alone never proves weather, events, availability or operations.
 - Use only medium/high-confidence fresh trend signals for strategic inspiration. External trend evidence must never become a public factual claim unless independently present in business knowledge.
