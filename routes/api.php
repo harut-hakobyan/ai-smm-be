@@ -2,6 +2,7 @@
 use App\Http\Controllers\Api\V1\ApprovalQueueController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
+use App\Http\Controllers\Api\V1\BusinessKnowledgeController;
 use App\Http\Controllers\Api\V1\ContentDraftController;
 use App\Http\Controllers\Api\V1\DataDeletionRequestController;
 use App\Http\Controllers\Api\V1\ConversationIntelligenceController;
@@ -57,6 +58,10 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/', [TenantController::class, 'show']);
             Route::get('business-profile', [BusinessProfileController::class, 'show']);
             Route::put('business-profile', [BusinessProfileController::class, 'update']);
+            Route::get('business-knowledge', [BusinessKnowledgeController::class, 'index']);
+            Route::post('business-knowledge', [BusinessKnowledgeController::class, 'store']);
+            Route::put('business-knowledge/{knowledgeItem}', [BusinessKnowledgeController::class, 'update']);
+            Route::delete('business-knowledge/{knowledgeItem}', [BusinessKnowledgeController::class, 'destroy']);
             Route::get('settings', [TenantSettingsController::class, 'show']);
             Route::put('settings', [TenantSettingsController::class, 'update']);
 

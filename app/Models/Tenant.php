@@ -17,6 +17,7 @@ final class Tenant extends Model
         return $this->belongsToMany(User::class)->withPivot('role')->withTimestamps();
     }
     public function businessProfile(): HasOne { return $this->hasOne(BusinessProfile::class); }
+    public function businessKnowledgeItems(): HasMany { return $this->hasMany(BusinessKnowledgeItem::class); }
     public function settings(): HasOne { return $this->hasOne(TenantSetting::class); }
     public function socialConnections(): HasMany { return $this->hasMany(SocialConnection::class); }
     public function learningPatterns(): HasMany { return $this->hasMany(SocialLearningPattern::class); }
