@@ -9,7 +9,7 @@ final class BusinessProfile extends Model
 {
     protected $fillable = [
         'tenant_id', 'business_name', 'industry', 'description', 'website',
-        'phone', 'city', 'languages', 'goals', 'brand_tone',
+        'phone', 'city', 'languages', 'goals', 'brand_tone', 'ai_instructions',
     ];
 
     protected function casts(): array { return ['languages' => 'array', 'goals' => 'array']; }
