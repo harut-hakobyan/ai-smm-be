@@ -45,9 +45,10 @@ final class CarouselPublishingTest extends TestCase
             &$publishCalls,
         ) {
             $url = $request->url();
+            $path = (string) parse_url($url, PHP_URL_PATH);
             $data = $request->data();
 
-            if (str_ends_with($url, '/ig-'.$this->tenantId().'/media')
+            if (str_ends_with($path, '/ig-'.$this->tenantId().'/media')
                 && isset($data['image_url'])) {
                 $childCounter++;
 
@@ -58,7 +59,7 @@ final class CarouselPublishingTest extends TestCase
                 ], 200);
             }
 
-            if (str_ends_with($url, '/ig-'.$this->tenantId().'/media')
+            if (str_ends_with($path, '/ig-'.$this->tenantId().'/media')
                 && ($data['media_type'] ?? null) === 'CAROUSEL') {
                 $parentChildren = (string) ($data['children'] ?? '');
 
@@ -67,7 +68,7 @@ final class CarouselPublishingTest extends TestCase
                 ], 200);
             }
 
-            if (str_ends_with($url, '/media_publish')) {
+            if (str_ends_with($path, '/media_publish')) {
                 $publishCalls++;
                 $this->assertSame(
                     'carousel-parent',
@@ -79,7 +80,7 @@ final class CarouselPublishingTest extends TestCase
                 ], 200);
             }
 
-            if (str_ends_with($url, '/published-carousel')) {
+            if (str_ends_with($path, '/published-carousel')) {
                 return Http::response([
                     'id' => 'published-carousel',
                     'permalink' => 'https://www.instagram.com/p/test-carousel/',
@@ -89,7 +90,7 @@ final class CarouselPublishingTest extends TestCase
 
             if (preg_match(
                 '#/(child-[1-4]|carousel-parent)$#',
-                $url,
+                $path,
             ) === 1) {
                 return Http::response([
                     'status_code' => 'FINISHED',
