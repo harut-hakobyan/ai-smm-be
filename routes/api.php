@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
 use App\Http\Controllers\Api\V1\SocialIntelligenceController;
+use App\Http\Controllers\Api\V1\SocialSourceAssetController;
 use App\Http\Controllers\Api\V1\PublisherController;
 use App\Http\Controllers\Api\V1\SmmDirectorController;
 use App\Http\Controllers\Api\V1\TenantController;
@@ -78,6 +79,9 @@ Route::prefix('v1')->group(function (): void {
             Route::post('content-campaign/plan', [SocialCampaignPlanController::class, 'plan']);
             Route::get('content-calendar', [ContentCalendarController::class, 'show']);
             Route::post('content-calendar/plan', [ContentCalendarController::class, 'plan']);
+            Route::get('source-assets', [SocialSourceAssetController::class, 'index']);
+            Route::post('source-assets', [SocialSourceAssetController::class, 'store']);
+            Route::delete('source-assets/{sourceAsset}', [SocialSourceAssetController::class, 'destroy']);
             Route::get('visual-assets', [VisualAssetController::class, 'index']);
             Route::post('visual-assets/generate', [VisualAssetController::class, 'generate']);
             Route::get('visual-assets/{asset}/file', [VisualAssetController::class, 'file']);
