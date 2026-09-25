@@ -11,6 +11,8 @@ use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
 
@@ -76,13 +78,39 @@ final class SendInstagramReply
             abort(422, 'Unsupported inbound event type.');
         }
 
-        $send = SocialReplySend::query()->firstOrNew([
-            'social_inbound_event_id' => $event->id,
-        ]);
+        try {
+            SocialReplySend::query()->firstOrCreate(
+                ['social_inbound_event_id' => $event->id],
+                [
+                    'tenant_id' => $tenant->id,
+                    'social_reply_draft_id' => $draft->id,
+                    'social_connection_id' => $connection->id,
+                    'approved_by_user_id' => $user->id,
+                    'channel' => $event->source_kind === 'dm' ? 'private_dm' : 'public_comment',
+                    'status' => 'pending',
+                    'body_snapshot' => $body,
+                    'attempt_count' => 0,
+                ],
+            );
+        } catch (QueryException) {
+            // A concurrent request may have won the unique inbound-event insert.
+        }
 
-        if ($send->exists) {
+        $send = DB::transaction(function () use (
+            $event,
+            $tenant,
+            $draft,
+            $connection,
+            $user,
+            $body,
+        ): SocialReplySend {
+            $send = SocialReplySend::query()
+                ->where('social_inbound_event_id', $event->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
             if ($send->status === 'sent') {
-                return $send->refresh();
+                return $send;
             }
 
             abort_if(
@@ -92,21 +120,27 @@ final class SendInstagramReply
                     ? 'The previous send result is uncertain. Check Instagram before trying again.'
                     : 'This reply is already being sent.',
             );
-        }
 
-        $send->fill([
-            'tenant_id' => $tenant->id,
-            'social_reply_draft_id' => $draft->id,
-            'social_connection_id' => $connection->id,
-            'approved_by_user_id' => $user->id,
-            'channel' => $event->source_kind === 'dm' ? 'private_dm' : 'public_comment',
-            'status' => 'sending',
-            'body_snapshot' => $body,
-            'attempt_count' => (int) $send->attempt_count + 1,
-            'external_reply_id' => null,
-            'last_error' => null,
-            'sent_at' => null,
-        ])->save();
+            $send->fill([
+                'tenant_id' => $tenant->id,
+                'social_reply_draft_id' => $draft->id,
+                'social_connection_id' => $connection->id,
+                'approved_by_user_id' => $user->id,
+                'channel' => $event->source_kind === 'dm' ? 'private_dm' : 'public_comment',
+                'status' => 'sending',
+                'body_snapshot' => $body,
+                'attempt_count' => (int) $send->attempt_count + 1,
+                'external_reply_id' => null,
+                'last_error' => null,
+                'sent_at' => null,
+            ])->save();
+
+            return $send;
+        });
+
+        if ($send->status === 'sent') {
+            return $send->refresh();
+        }
 
         $this->event($send, $user, 'send_started', null, 'Human-approved reply send started.');
 
