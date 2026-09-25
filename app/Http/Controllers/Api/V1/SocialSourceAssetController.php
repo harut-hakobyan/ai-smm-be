@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\AnalyzeTenantSourceImageJob;
 use App\Jobs\AnalyzeTenantSourceVideoJob;
 use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
@@ -11,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\Process\Process;
 
 final class SocialSourceAssetController extends Controller
@@ -23,7 +25,7 @@ final class SocialSourceAssetController extends Controller
             ->latest('id')
             ->limit(200)
             ->get()
-            ->map(fn (SocialSourceAsset $asset): array => $this->row($asset))
+            ->map(fn (SocialSourceAsset $asset): array => $this->row($tenant, $asset))
             ->values();
 
         return response()->json(['data' => $assets]);
@@ -80,6 +82,7 @@ final class SocialSourceAssetController extends Controller
                 'tenant_id' => $tenant->id,
                 'created_by_user_id' => $request->user()?->id,
                 'status' => 'active',
+                'ai_enabled' => true,
                 'asset_type' => $assetType,
                 'source_type' => 'upload',
                 'disk' => 'local',
@@ -108,21 +111,96 @@ final class SocialSourceAssetController extends Controller
                     'uploaded_at' => now()->toIso8601String(),
                     'original_extension' => $file->getClientOriginalExtension(),
                 ],
+                'usage_count' => 0,
             ]);
 
-            if ($asset->asset_type === 'video') {
-                AnalyzeTenantSourceVideoJob::dispatch(
-                    (int) $tenant->id,
-                    (int) $asset->id,
-                );
-            }
+            $this->queueAnalysis($asset);
 
-            return response()->json(['data' => $this->row($asset)], 201);
+            return response()->json([
+                'data' => $this->row($tenant, $asset),
+            ], 201);
         } catch (\Throwable $exception) {
             Storage::disk('local')->delete($path);
 
             throw $exception;
         }
+    }
+
+    public function update(
+        Request $request,
+        Tenant $tenant,
+        SocialSourceAsset $sourceAsset,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+        abort_unless($sourceAsset->tenant_id === $tenant->id, 404);
+
+        $validated = $request->validate([
+            'ai_enabled' => ['sometimes', 'boolean'],
+            'title' => ['sometimes', 'nullable', 'string', 'max:191'],
+            'alt_text' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'tags' => ['sometimes', 'array', 'max:20'],
+            'tags.*' => ['string', 'max:60'],
+        ]);
+
+        if (array_key_exists('title', $validated)) {
+            $validated['title'] = filled($validated['title'] ?? null)
+                ? mb_substr(trim((string) $validated['title']), 0, 191)
+                : null;
+        }
+
+        if (array_key_exists('alt_text', $validated)) {
+            $validated['alt_text'] = filled($validated['alt_text'] ?? null)
+                ? mb_substr(trim((string) $validated['alt_text']), 0, 1000)
+                : null;
+        }
+
+        if (array_key_exists('tags', $validated)) {
+            $validated['tags'] = collect($validated['tags'])
+                ->filter(static fn ($tag): bool => is_string($tag) && trim($tag) !== '')
+                ->map(static fn (string $tag): string => mb_substr(trim($tag), 0, 60))
+                ->unique()
+                ->take(20)
+                ->values()
+                ->all();
+        }
+
+        $sourceAsset->forceFill($validated)->save();
+        $sourceAsset->refresh();
+
+        if ($sourceAsset->ai_enabled === true) {
+            $metadata = is_array($sourceAsset->metadata) ? $sourceAsset->metadata : [];
+            $profileKey = $sourceAsset->asset_type === 'video'
+                ? 'video_profile'
+                : 'image_profile';
+
+            if (! is_array($metadata[$profileKey] ?? null)) {
+                $this->queueAnalysis($sourceAsset);
+            }
+        }
+
+        return response()->json([
+            'data' => $this->row($tenant, $sourceAsset),
+        ]);
+    }
+
+    public function file(
+        Tenant $tenant,
+        SocialSourceAsset $sourceAsset,
+    ): StreamedResponse {
+        abort_unless($sourceAsset->tenant_id === $tenant->id, 404);
+
+        $disk = Storage::disk($sourceAsset->disk);
+        abort_unless($disk->exists($sourceAsset->path), 404);
+
+        return $disk->response(
+            $sourceAsset->path,
+            $sourceAsset->original_name,
+            [
+                'Content-Type' => $sourceAsset->mime_type,
+                'Cache-Control' => 'private, max-age=3600',
+                'X-Content-Type-Options' => 'nosniff',
+            ],
+        );
     }
 
     public function destroy(
@@ -135,7 +213,30 @@ final class SocialSourceAssetController extends Controller
 
         $sourceAsset->forceFill(['status' => 'archived'])->save();
 
-        return response()->json(['data' => $this->row($sourceAsset->refresh())]);
+        return response()->json([
+            'data' => $this->row($tenant, $sourceAsset->refresh()),
+        ]);
+    }
+
+    private function queueAnalysis(SocialSourceAsset $asset): void
+    {
+        if ($asset->ai_enabled !== true) {
+            return;
+        }
+
+        if ($asset->asset_type === 'video') {
+            AnalyzeTenantSourceVideoJob::dispatch(
+                (int) $asset->tenant_id,
+                (int) $asset->id,
+            );
+
+            return;
+        }
+
+        AnalyzeTenantSourceImageJob::dispatch(
+            (int) $asset->tenant_id,
+            (int) $asset->id,
+        );
     }
 
     /** @return array{width:?int,height:?int,duration_ms:?int,orientation:?string} */
@@ -217,12 +318,21 @@ final class SocialSourceAssetController extends Controller
     }
 
     /** @return array<string,mixed> */
-    private function row(SocialSourceAsset $asset): array
+    private function row(Tenant $tenant, SocialSourceAsset $asset): array
     {
+        $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+        $profileKey = $asset->asset_type === 'video'
+            ? 'video_profile'
+            : 'image_profile';
+        $analysis = is_array($metadata[$profileKey] ?? null)
+            ? $metadata[$profileKey]
+            : null;
+
         return [
             'id' => $asset->id,
             'uuid' => $asset->uuid,
             'status' => $asset->status,
+            'ai_enabled' => $asset->ai_enabled,
             'asset_type' => $asset->asset_type,
             'source_type' => $asset->source_type,
             'original_name' => $asset->original_name,
@@ -235,6 +345,15 @@ final class SocialSourceAssetController extends Controller
             'title' => $asset->title,
             'alt_text' => $asset->alt_text,
             'tags' => $asset->tags ?? [],
+            'usage_count' => (int) $asset->usage_count,
+            'last_used_at' => $asset->last_used_at?->toIso8601String(),
+            'analysis_status' => $asset->ai_enabled !== true
+                ? 'disabled'
+                : ($analysis !== null ? 'ready' : 'pending'),
+            'analysis' => $analysis,
+            'file_url' => '/api/v1/tenants/'.
+                rawurlencode($tenant->getRouteKey()).
+                '/source-assets/'.$asset->id.'/file',
             'created_at' => $asset->created_at?->toIso8601String(),
         ];
     }
