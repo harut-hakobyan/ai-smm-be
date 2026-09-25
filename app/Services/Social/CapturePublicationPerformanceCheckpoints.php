@@ -164,18 +164,30 @@ final class CapturePublicationPerformanceCheckpoints
         return $media;
     }
 
-    private function insightAtOrAfter(
+    private function insightNearCheckpoint(
         SocialMediaItem $media,
+        string $checkpoint,
         CarbonImmutable $targetAt,
     ): ?SocialMediaInsightSnapshot {
-        return SocialMediaInsightSnapshot::query()
+        $lateToleranceMinutes = match ($checkpoint) {
+            '1h' => 120,
+            '24h' => 180,
+            '72h', '7d' => 480,
+            default => 180,
+        };
+
+        $windowStart = $targetAt->subMinutes(30);
+        $windowEnd = $targetAt->addMinutes($lateToleranceMinutes);
+
+        $snapshots = SocialMediaInsightSnapshot::query()
             ->where('social_media_item_id', $media->id)
-            ->where(
-                'snapshot_hour',
-                '>=',
-                $targetAt->subMinutes(30),
+            ->whereBetween('snapshot_hour', [$windowStart, $windowEnd])
+            ->get();
+
+        return $snapshots
+            ->sortBy(static fn (SocialMediaInsightSnapshot $snapshot): int =>
+                abs($snapshot->snapshot_hour->diffInSeconds($targetAt, false))
             )
-            ->oldest('snapshot_hour')
             ->first();
     }
 
