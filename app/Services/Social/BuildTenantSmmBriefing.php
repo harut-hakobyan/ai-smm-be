@@ -118,8 +118,13 @@ final class BuildTenantSmmBriefing
             ->filter(static function (SocialSourceAsset $asset): bool {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
+                $profile = is_array($metadata['video_profile'] ?? null)
+                    ? $metadata['video_profile']
+                    : null;
+
                 return (int) ($asset->duration_ms ?? 0) >= 5000
-                    && is_array($metadata['video_profile'] ?? null);
+                    && is_array($profile)
+                    && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION;
             })
             ->values();
 
@@ -135,7 +140,12 @@ final class BuildTenantSmmBriefing
                 ->filter(static function (SocialSourceAsset $asset): bool {
                     $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                    return is_array($metadata['video_profile'] ?? null);
+                    $profile = is_array($metadata['video_profile'] ?? null)
+                        ? $metadata['video_profile']
+                        : null;
+
+                    return is_array($profile)
+                        && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION;
                 })
                 ->count(),
             'analyzed_images' => $sourceAssets
@@ -143,7 +153,12 @@ final class BuildTenantSmmBriefing
                 ->filter(static function (SocialSourceAsset $asset): bool {
                     $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                    return is_array($metadata['image_profile'] ?? null);
+                    $profile = is_array($metadata['image_profile'] ?? null)
+                        ? $metadata['image_profile']
+                        : null;
+
+                    return is_array($profile)
+                        && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceImage::PROFILE_VERSION;
                 })
                 ->count(),
             'recent_image_examples' => $sourceAssets
@@ -151,7 +166,12 @@ final class BuildTenantSmmBriefing
                 ->filter(static function (SocialSourceAsset $asset): bool {
                     $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                    return is_array($metadata['image_profile'] ?? null);
+                    $profile = is_array($metadata['image_profile'] ?? null)
+                        ? $metadata['image_profile']
+                        : null;
+
+                    return is_array($profile)
+                        && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceImage::PROFILE_VERSION;
                 })
                 ->take(8)
                 ->map(static function (SocialSourceAsset $asset): array {
@@ -171,6 +191,10 @@ final class BuildTenantSmmBriefing
                         'tags' => $profile['tags'] ?? [],
                         'content_opportunities' => $profile['content_opportunities'] ?? [],
                         'suggested_formats' => $profile['suggested_formats'] ?? [],
+                        'seasonality' => $profile['seasonality'] ?? null,
+                        'seasonal_fit' => $profile['seasonal_fit'] ?? [],
+                        'occasion_fit' => $profile['occasion_fit'] ?? [],
+                        'seasonal_signals' => $profile['seasonal_signals'] ?? [],
                         'usage_count' => (int) $asset->usage_count,
                         'last_used_at' => $asset->last_used_at?->toIso8601String(),
                         'profile_confidence' => $profile['confidence'] ?? null,
@@ -199,6 +223,10 @@ final class BuildTenantSmmBriefing
                         'dominant_scene_type' => $profile['dominant_scene_type'] ?? null,
                         'visual_energy' => $profile['visual_energy'] ?? null,
                         'scene_variety' => $profile['scene_variety'] ?? null,
+                        'seasonality' => $profile['seasonality'] ?? null,
+                        'seasonal_fit' => $profile['seasonal_fit'] ?? [],
+                        'occasion_fit' => $profile['occasion_fit'] ?? [],
+                        'seasonal_signals' => $profile['seasonal_signals'] ?? [],
                         'summary' => $profile['summary'] ?? null,
                         'tags' => $profile['tags'] ?? [],
                         'profile_confidence' => $profile['confidence'] ?? null,
@@ -452,6 +480,7 @@ final class BuildTenantSmmBriefing
                 'low_confidence_is_exploratory' => true,
                 'objective' => 'sustainable organic social performance and useful brand content',
                 'decision_policy' => 'Prefer measured medium/high-confidence evidence; use low-confidence signals only for exploration; actively diversify high-fatigue concepts.',
+                'media_seasonality_rule' => 'Use asset seasonal_fit and occasion_fit together with seasonality_intelligence calendar timing. Treat them as creative suitability signals, never as proof of current events, weather, stock, offers or demand.',
             ],
         ];
     }

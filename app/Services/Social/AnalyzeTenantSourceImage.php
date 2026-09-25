@@ -12,6 +12,7 @@ use RuntimeException;
 
 final class AnalyzeTenantSourceImage
 {
+    public const PROFILE_VERSION = 2;
     /** @return array<string,mixed> */
     public function analyze(SocialSourceAsset $asset, bool $force = false): array
     {
@@ -22,11 +23,17 @@ final class AnalyzeTenantSourceImage
         }
 
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
-        if (! $force && is_array($metadata['image_profile'] ?? null)) {
+        $existingProfile = is_array($metadata['image_profile'] ?? null)
+            ? $metadata['image_profile']
+            : null;
+
+        if (! $force
+            && is_array($existingProfile)
+            && (int) ($existingProfile['profile_version'] ?? 1) >= self::PROFILE_VERSION) {
             return [
                 'status' => 'cached',
                 'asset_id' => $asset->id,
-                'profile' => $metadata['image_profile'],
+                'profile' => $existingProfile,
             ];
         }
 
@@ -63,7 +70,7 @@ final class AnalyzeTenantSourceImage
                 'model' => $model,
                 'store' => false,
                 'reasoning' => ['effort' => 'low'],
-                'max_output_tokens' => 2200,
+                'max_output_tokens' => 2800,
                 'instructions' => $this->instructions(),
                 'input' => [[
                     'role' => 'user',
@@ -102,6 +109,7 @@ final class AnalyzeTenantSourceImage
         );
 
         $profile = [
+            'profile_version' => self::PROFILE_VERSION,
             'subject_category' => (string) $decoded['subject_category'],
             'composition' => (string) $decoded['composition'],
             'human_presence' => (string) $decoded['human_presence'],
@@ -110,6 +118,28 @@ final class AnalyzeTenantSourceImage
             'visual_energy' => (string) $decoded['visual_energy'],
             'authenticity' => (string) $decoded['authenticity'],
             'text_overlay' => (string) $decoded['text_overlay'],
+            'seasonality' => (string) $decoded['seasonality'],
+            'seasonal_fit' => collect(is_array($decoded['seasonal_fit'] ?? null) ? $decoded['seasonal_fit'] : [])
+                ->filter(static fn ($value): bool => is_string($value) && trim($value) !== '')
+                ->map(static fn (string $value): string => trim($value))
+                ->unique()
+                ->take(5)
+                ->values()
+                ->all(),
+            'occasion_fit' => collect(is_array($decoded['occasion_fit'] ?? null) ? $decoded['occasion_fit'] : [])
+                ->filter(static fn ($value): bool => is_string($value) && trim($value) !== '')
+                ->map(static fn (string $value): string => Str::limit(trim($value), 80, ''))
+                ->unique()
+                ->take(8)
+                ->values()
+                ->all(),
+            'seasonal_signals' => collect(is_array($decoded['seasonal_signals'] ?? null) ? $decoded['seasonal_signals'] : [])
+                ->filter(static fn ($value): bool => is_string($value) && trim($value) !== '')
+                ->map(static fn (string $value): string => Str::limit(trim($value), 120, ''))
+                ->unique()
+                ->take(6)
+                ->values()
+                ->all(),
             'summary' => Str::limit(trim((string) $decoded['summary']), 700, ''),
             'tags' => collect(is_array($decoded['tags'] ?? null) ? $decoded['tags'] : [])
                 ->filter(static fn ($tag): bool => is_string($tag) && trim($tag) !== '')
@@ -171,6 +201,11 @@ Rules:
 - suggested_formats describes visual suitability only.
 - text_overlay describes visible text density; do not transcribe personal information.
 - authenticity describes presentation style, not factual truth.
+- Analyze seasonal suitability from visible creative signals, not from assumptions about when or where the image was captured.
+- seasonality means whether the creative appears broadly year-round, season-specific, mixed, or unclear.
+- seasonal_fit means seasons in which the visible creative could naturally fit. Use year_round when no meaningful seasonal restriction is visible.
+- occasion_fit may describe plausible marketing occasions suggested by visible creative signals (for example romantic gifting, birthday, graduation, wedding, holiday gifting, travel season), but must never claim the image was actually created for that occasion.
+- seasonal_signals must contain only visible cues that support the seasonal/occasion assessment. If there are no reliable cues, return an empty array and use unclear/year_round conservatively.
 - Return only the requested structured schema.
 PROMPT;
     }
@@ -223,6 +258,31 @@ PROMPT;
                     'type' => 'string',
                     'enum' => ['none', 'light', 'heavy'],
                 ],
+                'seasonality' => [
+                    'type' => 'string',
+                    'enum' => ['year_round', 'seasonal', 'mixed', 'unclear'],
+                ],
+                'seasonal_fit' => [
+                    'type' => 'array',
+                    'minItems' => 1,
+                    'maxItems' => 5,
+                    'items' => [
+                        'type' => 'string',
+                        'enum' => ['spring', 'summer', 'autumn', 'winter', 'year_round'],
+                    ],
+                ],
+                'occasion_fit' => [
+                    'type' => 'array',
+                    'minItems' => 0,
+                    'maxItems' => 8,
+                    'items' => ['type' => 'string'],
+                ],
+                'seasonal_signals' => [
+                    'type' => 'array',
+                    'minItems' => 0,
+                    'maxItems' => 6,
+                    'items' => ['type' => 'string'],
+                ],
                 'summary' => ['type' => 'string'],
                 'tags' => [
                     'type' => 'array',
@@ -253,6 +313,7 @@ PROMPT;
             'required' => [
                 'subject_category', 'composition', 'human_presence', 'lighting',
                 'color_profile', 'visual_energy', 'authenticity', 'text_overlay',
+                'seasonality', 'seasonal_fit', 'occasion_fit', 'seasonal_signals',
                 'summary', 'tags', 'content_opportunities', 'suggested_formats',
                 'confidence',
             ],

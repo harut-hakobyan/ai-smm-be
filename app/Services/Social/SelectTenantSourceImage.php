@@ -14,6 +14,7 @@ final class SelectTenantSourceImage
 {
     public function __construct(
         private readonly OpenAiStructuredResponsesClient $openai,
+        private readonly BuildTenantSeasonalityIntelligence $seasonality,
     ) {}
 
     /** @return array{asset:SocialSourceAsset,confidence:string,rationale:string}|null */
@@ -42,7 +43,12 @@ final class SelectTenantSourceImage
             ->filter(static function (SocialSourceAsset $asset): bool {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                return is_array($metadata['image_profile'] ?? null);
+                $profile = is_array($metadata['image_profile'] ?? null)
+                    ? $metadata['image_profile']
+                    : null;
+
+                return is_array($profile)
+                    && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceImage::PROFILE_VERSION;
             })
             ->map(function (SocialSourceAsset $asset) use ($draft): array {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
@@ -87,6 +93,7 @@ final class SelectTenantSourceImage
                 $this->instructions(),
                 [
                     'business_facts' => $businessFacts,
+                    'seasonality_context' => $this->seasonality->build($tenant, 365, 3),
                     'approved_draft' => [
                         'language' => $draft->language,
                         'funnel_stage' => $draft->funnel_stage,
@@ -260,6 +267,9 @@ Rules:
 - Never invent products, services, locations, people, events, prices, availability, reviews, awards, guarantees or other facts.
 - Prefer unused or less-recently-used media when quality and relevance are comparable.
 - Avoid repeatedly selecting the same asset.
+- Use seasonality_context together with each candidate image_profile.seasonality, seasonal_fit, occasion_fit and seasonal_signals as timing relevance signals.
+- Seasonal suitability is supportive evidence, never proof that an event, offer, weather condition or product availability is current.
+- Do not force a seasonal asset merely because the calendar is near a season; the approved draft remains primary.
 - A strong selection should support the content pillar, angle, hook and visual brief while preserving brand credibility.
 PROMPT;
     }

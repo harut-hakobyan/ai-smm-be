@@ -15,6 +15,7 @@ final class PlanTenantReelAsset
     public function __construct(
         private readonly OpenAiStructuredResponsesClient $openai,
         private readonly BuildTenantReelIntelligence $intelligence,
+        private readonly BuildTenantSeasonalityIntelligence $seasonality,
     ) {}
 
     /** @return array<string,mixed> */
@@ -67,6 +68,7 @@ final class PlanTenantReelAsset
                     'visual_brief' => $draft->visual_brief,
                 ],
                 'candidate_videos' => $candidates,
+                'seasonality_context' => $this->seasonality->build($tenant, 365, 3),
                 'reel_intelligence' => $this->intelligence->build(
                     $tenant,
                     (int) config('social.openai.reels.learning_window_days', 120),
@@ -158,6 +160,16 @@ final class PlanTenantReelAsset
                         ?? ($sourceProfile['scene_variety'] ?? null),
                     'authenticity' => $profile?->authenticity
                         ?? ($sourceProfile['authenticity'] ?? null),
+                    'seasonality' => $sourceProfile['seasonality'] ?? null,
+                    'seasonal_fit' => is_array($sourceProfile['seasonal_fit'] ?? null)
+                        ? $sourceProfile['seasonal_fit']
+                        : [],
+                    'occasion_fit' => is_array($sourceProfile['occasion_fit'] ?? null)
+                        ? $sourceProfile['occasion_fit']
+                        : [],
+                    'seasonal_signals' => is_array($sourceProfile['seasonal_signals'] ?? null)
+                        ? $sourceProfile['seasonal_signals']
+                        : [],
                     'summary' => $profile?->summary
                         ?? ($sourceProfile['summary'] ?? null),
                     'profile_tags' => $profile?->tags
@@ -165,6 +177,7 @@ final class PlanTenantReelAsset
                         ?? [],
                     'profile_confidence' => $profile?->confidence
                         ?? ($sourceProfile['confidence'] ?? null),
+                    'profile_version' => (int) ($sourceProfile['profile_version'] ?? 1),
                     'source_type' => $asset->source_type,
                     'title' => $asset->title,
                     'user_tags' => $asset->tags ?? [],
@@ -179,6 +192,7 @@ final class PlanTenantReelAsset
                     ['low', 'medium', 'high'],
                     true,
                 )
+                && (int) ($candidate['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION
             )
             ->sortByDesc(static fn (array $candidate): array => [
                 $candidate['orientation'] === 'vertical' ? 3 : 0,
@@ -379,6 +393,9 @@ Rules:
 - Prefer source videos that visibly fit the draft's content pillar, angle and visual brief.
 - When multiple candidates fit similarly, prefer unused or less-recently-used source media.
 - Avoid repeatedly selecting the same source video unless it is materially better for the current draft.
+- Use seasonality_context with candidate seasonality, seasonal_fit, occasion_fit and seasonal_signals to judge whether footage is timely for the planned post.
+- Seasonal suitability is a planning signal only; never invent current weather, events, offers, stock, availability or other business facts.
+- Do not force seasonal footage if it weakens alignment with the approved draft.
 - When multiple candidates fit similarly, prefer unused or less-recently-used source media.
 - Avoid repeatedly selecting the same source video unless it is materially better for the current draft.
 - Never claim that a candidate shows a specific product, location, service, person, event or action unless that fact is explicitly supported by business_facts or the candidate's supplied descriptive metadata.

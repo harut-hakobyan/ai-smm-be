@@ -48,7 +48,12 @@ final class AnalyzeTenantSourceVideoJob implements ShouldQueue
         }
 
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
-        if (is_array($metadata['video_profile'] ?? null)) {
+        $profile = is_array($metadata['video_profile'] ?? null)
+            ? $metadata['video_profile']
+            : null;
+
+        if (is_array($profile)
+            && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION) {
             return;
         }
 

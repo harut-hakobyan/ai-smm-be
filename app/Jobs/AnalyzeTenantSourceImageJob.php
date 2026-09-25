@@ -48,7 +48,12 @@ final class AnalyzeTenantSourceImageJob implements ShouldQueue
         }
 
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
-        if (is_array($metadata['image_profile'] ?? null)) {
+        $profile = is_array($metadata['image_profile'] ?? null)
+            ? $metadata['image_profile']
+            : null;
+
+        if (is_array($profile)
+            && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceImage::PROFILE_VERSION) {
             return;
         }
 
