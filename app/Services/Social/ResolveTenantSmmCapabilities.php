@@ -82,10 +82,10 @@ final class ResolveTenantSmmCapabilities
                 'photo_generation_available' => true,
                 'reel_generation_available' => $usableReelSources > 0,
                 'usable_reel_sources' => $usableReelSources,
-                'carousel_generation_available' => false,
+                'carousel_generation_available' => true,
                 'generatable_content_types' => $usableReelSources > 0
-                    ? ['photo', 'reel']
-                    : ['photo'],
+                    ? ['photo', 'carousel', 'reel']
+                    : ['photo', 'carousel'],
             ],
             'instagram' => [
                 'connected' => $instagramConnected,
