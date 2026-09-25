@@ -173,6 +173,7 @@ final class PlanTenantSocialCampaign
                     'content_fatigue' => $this->compact($context['content_fatigue'] ?? []),
                     'visual_intelligence' => $this->compact($context['visual_intelligence'] ?? []),
                     'reel_intelligence' => $this->compact($context['reel_intelligence'] ?? []),
+                    'publication_performance_intelligence' => $this->compact($context['publication_performance_intelligence'] ?? []),
                     'source_media_inventory' => $context['source_media_inventory'] ?? [],
                     'execution_capabilities' => $execution,
                     'seasonality_intelligence' => $this->compact($context['seasonality_intelligence'] ?? []),
@@ -323,6 +324,7 @@ Requirements:
 - Use Director priorities as strategic guidance, not as facts.
 - Use reliable audience and visual patterns when relevant. Low-confidence patterns are experiment candidates only.
 - Use reliable Reel intelligence when selecting Reel structure, pacing, duration and hook direction. Provisional Reel patterns are exploratory only.
+- Use publication_performance_intelligence for fair age-normalized comparisons. Prefer 24h patterns when sufficiently reliable, use 72h/7d for durability, and use 1h only as early-velocity evidence. Never compare different checkpoint ages as if they were directly comparable.
 - If Reel intelligence is ready, use only medium/high-confidence Reel patterns to decide when a Reel is justified and what structural direction it should have. Do not force Reels merely for variety.
 - Use medium/high-confidence seasonality patterns to improve timing and framing. Calendar context alone never proves weather, events, availability or operations.
 - Use only medium/high-confidence fresh trend signals for strategic inspiration. External trend evidence must never become a public factual claim unless independently present in business knowledge.
@@ -383,6 +385,22 @@ PROMPT;
             'repeated_angles' => $value['repeated_angles'] ?? null,
             'top_intents' => $value['top_intents'] ?? null,
             'top_questions' => $value['top_questions'] ?? null,
+            'publications' => $value['publications'] ?? null,
+            'snapshots' => $value['snapshots'] ?? null,
+            'checkpoint_baselines' => array_slice(
+                is_array($value['checkpoint_baselines'] ?? null)
+                    ? $value['checkpoint_baselines']
+                    : [],
+                0,
+                4,
+            ),
+            'growth_patterns' => array_slice(
+                is_array($value['growth_patterns'] ?? null)
+                    ? $value['growth_patterns']
+                    : [],
+                0,
+                4,
+            ),
         ], static fn ($item): bool => $item !== null);
     }
 }
