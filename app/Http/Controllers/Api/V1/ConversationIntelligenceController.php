@@ -44,7 +44,8 @@ final class ConversationIntelligenceController extends Controller
                     'callback_url' => rtrim((string) config('app.url'), '/').
                         '/api/v1/webhooks/instagram',
                     'verify_token_configured' => filled(
-                        config('social.instagram.webhook_verify_token'),
+                        config('social.instagram.webhook_verify_token')
+                        ?: config('social.instagram.client_id'),
                     ),
                     'signature_secret_configured' => filled(
                         config('social.instagram.client_secret'),
