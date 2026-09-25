@@ -173,6 +173,13 @@ final class PlanTenantReelAsset
                     'published_at' => $metadata['published_at'] ?? null,
                 ];
             })
+            ->filter(static fn (array $candidate): bool =>
+                in_array(
+                    $candidate['profile_confidence'] ?? null,
+                    ['low', 'medium', 'high'],
+                    true,
+                )
+            )
             ->sortByDesc(static fn (array $candidate): array => [
                 $candidate['orientation'] === 'vertical' ? 3 : 0,
                 in_array($candidate['profile_confidence'], ['high', 'medium'], true) ? 2 : 0,
