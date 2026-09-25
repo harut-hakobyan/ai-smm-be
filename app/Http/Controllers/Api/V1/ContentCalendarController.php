@@ -7,14 +7,18 @@ use App\Http\Controllers\Controller;
 use App\Models\SocialContentCalendarPlan;
 use App\Models\Tenant;
 use App\Services\Social\PlanTenantContentCalendar;
+use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 
 final class ContentCalendarController extends Controller
 {
-    public function show(Tenant $tenant): JsonResponse
-    {
+    public function show(
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
+        $resolved = $capabilities->resolve($tenant);
         $active = SocialContentCalendarPlan::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
@@ -30,8 +34,9 @@ final class ContentCalendarController extends Controller
 
         return response()->json([
             'data' => [
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
+                'mode' => $resolved['mode'],
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+                'publishing_allowed' => $resolved['approved_publishing_allowed'],
                 'active_plan' => $active ? $this->planRow($active) : null,
                 'recent_plans' => $history->map(fn (SocialContentCalendarPlan $plan): array => [
                     'id' => $plan->id,
