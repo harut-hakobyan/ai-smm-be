@@ -3,6 +3,7 @@ use App\Http\Controllers\Api\V1\ApprovalQueueController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\ContentDraftController;
+use App\Http\Controllers\Api\V1\DataDeletionRequestController;
 use App\Http\Controllers\Api\V1\ConversationIntelligenceController;
 use App\Http\Controllers\Api\V1\ContentCalendarController;
 use App\Http\Controllers\Api\V1\VisualAssetController;
@@ -23,6 +24,9 @@ Route::prefix('v1')->group(function (): void {
         'service' => 'ai-smm-api',
         'time' => now()->toIso8601String(),
     ]));
+
+    Route::post('data-deletion-requests', [DataDeletionRequestController::class, 'store'])
+        ->middleware('throttle:5,1');
 
     Route::get('integrations/instagram/callback', [InstagramOAuthController::class, 'callback'])
         ->name('instagram.oauth.callback');
