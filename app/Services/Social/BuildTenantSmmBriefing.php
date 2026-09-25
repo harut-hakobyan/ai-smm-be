@@ -21,6 +21,7 @@ final class BuildTenantSmmBriefing
         private readonly BuildTenantContentFatigue $fatigue,
         private readonly BuildTenantVisualIntelligence $visualIntelligence,
         private readonly BuildTenantReelIntelligence $reelIntelligence,
+        private readonly BuildTenantPublicationPerformanceIntelligence $publicationPerformance,
         private readonly BuildTenantSeasonalityIntelligence $seasonality,
         private readonly BuildTenantTrendIntelligence $trendIntelligence,
         private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
@@ -95,6 +96,10 @@ final class BuildTenantSmmBriefing
         $reelIntelligence = $this->reelIntelligence->build(
             $tenant,
             (int) config('social.openai.reels.learning_window_days', 120),
+        );
+        $publicationPerformanceIntelligence = $this->publicationPerformance->build(
+            $tenant,
+            max(60, $days),
         );
 
         $sourceAssets = SocialSourceAsset::query()
@@ -359,6 +364,7 @@ final class BuildTenantSmmBriefing
             'content_fatigue' => $contentFatigue,
             'visual_intelligence' => $visualIntelligence,
             'reel_intelligence' => $reelIntelligence,
+            'publication_performance_intelligence' => $publicationPerformanceIntelligence,
             'source_media_inventory' => $sourceMediaInventory,
             'execution_capabilities' => $executionCapabilities,
             'operating_capabilities' => [
