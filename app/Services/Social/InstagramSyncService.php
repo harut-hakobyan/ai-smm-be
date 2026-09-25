@@ -132,9 +132,16 @@ final class InstagramSyncService
                 }
             }
 
+            $existingProfileData = is_array($connection->profile_data)
+                ? $connection->profile_data
+                : [];
+
             $connection->forceFill([
                 'username' => $profile['username'] ?? $connection->username,
-                'profile_data' => $profile,
+                'profile_data' => [
+                    ...$existingProfileData,
+                    ...$profile,
+                ],
                 'last_synced_at' => now(),
                 'sync_error' => null,
             ])->save();

@@ -63,7 +63,22 @@ final class InstagramSyncInsightsScopeTest extends TestCase
                 'instagram_business_basic',
                 'instagram_business_content_publish',
             ],
-            'profile_data' => [],
+            'profile_data' => [
+                'requested_scopes' => [
+                    'instagram_business_basic',
+                    'instagram_business_manage_insights',
+                ],
+                'verified_capabilities' => [
+                    'basic' => true,
+                    'manage_insights' => false,
+                ],
+                'capability_diagnostics' => [
+                    'media_insights' => [
+                        'verified' => false,
+                        'http_status' => 403,
+                    ],
+                ],
+            ],
             'status' => 'active',
             'connected_at' => now(),
             'token_expires_at' => now()->addDay(),
@@ -78,7 +93,22 @@ final class InstagramSyncInsightsScopeTest extends TestCase
         $this->assertSame(1, $result['insights_skipped_missing_scope']);
         $this->assertSame(1, SocialMediaItem::query()->count());
         $this->assertSame(0, SocialMediaInsightSnapshot::query()->count());
-        $this->assertNull($connection->fresh()->sync_error);
+        $fresh = $connection->fresh();
+
+        $this->assertNull($fresh->sync_error);
+        $this->assertSame(
+            ['instagram_business_basic', 'instagram_business_manage_insights'],
+            $fresh->profile_data['requested_scopes'],
+        );
+        $this->assertFalse(
+            $fresh->profile_data['verified_capabilities']['manage_insights'],
+        );
+        $this->assertSame(
+            403,
+            $fresh->profile_data['capability_diagnostics']['media_insights']['http_status'],
+        );
+        $this->assertSame('example_business', $fresh->profile_data['username']);
+        $this->assertSame('BUSINESS', $fresh->profile_data['account_type']);
 
         Http::assertNotSent(
             static fn (Request $request): bool =>
