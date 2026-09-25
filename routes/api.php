@@ -26,7 +26,7 @@ Route::prefix('v1')->group(function (): void {
         ->name('instagram.oauth.callback');
 
     Route::get('publish-assets/{publication}/{asset}', [InstagramPublishAssetController::class, 'show'])
-        ->middleware('signed')
+        ->middleware('signed:relative')
         ->name('instagram.publish.asset');
 
     Route::prefix('auth')->group(function (): void {
