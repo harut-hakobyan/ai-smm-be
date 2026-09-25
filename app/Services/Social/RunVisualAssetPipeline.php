@@ -17,6 +17,7 @@ final class RunVisualAssetPipeline
         private readonly ReviewTenantVisualAsset $critic,
         private readonly GenerateTenantReelAsset $reelCreator,
         private readonly ReviewTenantReelAsset $reelCritic,
+        private readonly ResolveTenantSmmCapabilities $capabilities,
     ) {
     }
 
@@ -104,7 +105,8 @@ final class RunVisualAssetPipeline
                 $latestAssets->push($latest);
             }
 
-            $summary = $this->summary($latestAssets);
+            $resolved = $this->capabilities->resolve($tenant);
+            $summary = $this->summary($latestAssets, $resolved);
 
             $run->forceFill([
                 'status' => 'completed',
@@ -128,16 +130,19 @@ final class RunVisualAssetPipeline
      * @param Collection<int,SocialVisualAsset> $assets
      * @return array<string,mixed>
      */
-    private function summary(Collection $assets): array
-    {
+    private function summary(
+        Collection $assets,
+        array $resolved,
+    ): array {
         return [
             'assets' => $assets->count(),
             'approved' => $assets->where('status', 'approved')->count(),
             'needs_revision' => $assets->where('status', 'needs_revision')->count(),
             'rejected' => $assets->where('status', 'rejected')->count(),
             'latest_asset_ids' => $assets->pluck('id')->map('intval')->values()->all(),
-            'shadow_mode' => true,
-            'publishing_allowed' => false,
+            'mode' => $resolved['mode'],
+            'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+            'publishing_allowed' => $resolved['approved_publishing_allowed'],
         ];
     }
 }
