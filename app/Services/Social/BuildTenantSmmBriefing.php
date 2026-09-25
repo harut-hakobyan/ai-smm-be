@@ -115,9 +115,12 @@ final class BuildTenantSmmBriefing
             ->values();
 
         $usableReelSources = $sourceVideos
-            ->filter(static fn (SocialSourceAsset $asset): bool =>
-                (int) ($asset->duration_ms ?? 0) >= 5000
-            )
+            ->filter(static function (SocialSourceAsset $asset): bool {
+                $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+
+                return (int) ($asset->duration_ms ?? 0) >= 5000
+                    && is_array($metadata['video_profile'] ?? null);
+            })
             ->values();
 
         $sourceMediaInventory = [
