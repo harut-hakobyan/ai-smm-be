@@ -5,6 +5,7 @@ namespace App\Services\Social;
 
 use App\Models\SocialMediaItem;
 use App\Models\Tenant;
+use App\Jobs\AnalyzeTenantSourceImageJob;
 use App\Jobs\AnalyzeTenantSourceVideoJob;
 use App\Models\SocialSourceAsset;
 use Illuminate\Support\Facades\Http;
@@ -109,6 +110,7 @@ final class ImportInstagramMediaToTenantLibrary
                     'tenant_id' => $tenant->id,
                     'created_by_user_id' => null,
                     'status' => 'active',
+                    'ai_enabled' => true,
                     'asset_type' => $kind,
                     'source_type' => 'instagram_import',
                     'disk' => 'local',
@@ -139,6 +141,11 @@ final class ImportInstagramMediaToTenantLibrary
 
                 if ($asset->asset_type === 'video') {
                     AnalyzeTenantSourceVideoJob::dispatch(
+                        (int) $tenant->id,
+                        (int) $asset->id,
+                    );
+                } else {
+                    AnalyzeTenantSourceImageJob::dispatch(
                         (int) $tenant->id,
                         (int) $asset->id,
                     );
