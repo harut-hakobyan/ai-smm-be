@@ -117,7 +117,14 @@ final class SelectTenantSourceImage
             return null;
         }
 
-        if (($result['use_source'] ?? false) !== true) {
+        $confidence = in_array(
+            $result['confidence'] ?? null,
+            ['low', 'medium', 'high'],
+            true,
+        ) ? (string) $result['confidence'] : 'low';
+
+        if (($result['use_source'] ?? false) !== true
+            || ! in_array($confidence, ['medium', 'high'], true)) {
             return null;
         }
 
@@ -133,11 +140,7 @@ final class SelectTenantSourceImage
 
         return [
             'asset' => $selected['asset'],
-            'confidence' => in_array(
-                $result['confidence'] ?? null,
-                ['low', 'medium', 'high'],
-                true,
-            ) ? (string) $result['confidence'] : 'low',
+            'confidence' => $confidence,
             'rationale' => mb_substr(
                 trim((string) ($result['rationale'] ?? '')),
                 0,
