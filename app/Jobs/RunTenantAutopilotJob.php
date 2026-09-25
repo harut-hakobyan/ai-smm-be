@@ -191,7 +191,13 @@ final class RunTenantAutopilotJob implements ShouldQueue
         return match ($step->stage) {
             'instagram_sync' => $this->syncInstagram($tenant, $instagramSync),
             'learning' => $this->refreshLearning($tenant, $learning, $experiments),
-            'director' => $this->runDirector($tenant, $run, $resolved, $director),
+            'director' => $this->runDirector(
+                $tenant,
+                $run,
+                $step,
+                $resolved,
+                $director,
+            ),
             'campaign' => $this->runCampaign($tenant, $resolved, $campaignPlanner),
             'creator_critic' => $this->runCreatorCritic(
                 $tenant,
@@ -270,6 +276,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
     private function runDirector(
         Tenant $tenant,
         SocialAutopilotRun $autopilotRun,
+        SocialAutopilotStep $step,
         array $resolved,
         RunSmmDirector $director,
     ): array {
@@ -277,19 +284,45 @@ final class RunTenantAutopilotJob implements ShouldQueue
             throw new RuntimeException('SMM Director is not enabled for Autopilot.');
         }
 
-        $run = SmmDirectorRun::query()->create([
-            'tenant_id' => $tenant->id,
-            'status' => 'queued',
-            'request' => [
-                'trigger' => 'autopilot',
-                'autopilot_run_id' => $autopilotRun->id,
-                'autopilot_run_uuid' => $autopilotRun->uuid,
-                'mode' => $autopilotRun->mode,
-                'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
-            ],
-        ]);
+        $checkpoint = is_array($step->request)
+            ? $step->request
+            : [];
+        $directorRunId = is_numeric($checkpoint['director_run_id'] ?? null)
+            ? (int) $checkpoint['director_run_id']
+            : null;
 
-        $completed = $director->run($tenant, $run);
+        $run = $directorRunId
+            ? SmmDirectorRun::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereKey($directorRunId)
+                ->first()
+            : null;
+
+        if (! $run) {
+            $run = SmmDirectorRun::query()->create([
+                'tenant_id' => $tenant->id,
+                'status' => 'queued',
+                'request' => [
+                    'trigger' => 'autopilot',
+                    'autopilot_run_id' => $autopilotRun->id,
+                    'autopilot_run_uuid' => $autopilotRun->uuid,
+                    'mode' => $autopilotRun->mode,
+                    'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
+                ],
+            ]);
+
+            $step->forceFill([
+                'request' => [
+                    ...$checkpoint,
+                    'director_run_id' => $run->id,
+                    'director_run_checkpointed_at' => now()->toIso8601String(),
+                ],
+            ])->save();
+        }
+
+        $completed = $run->status === 'completed'
+            ? $run
+            : $director->run($tenant, $run);
 
         return [
             'director_run_id' => $completed->id,
