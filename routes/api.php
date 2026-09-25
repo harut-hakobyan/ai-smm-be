@@ -73,6 +73,7 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('autopilot', [AutopilotController::class, 'show']);
             Route::post('autopilot/run', [AutopilotController::class, 'run']);
+            Route::post('autopilot/{run}/resume', [AutopilotController::class, 'resume']);
             Route::get('director', [SmmDirectorController::class, 'show']);
             Route::get('intelligence', [SocialIntelligenceController::class, 'show']);
             Route::post('director/run', [SmmDirectorController::class, 'run']);
