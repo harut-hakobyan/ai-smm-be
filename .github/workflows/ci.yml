@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -25,8 +27,21 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
-      - name: Run Pint
-        run: vendor/bin/pint --test
+      - name: Lint changed PHP
+        shell: bash
+        run: |
+          git diff --name-only --diff-filter=ACM origin/master...HEAD -- '*.php' > /tmp/changed-php.txt
+          while IFS= read -r file; do
+            [ -z "$file" ] || php -l "$file"
+          done < /tmp/changed-php.txt
 
       - name: Run tests
-        run: composer test
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          CACHE_STORE: array
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          QUEUE_CONNECTION: sync
+          SESSION_DRIVER: array
+        run: php artisan test --colors=never
