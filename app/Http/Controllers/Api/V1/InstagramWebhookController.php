@@ -19,9 +19,12 @@ final class InstagramWebhookController extends Controller
     public function verify(Request $request): Response
     {
         $configured = config('social.instagram.webhook_verify_token');
+        if (! is_string($configured) || trim($configured) === '') {
+            $configured = config('social.instagram.client_id');
+        }
 
         if (! is_string($configured) || trim($configured) === '') {
-            return response('Instagram webhook verify token is not configured.', 503);
+            return response('Instagram webhook verification value is not configured.', 503);
         }
 
         $mode = $request->query('hub.mode') ?? $request->query('hub_mode');
