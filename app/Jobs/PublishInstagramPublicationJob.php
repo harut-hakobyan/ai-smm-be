@@ -51,16 +51,36 @@ final class PublishInstagramPublicationJob implements ShouldQueue
         try {
             $publisher->publish($publication);
         } catch (InstagramPublicationRetryableException $exception) {
-            if ($publication->fresh()->attempt_count >= 7) {
+            $fresh = $publication->fresh();
+
+            if ($fresh->attempt_count >= 7) {
+                if ($fresh->status === 'reconcile_required') {
+                    $fresh->forceFill([
+                        'next_attempt_at' => null,
+                        'last_error' => mb_substr(
+                            'Automatic reconciliation limit reached: '.$exception->getMessage(),
+                            0,
+                            4000,
+                        ),
+                    ])->save();
+
+                    $this->event(
+                        $fresh,
+                        'reconcile_exhausted',
+                        'Automatic reconciliation limit reached; manual reconciliation is still safe.',
+                    );
+
+                    return;
+                }
+
                 $this->failPublication(
-                    $publication,
+                    $fresh,
                     'Retry limit reached: '.$exception->getMessage(),
                 );
 
                 return;
             }
 
-            $fresh = $publication->fresh();
             $status = $fresh->status === 'reconcile_required'
                 ? 'reconcile_required'
                 : 'retry_scheduled';
