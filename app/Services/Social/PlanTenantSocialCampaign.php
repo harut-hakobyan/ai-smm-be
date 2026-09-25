@@ -331,7 +331,7 @@ Requirements:
 - Respect the tenant's real languages.
 - Only use formats listed in campaign_constraints.allowed_formats. This is a hard execution constraint.
 - A Reel requires source_media_inventory.usable_reel_sources > 0 and execution_capabilities.reel_generation_available = true.
-- Never request carousel while execution_capabilities.carousel_publish_supported is false.
+- Carousel may be requested only when execution_capabilities.carousel_publish_supported is true and carousel is present in execution_capabilities.generatable_content_types.
 - Mix allowed formats intentionally; do not request Reels merely for variety if evidence or creative need does not justify them.
 - Each item must have a distinct content_role and contribution to the campaign story.
 - Evidence strings should name the concrete supplied signal behind the choice, or explicitly state "exploratory" when data is weak.
