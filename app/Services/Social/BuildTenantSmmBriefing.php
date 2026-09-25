@@ -8,6 +8,7 @@ use App\Models\SocialConversationSignal;
 use App\Models\SocialExperiment;
 use App\Models\SocialLearningPattern;
 use App\Models\SocialMediaItem;
+use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -267,6 +268,8 @@ final class BuildTenantSmmBriefing
             'content_fatigue' => $contentFatigue,
             'visual_intelligence' => $visualIntelligence,
             'reel_intelligence' => $reelIntelligence,
+            'source_media_inventory' => $sourceMediaInventory,
+            'execution_capabilities' => $executionCapabilities,
             'seasonality_intelligence' => $seasonalityIntelligence,
             'schedule_intelligence' => $scheduleIntelligence,
             'experiment_intelligence' => $experimentIntelligence,
