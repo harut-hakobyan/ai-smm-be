@@ -16,6 +16,16 @@ final class TenantSettingsController extends Controller
 
     public function update(Request $request, Tenant $tenant): JsonResponse
     {
+        $membership = $request->user()
+            ->tenants()
+            ->whereKey($tenant->id)
+            ->first();
+
+        abort_unless(
+            in_array($membership?->pivot?->role, ['owner', 'admin'], true),
+            403,
+        );
+
         $validated = $request->validate([
             'autopilot_enabled' => ['sometimes', 'boolean'],
             'publishing_enabled' => ['sometimes', 'boolean'],

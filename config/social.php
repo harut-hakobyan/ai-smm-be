@@ -43,6 +43,8 @@ return [
             'INSTAGRAM_REDIRECT_URI',
             rtrim((string) env('APP_URL', ''), '/').'/api/v1/integrations/instagram/callback',
         ),
+        'graph_base_url' => env('INSTAGRAM_GRAPH_BASE_URL', 'https://graph.instagram.com'),
+        'graph_version' => env('INSTAGRAM_GRAPH_VERSION', ''),
         'scopes' => array_values(array_filter(array_map(
             'trim',
             explode(',', (string) env(

@@ -6,8 +6,10 @@ use App\Http\Controllers\Api\V1\ContentDraftController;
 use App\Http\Controllers\Api\V1\ContentCalendarController;
 use App\Http\Controllers\Api\V1\VisualAssetController;
 use App\Http\Controllers\Api\V1\InstagramOAuthController;
+use App\Http\Controllers\Api\V1\InstagramPublishAssetController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
+use App\Http\Controllers\Api\V1\PublisherController;
 use App\Http\Controllers\Api\V1\SmmDirectorController;
 use App\Http\Controllers\Api\V1\TenantController;
 use App\Http\Controllers\Api\V1\TenantSettingsController;
@@ -22,6 +24,10 @@ Route::prefix('v1')->group(function (): void {
 
     Route::get('integrations/instagram/callback', [InstagramOAuthController::class, 'callback'])
         ->name('instagram.oauth.callback');
+
+    Route::get('publish-assets/{publication}/{asset}', [InstagramPublishAssetController::class, 'show'])
+        ->middleware('signed')
+        ->name('instagram.publish.asset');
 
     Route::prefix('auth')->group(function (): void {
         Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
@@ -55,6 +61,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('approval-queue/{calendarItem}/approve', [ApprovalQueueController::class, 'approve']);
             Route::post('approval-queue/{calendarItem}/request-changes', [ApprovalQueueController::class, 'requestChanges']);
             Route::post('approval-queue/{calendarItem}/reject', [ApprovalQueueController::class, 'reject']);
+            Route::get('publisher', [PublisherController::class, 'index']);
+            Route::post('publisher/{publication}/retry', [PublisherController::class, 'retry']);
 
             Route::get('social-connections', [SocialConnectionController::class, 'index']);
             Route::post('social-connections/instagram/connect', [InstagramOAuthController::class, 'connect']);

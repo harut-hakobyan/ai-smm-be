@@ -6,6 +6,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 final class SocialContentCalendarItem extends Model
 {
@@ -73,6 +74,11 @@ final class SocialContentCalendarItem extends Model
     {
         return $this->hasMany(SocialContentApprovalEvent::class, 'calendar_item_id')
             ->latest('id');
+    }
+
+    public function publication(): HasOne
+    {
+        return $this->hasOne(SocialPublication::class, 'calendar_item_id');
     }
 
     public function isReadyToPublish(): bool

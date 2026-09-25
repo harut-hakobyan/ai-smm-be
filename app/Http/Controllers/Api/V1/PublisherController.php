@@ -1,0 +1,159 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Jobs\PublishInstagramPublicationJob;
+use App\Models\SocialConnection;
+use App\Models\SocialContentCalendarItem;
+use App\Models\SocialPublication;
+use App\Models\Tenant;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class PublisherController extends Controller
+{
+    public function index(Tenant $tenant): JsonResponse
+    {
+        $settings = $tenant->settings()->first();
+        $connection = SocialConnection::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('platform', 'instagram')
+            ->where('status', 'active')
+            ->latest('id')
+            ->first();
+
+        $ready = SocialContentCalendarItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('approval_status', 'approved')
+            ->whereNotNull('ready_to_publish_at')
+            ->whereNotNull('locked_draft_id')
+            ->whereNotNull('locked_visual_asset_id')
+            ->whereHas('plan', fn ($query) => $query->where('status', 'active'));
+
+        $photoReady = (clone $ready)
+            ->whereHas('lockedDraft', fn ($query) =>
+                $query->where('status', 'approved')->where('content_type', 'photo')
+            )
+            ->whereHas('lockedVisualAsset', fn ($query) =>
+                $query->where('status', 'approved')->where('mime_type', 'image/jpeg')
+            )
+            ->count();
+
+        $unsupportedReady = max(0, (clone $ready)->count() - $photoReady);
+
+        $publications = SocialPublication::query()
+            ->where('tenant_id', $tenant->id)
+            ->with([
+                'calendarItem:id,planned_for,status,approval_status',
+                'lockedDraft:id,headline,content_type,language,version',
+                'lockedVisualAsset:id,version,purpose',
+            ])
+            ->latest('id')
+            ->limit(25)
+            ->get()
+            ->map(static fn (SocialPublication $publication): array => [
+                'id' => $publication->id,
+                'status' => $publication->status,
+                'calendar_item_id' => $publication->calendar_item_id,
+                'scheduled_for' => $publication->scheduled_for?->toIso8601String(),
+                'attempt_count' => $publication->attempt_count,
+                'next_attempt_at' => $publication->next_attempt_at?->toIso8601String(),
+                'instagram_media_id' => $publication->instagram_media_id,
+                'permalink' => $publication->permalink,
+                'last_error' => $publication->last_error,
+                'published_at' => $publication->published_at?->toIso8601String(),
+                'draft' => $publication->lockedDraft ? [
+                    'id' => $publication->lockedDraft->id,
+                    'version' => $publication->lockedDraft->version,
+                    'headline' => $publication->lockedDraft->headline,
+                    'content_type' => $publication->lockedDraft->content_type,
+                    'language' => $publication->lockedDraft->language,
+                ] : null,
+                'visual' => $publication->lockedVisualAsset ? [
+                    'id' => $publication->lockedVisualAsset->id,
+                    'version' => $publication->lockedVisualAsset->version,
+                    'purpose' => $publication->lockedVisualAsset->purpose,
+                ] : null,
+            ])
+            ->all();
+
+        return response()->json([
+            'data' => [
+                'global_enabled' => config('social.publish_enabled') === true,
+                'tenant_enabled' => $settings?->publishing_enabled === true,
+                'approval_mode' => $settings?->approval_mode ?? 'approval_required',
+                'instagram_connected' => $connection !== null,
+                'instagram_username' => $connection?->username,
+                'publish_scope_granted' => $connection
+                    ? in_array(
+                        'instagram_business_content_publish',
+                        $connection->scopes ?? [],
+                        true,
+                    )
+                    : false,
+                'photo_ready' => $photoReady,
+                'unsupported_ready' => $unsupportedReady,
+                'due_now' => (clone $ready)
+                    ->where('planned_for', '<=', now())
+                    ->count(),
+                'publications' => $publications,
+                'supported_content_types' => ['photo'],
+                'publishing_active' =>
+                    config('social.publish_enabled') === true
+                    && $settings?->publishing_enabled === true
+                    && $connection !== null,
+            ],
+        ]);
+    }
+
+    public function retry(
+        Request $request,
+        Tenant $tenant,
+        int $publication,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $row = SocialPublication::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($publication)
+            ->firstOrFail();
+
+        abort_unless(
+            in_array($row->status, ['failed', 'retry_scheduled', 'reconcile_required'], true),
+            422,
+            'Only failed or retryable publications can be retried.',
+        );
+        abort_if($row->instagram_media_id !== null, 422, 'Publication is already linked to Instagram media.');
+
+        $row->forceFill([
+            'status' => $row->status === 'reconcile_required'
+                ? 'reconcile_required'
+                : 'pending',
+            'next_attempt_at' => null,
+            'failed_at' => null,
+            'last_error' => null,
+        ])->save();
+
+        PublishInstagramPublicationJob::dispatch(
+            (int) $row->tenant_id,
+            (int) $row->id,
+        );
+
+        return response()->json(['data' => $row->refresh()]);
+    }
+
+    private function ensureCanManage(Request $request, Tenant $tenant): void
+    {
+        $membership = $request->user()
+            ->tenants()
+            ->whereKey($tenant->id)
+            ->first();
+
+        abort_unless(
+            in_array($membership?->pivot?->role, ['owner', 'admin'], true),
+            403,
+        );
+    }
+}

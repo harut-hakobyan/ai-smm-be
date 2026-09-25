@@ -38,6 +38,10 @@ final class ManageContentApproval
 
             $item->loadMissing('plan');
 
+            if ($item->status === 'published') {
+                throw new RuntimeException('Published calendar items cannot be re-approved.');
+            }
+
             if ($item->plan?->status !== 'active') {
                 throw new RuntimeException('Only items on the active calendar plan can be approved.');
             }
@@ -154,6 +158,10 @@ final class ManageContentApproval
                 ->firstOrFail();
 
             $item->loadMissing(['draft', 'lockedDraft', 'lockedVisualAsset']);
+
+            if ($item->status === 'published') {
+                throw new RuntimeException('Published calendar items cannot change approval state.');
+            }
 
             $fromStatus = $item->approval_status;
 

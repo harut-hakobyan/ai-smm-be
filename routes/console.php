@@ -5,3 +5,4 @@ Schedule::command('queue:prune-batches --hours=48')->daily();
 Schedule::command('queue:prune-failed --hours=168')->daily();
 Schedule::command('social:sync-instagram')->hourly()->withoutOverlapping(55);
 Schedule::command('social:refresh-learning')->dailyAt('03:15')->withoutOverlapping(120);
+Schedule::command('social:publish-due')->everyMinute()->withoutOverlapping(1);

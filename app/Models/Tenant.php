@@ -28,4 +28,5 @@ final class Tenant extends Model
     public function visualGenerationRuns(): HasMany { return $this->hasMany(SocialVisualGenerationRun::class); }
     public function visualAssets(): HasMany { return $this->hasMany(SocialVisualAsset::class); }
     public function approvalEvents(): HasMany { return $this->hasMany(SocialContentApprovalEvent::class); }
+    public function publications(): HasMany { return $this->hasMany(SocialPublication::class); }
 }
