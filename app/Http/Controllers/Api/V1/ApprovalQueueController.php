@@ -171,6 +171,8 @@ final class ApprovalQueueController extends Controller
         Tenant $tenant,
         SocialContentCalendarItem $item,
     ): array {
+        $draft = $item->draft;
+
         $approvedVisuals = $item->visualAssets
             ->filter(static fn (SocialVisualAsset $asset): bool =>
                 $asset->status === 'approved'
@@ -179,8 +181,16 @@ final class ApprovalQueueController extends Controller
             ->sortByDesc('id')
             ->values();
 
-        $recommendedVisual = $approvedVisuals->first();
-        $draft = $item->draft;
+        $recommendedPurpose = match ($draft?->content_type) {
+            'reel' => 'reel',
+            'carousel' => 'carousel_cover',
+            default => 'post_image',
+        };
+
+        $recommendedVisual = $approvedVisuals
+            ->first(static fn (SocialVisualAsset $asset): bool =>
+                $asset->purpose === $recommendedPurpose
+            );
 
         return [
             'id' => $item->id,
