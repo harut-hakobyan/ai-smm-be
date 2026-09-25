@@ -64,6 +64,8 @@ final class PlanTenantSocialCampaign
                 'audience_intelligence' => $context['audience_intelligence'] ?? [],
                 'content_fatigue' => $context['content_fatigue'] ?? [],
                 'visual_intelligence' => $context['visual_intelligence'] ?? [],
+                'seasonality_intelligence' => $context['seasonality_intelligence'] ?? [],
+                'trend_intelligence' => $context['trend_intelligence'] ?? [],
                 'conversation_intelligence' => $context['conversation_intelligence'] ?? [],
                 'recent_content' => $context['recent_content'] ?? [],
                 'campaign_constraints' => [
@@ -129,6 +131,8 @@ final class PlanTenantSocialCampaign
                     'audience_intelligence' => $this->compact($context['audience_intelligence'] ?? []),
                     'content_fatigue' => $this->compact($context['content_fatigue'] ?? []),
                     'visual_intelligence' => $this->compact($context['visual_intelligence'] ?? []),
+                    'seasonality_intelligence' => $this->compact($context['seasonality_intelligence'] ?? []),
+                    'trend_intelligence' => $this->compact($context['trend_intelligence'] ?? []),
                     'conversation_intelligence' => $this->compact($context['conversation_intelligence'] ?? []),
                     'planned_at' => now()->toIso8601String(),
                 ],
@@ -274,6 +278,8 @@ Requirements:
 - Balance discovery, consideration, trust, intent and retention according to the available evidence; do not force every stage if evidence does not support it.
 - Use Director priorities as strategic guidance, not as facts.
 - Use reliable audience and visual patterns when relevant. Low-confidence patterns are experiment candidates only.
+- Use medium/high-confidence seasonality patterns to improve timing and framing. Calendar context alone never proves weather, events, availability or operations.
+- Use only medium/high-confidence fresh trend signals for strategic inspiration. External trend evidence must never become a public factual claim unless independently present in business knowledge.
 - Actively avoid high-fatigue themes/angles unless there is a materially different treatment.
 - Use recurring conversation questions as content opportunities when appropriate, without exposing individual message text or identity.
 - Respect the tenant's real languages.
@@ -309,6 +315,21 @@ PROMPT;
                 0,
                 5,
             ),
+            'reliable_trends' => array_slice(
+                is_array($value['reliable_trends'] ?? null)
+                    ? $value['reliable_trends']
+                    : [],
+                0,
+                6,
+            ),
+            'provisional_trends' => array_slice(
+                is_array($value['provisional_trends'] ?? null)
+                    ? $value['provisional_trends']
+                    : [],
+                0,
+                4,
+            ),
+            'calendar' => $value['calendar'] ?? null,
             'repeated_pillars' => $value['repeated_pillars'] ?? null,
             'repeated_angles' => $value['repeated_angles'] ?? null,
             'top_intents' => $value['top_intents'] ?? null,
