@@ -50,20 +50,31 @@ return new class extends Migration
 
         Schema::create('social_experiment_assignments', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('tenant_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('social_experiment_id')
-                ->constrained('social_experiments')
+            $table->foreignId('tenant_id');
+            $table->foreignId('social_experiment_id');
+            $table->foreignId('social_experiment_variant_id');
+            $table->foreignId('social_content_draft_id')->unique();
+            $table->foreignId('social_publication_id')->nullable();
+
+            $table->foreign('tenant_id', 'exp_assign_tenant_fk')
+                ->references('id')
+                ->on('tenants')
                 ->cascadeOnDelete();
-            $table->foreignId('social_experiment_variant_id')
-                ->constrained('social_experiment_variants')
+            $table->foreign('social_experiment_id', 'exp_assign_experiment_fk')
+                ->references('id')
+                ->on('social_experiments')
                 ->cascadeOnDelete();
-            $table->foreignId('social_content_draft_id')
-                ->unique()
-                ->constrained('social_content_drafts')
+            $table->foreign('social_experiment_variant_id', 'exp_assign_variant_fk')
+                ->references('id')
+                ->on('social_experiment_variants')
                 ->cascadeOnDelete();
-            $table->foreignId('social_publication_id')
-                ->nullable()
-                ->constrained('social_publications')
+            $table->foreign('social_content_draft_id', 'exp_assign_draft_fk')
+                ->references('id')
+                ->on('social_content_drafts')
+                ->cascadeOnDelete();
+            $table->foreign('social_publication_id', 'exp_assign_publication_fk')
+                ->references('id')
+                ->on('social_publications')
                 ->nullOnDelete();
             $table->timestamp('assigned_at')->index();
             $table->json('result_snapshot')->nullable();
