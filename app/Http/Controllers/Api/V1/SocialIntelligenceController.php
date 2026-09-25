@@ -8,6 +8,7 @@ use App\Models\Tenant;
 use App\Services\Social\BuildTenantAgentHealth;
 use App\Services\Social\BuildTenantAudienceIntelligence;
 use App\Services\Social\BuildTenantContentFatigue;
+use App\Services\Social\BuildTenantReelIntelligence;
 use App\Services\Social\BuildTenantSeasonalityIntelligence;
 use App\Services\Social\BuildTenantScheduleIntelligence;
 use App\Services\Social\BuildTenantVisualIntelligence;
@@ -20,6 +21,7 @@ final class SocialIntelligenceController extends Controller
         BuildTenantAudienceIntelligence $audience,
         BuildTenantContentFatigue $fatigue,
         BuildTenantVisualIntelligence $visual,
+        BuildTenantReelIntelligence $reels,
         BuildTenantSeasonalityIntelligence $seasonality,
         BuildTenantScheduleIntelligence $schedule,
         BuildTenantAgentHealth $health,
@@ -29,6 +31,7 @@ final class SocialIntelligenceController extends Controller
                 'audience' => $audience->build($tenant),
                 'content_fatigue' => $fatigue->build($tenant),
                 'visual' => $visual->build($tenant),
+                'reels' => $reels->build($tenant),
                 'seasonality' => $seasonality->build($tenant),
                 'schedule' => $schedule->build($tenant),
                 'agent_health' => $health->build($tenant),
