@@ -112,8 +112,8 @@ final class GenerateTenantContentDrafts
             ->exists();
 
         $allowedContentTypes = $reelGenerationAvailable
-            ? ['photo', 'reel']
-            : ['photo'];
+            ? ['photo', 'carousel', 'reel']
+            : ['photo', 'carousel'];
 
         foreach ($directions as $direction) {
             $contentType = (string) ($direction['content_type'] ?? 'photo');
@@ -222,7 +222,7 @@ final class GenerateTenantContentDrafts
                 'execution_constraints' => [
                     'allowed_content_types' => $allowedContentTypes,
                     'reel_generation_available' => $reelGenerationAvailable,
-                    'carousel_generation_available' => false,
+                    'carousel_generation_available' => true,
                 ],
                 'rules' => [
                     'draft_only' => true,
@@ -442,7 +442,7 @@ Requirements:
 - Respect each direction's requested content type, funnel stage, angle, audience, language, content role and hook direction.
 - The requested content type has already been validated against execution_constraints. Never change it to another format.
 - Reel drafts are only possible when execution_constraints.reel_generation_available is true.
-- Carousel generation is unavailable while execution_constraints.carousel_generation_available is false.
+- Carousel drafts are allowed when execution_constraints.carousel_generation_available is true and must preserve the requested carousel format.
 - Never invent products, services, prices, discounts, dates, availability, locations, features, statistics, testimonials, reviews, awards, opening hours, guarantees, urgency or operational claims.
 - If a proposed strategy would require an unsupported fact, write around it conservatively.
 - Make the hook specific and scroll-stopping without clickbait.
