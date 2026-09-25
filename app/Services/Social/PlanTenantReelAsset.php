@@ -21,6 +21,7 @@ final class PlanTenantReelAsset
     public function plan(
         Tenant $tenant,
         SocialContentCalendarItem $calendarItem,
+        array $revisionFeedback = [],
     ): array {
         $calendarItem->loadMissing('draft');
         $draft = $calendarItem->draft;
@@ -70,6 +71,7 @@ final class PlanTenantReelAsset
                     $tenant,
                     (int) config('social.openai.reels.learning_window_days', 120),
                 ),
+                'revision_feedback' => $revisionFeedback,
                 'constraints' => [
                     'target_seconds' => max(
                         8,
@@ -351,6 +353,7 @@ Rules:
 - Target a final Reel between 8 and 30 seconds.
 - opening_text and closing_text must be short, natural, and in the draft language.
 - Overlay copy may use only facts already supported by the draft/business facts.
+- revision_feedback, when present, comes from Reel QC. Fix those issues without inventing facts or violating the content direction.
 - Preserve source audio when available; do not plan external copyrighted music.
 - Do not invent testimonials, prices, discounts, urgency, availability, reviews, awards, rankings, weather, events or operational claims.
 - Do not identify people or infer sensitive attributes.
