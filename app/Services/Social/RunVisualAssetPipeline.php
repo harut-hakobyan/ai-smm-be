@@ -15,6 +15,10 @@ final class RunVisualAssetPipeline
     public function __construct(
         private readonly GenerateTenantVisualAsset $creator,
         private readonly ReviewTenantVisualAsset $critic,
+        private readonly GenerateTenantCarouselAssets $carouselCreator,
+        private readonly GenerateTenantReelAsset $reelCreator,
+        private readonly ReviewTenantReelAsset $reelCritic,
+        private readonly ResolveTenantSmmCapabilities $capabilities,
     ) {
     }
 
@@ -40,6 +44,53 @@ final class RunVisualAssetPipeline
                     continue;
                 }
 
+                if ($draft->content_type === 'carousel') {
+                    $existingCover = $this->approvedCarouselCover(
+                        $tenant,
+                        (int) $item->id,
+                        (int) $draft->id,
+                    );
+
+                    if ($existingCover) {
+                        $latestAssets->push($existingCover);
+                        continue;
+                    }
+
+                    $carouselAssets = $this->carouselCreator->generate(
+                        $tenant,
+                        $item,
+                        $run,
+                    );
+
+                    $firstReview = $this->reviewCarouselSet(
+                        $tenant,
+                        $carouselAssets,
+                    );
+                    $cover = $this->finalizeCarouselSet($carouselAssets);
+
+                    if ($firstReview['needs_revision']
+                        && ! $firstReview['rejected']) {
+                        $revisedAssets = $this->carouselCreator->generate(
+                            $tenant,
+                            $item,
+                            $run,
+                            $carouselAssets,
+                            $firstReview['feedback'],
+                        );
+
+                        $this->reviewCarouselSet(
+                            $tenant,
+                            $revisedAssets,
+                        );
+                        $cover = $this->finalizeCarouselSet(
+                            $revisedAssets,
+                        );
+                    }
+
+                    $latestAssets->push($cover);
+                    continue;
+                }
+
                 $existingApproved = SocialVisualAsset::query()
                     ->where('tenant_id', $tenant->id)
                     ->where('calendar_item_id', $item->id)
@@ -53,8 +104,13 @@ final class RunVisualAssetPipeline
                     continue;
                 }
 
-                $asset = $this->creator->generate($tenant, $item, $run);
-                $review = $this->critic->review($tenant, $asset);
+                if ($draft->content_type === 'reel') {
+                    $asset = $this->reelCreator->generate($tenant, $item, $run);
+                    $review = $this->reelCritic->review($tenant, $asset);
+                } else {
+                    $asset = $this->creator->generate($tenant, $item, $run);
+                    $review = $this->critic->review($tenant, $asset);
+                }
                 $latest = $asset->refresh();
 
                 if ($review->status === 'needs_revision') {
@@ -72,21 +128,33 @@ final class RunVisualAssetPipeline
                         ],
                     ];
 
-                    $latest = $this->creator->generate(
-                        $tenant,
-                        $item,
-                        $run,
-                        $asset,
-                        $feedback,
-                    );
-                    $this->critic->review($tenant, $latest);
+                    if ($draft->content_type === 'reel') {
+                        $latest = $this->reelCreator->generate(
+                            $tenant,
+                            $item,
+                            $run,
+                            $asset,
+                            $feedback,
+                        );
+                        $this->reelCritic->review($tenant, $latest);
+                    } else {
+                        $latest = $this->creator->generate(
+                            $tenant,
+                            $item,
+                            $run,
+                            $asset,
+                            $feedback,
+                        );
+                        $this->critic->review($tenant, $latest);
+                    }
                     $latest = $latest->refresh();
                 }
 
                 $latestAssets->push($latest);
             }
 
-            $summary = $this->summary($latestAssets);
+            $resolved = $this->capabilities->resolve($tenant);
+            $summary = $this->summary($latestAssets, $resolved);
 
             $run->forceFill([
                 'status' => 'completed',
@@ -106,20 +174,178 @@ final class RunVisualAssetPipeline
         }
     }
 
+    private function approvedCarouselCover(
+        Tenant $tenant,
+        int $calendarItemId,
+        int $draftId,
+    ): ?SocialVisualAsset {
+        $covers = SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('calendar_item_id', $calendarItemId)
+            ->where('social_content_draft_id', $draftId)
+            ->where('purpose', 'carousel_cover')
+            ->where('status', 'approved')
+            ->latest('id')
+            ->get();
+
+        foreach ($covers as $cover) {
+            $ids = collect(
+                is_array($cover->metadata)
+                    ? ($cover->metadata['carousel_asset_ids'] ?? [])
+                    : [],
+            )
+                ->filter(static fn ($value): bool => is_numeric($value))
+                ->map('intval')
+                ->values();
+
+            if ($ids->count() !== 4) {
+                continue;
+            }
+
+            $setUuid = is_array($cover->metadata)
+                ? ($cover->metadata['carousel_set_uuid'] ?? null)
+                : null;
+
+            $valid = SocialVisualAsset::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('calendar_item_id', $calendarItemId)
+                ->where('social_content_draft_id', $draftId)
+                ->whereIn('id', $ids->all())
+                ->where('status', 'approved')
+                ->get()
+                ->filter(static fn (SocialVisualAsset $asset): bool =>
+                    is_string($setUuid)
+                    && $setUuid !== ''
+                    && ($asset->metadata['carousel_set_uuid'] ?? null) === $setUuid
+                );
+
+            if ($valid->count() === 4) {
+                return $cover;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param Collection<int,SocialVisualAsset> $assets
+     * @return array{needs_revision:bool,rejected:bool,feedback:array<string,mixed>}
+     */
+    private function reviewCarouselSet(
+        Tenant $tenant,
+        Collection $assets,
+    ): array {
+        $rows = collect();
+
+        foreach ($assets as $asset) {
+            $review = $this->critic->review($tenant, $asset);
+
+            $rows->push([
+                'slide_index' => (int) ($asset->metadata['slide_index'] ?? 0),
+                'asset_id' => $asset->id,
+                'status' => $review->status,
+                'rationale' => $review->rationale,
+                'issues' => $review->issues ?? [],
+                'suggestions' => $review->suggestions ?? [],
+                'scores' => [
+                    'overall' => $review->score,
+                    'brief_alignment' => $review->brief_alignment_score,
+                    'factual_visual_safety' => $review->factual_visual_safety_score,
+                    'brand_fit' => $review->brand_fit_score,
+                    'platform_fit' => $review->platform_fit_score,
+                    'text_safety' => $review->text_safety_score,
+                ],
+            ]);
+        }
+
+        return [
+            'needs_revision' => $rows->contains(
+                static fn (array $row): bool =>
+                    $row['status'] === 'needs_revision',
+            ),
+            'rejected' => $rows->contains(
+                static fn (array $row): bool =>
+                    $row['status'] === 'rejected',
+            ),
+            'feedback' => [
+                'scope' => 'carousel_set',
+                'slides' => $rows
+                    ->whereIn('status', ['needs_revision', 'rejected'])
+                    ->values()
+                    ->all(),
+            ],
+        ];
+    }
+
+    /**
+     * @param Collection<int,SocialVisualAsset> $assets
+     */
+    private function finalizeCarouselSet(
+        Collection $assets,
+    ): SocialVisualAsset {
+        $fresh = $assets
+            ->map(static fn (SocialVisualAsset $asset): SocialVisualAsset =>
+                $asset->refresh()
+            )
+            ->sortBy(static fn (SocialVisualAsset $asset): int =>
+                (int) ($asset->metadata['slide_index'] ?? 0)
+            )
+            ->values();
+
+        /** @var SocialVisualAsset|null $cover */
+        $cover = $fresh->first(
+            static fn (SocialVisualAsset $asset): bool =>
+                $asset->purpose === 'carousel_cover',
+        );
+
+        if (! $cover) {
+            throw new \RuntimeException(
+                'Carousel set is missing its representative cover asset.',
+            );
+        }
+
+        $allApproved = $fresh->count() === 4
+            && $fresh->every(
+                static fn (SocialVisualAsset $asset): bool =>
+                    $asset->status === 'approved',
+            );
+
+        if ($allApproved) {
+            return $cover;
+        }
+
+        $status = $fresh->contains(
+            static fn (SocialVisualAsset $asset): bool =>
+                $asset->status === 'rejected',
+        )
+            ? 'rejected'
+            : 'needs_revision';
+
+        $cover->forceFill([
+            'status' => $status,
+            'approved_at' => null,
+        ])->save();
+
+        return $cover->refresh();
+    }
+
     /**
      * @param Collection<int,SocialVisualAsset> $assets
      * @return array<string,mixed>
      */
-    private function summary(Collection $assets): array
-    {
+    private function summary(
+        Collection $assets,
+        array $resolved,
+    ): array {
         return [
             'assets' => $assets->count(),
             'approved' => $assets->where('status', 'approved')->count(),
             'needs_revision' => $assets->where('status', 'needs_revision')->count(),
             'rejected' => $assets->where('status', 'rejected')->count(),
             'latest_asset_ids' => $assets->pluck('id')->map('intval')->values()->all(),
-            'shadow_mode' => true,
-            'publishing_allowed' => false,
+            'mode' => $resolved['mode'],
+            'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+            'publishing_allowed' => $resolved['approved_publishing_allowed'],
         ];
     }
 }

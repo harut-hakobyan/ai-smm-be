@@ -5,19 +5,35 @@ namespace App\Services\Social;
 
 use App\Models\BusinessKnowledgeItem;
 use App\Models\SocialConversationSignal;
+use App\Models\SocialExperiment;
 use App\Models\SocialLearningPattern;
 use App\Models\SocialMediaItem;
+use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 final class BuildTenantSmmBriefing
 {
-    public function __construct(private readonly RefreshSocialLearningPatterns $learning) {}
+    public function __construct(
+        private readonly RefreshSocialLearningPatterns $learning,
+        private readonly BuildTenantAudienceIntelligence $audience,
+        private readonly BuildTenantContentFatigue $fatigue,
+        private readonly BuildTenantVisualIntelligence $visualIntelligence,
+        private readonly BuildTenantReelIntelligence $reelIntelligence,
+        private readonly BuildTenantPublicationPerformanceIntelligence $publicationPerformance,
+        private readonly BuildTenantSeasonalityIntelligence $seasonality,
+        private readonly BuildTenantTrendIntelligence $trendIntelligence,
+        private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
+        private readonly BuildTenantAgentHealth $agentHealth,
+        private readonly ResolveTenantSmmCapabilities $capabilities,
+    ) {}
 
     /** @return array<string,mixed> */
     public function build(Tenant $tenant, int $days = 60): array
     {
+        $operating = $this->capabilities->resolve($tenant);
+
         $latestLearning = SocialLearningPattern::query()
             ->where('tenant_id', $tenant->id)
             ->where('platform', 'instagram')
@@ -73,6 +89,152 @@ final class BuildTenantSmmBriefing
             ->latest('classified_at')
             ->limit(500)
             ->get();
+
+        $audienceIntelligence = $this->audience->build($tenant, max(60, $days));
+        $contentFatigue = $this->fatigue->build($tenant, min(90, max(30, $days)));
+        $visualIntelligence = $this->visualIntelligence->build($tenant, max(60, $days));
+        $reelIntelligence = $this->reelIntelligence->build(
+            $tenant,
+            (int) config('social.openai.reels.learning_window_days', 120),
+        );
+        $publicationPerformanceIntelligence = $this->publicationPerformance->build(
+            $tenant,
+            max(60, $days),
+        );
+
+        $sourceAssets = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->latest('id')
+            ->limit(200)
+            ->get();
+
+        $sourceVideos = $sourceAssets
+            ->where('asset_type', 'video')
+            ->values();
+
+        $usableReelSources = $sourceVideos
+            ->filter(static fn (SocialSourceAsset $asset): bool =>
+                (int) ($asset->duration_ms ?? 0) >= 5000
+            )
+            ->values();
+
+        $sourceMediaInventory = [
+            'active_assets' => $sourceAssets->count(),
+            'images' => $sourceAssets->where('asset_type', 'image')->count(),
+            'videos' => $sourceVideos->count(),
+            'usable_reel_sources' => $usableReelSources->count(),
+            'vertical_videos' => $usableReelSources
+                ->where('orientation', 'vertical')
+                ->count(),
+            'analyzed_videos' => $sourceVideos
+                ->filter(static function (SocialSourceAsset $asset): bool {
+                    $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+
+                    return is_array($metadata['video_profile'] ?? null);
+                })
+                ->count(),
+            'recent_video_examples' => $usableReelSources
+                ->take(8)
+                ->map(static function (SocialSourceAsset $asset): array {
+                    $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+                    $profile = is_array($metadata['video_profile'] ?? null)
+                        ? $metadata['video_profile']
+                        : [];
+
+                    return [
+                        'asset_id' => $asset->id,
+                        'source_type' => $asset->source_type,
+                        'title' => $asset->title,
+                        'alt_text' => $asset->alt_text,
+                        'duration_seconds' => $asset->duration_ms !== null
+                            ? round($asset->duration_ms / 1000, 1)
+                            : null,
+                        'orientation' => $asset->orientation,
+                        'opening_scene_type' => $profile['opening_scene_type'] ?? null,
+                        'dominant_scene_type' => $profile['dominant_scene_type'] ?? null,
+                        'visual_energy' => $profile['visual_energy'] ?? null,
+                        'scene_variety' => $profile['scene_variety'] ?? null,
+                        'summary' => $profile['summary'] ?? null,
+                        'tags' => $profile['tags'] ?? [],
+                        'profile_confidence' => $profile['confidence'] ?? null,
+                    ];
+                })
+                ->values()
+                ->all(),
+            'rules' => [
+                'reel_requires_usable_source_video' => true,
+                'source_metadata_is_descriptive_not_factual_authority' => true,
+            ],
+        ];
+
+        $generatableContentTypes = $usableReelSources->isNotEmpty()
+            ? ['photo', 'carousel', 'reel']
+            : ['photo', 'carousel'];
+
+        $executionCapabilities = [
+            'publishable_content_types' => ['photo', 'carousel', 'reel'],
+            'generatable_content_types' => $generatableContentTypes,
+            'recommended_content_types' => $generatableContentTypes,
+            'photo_publish_supported' => true,
+            'reel_publish_supported' => true,
+            'carousel_publish_supported' => true,
+            'reel_generation_available' => $usableReelSources->isNotEmpty(),
+            'rule' => 'Only recommend formats that are both currently generatable for this tenant and supported by the downstream publishing pipeline.',
+        ];
+
+        $seasonalityIntelligence = $this->seasonality->build($tenant, 365, 3);
+        $trendIntelligence = $this->trendIntelligence->build($tenant);
+        $scheduleIntelligence = $this->scheduleIntelligence->build($tenant, max(60, $days));
+        $agentHealth = $this->agentHealth->build($tenant, 30);
+
+        $activeExperiment = SocialExperiment::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'running')
+            ->with('variants:id,social_experiment_id,key,label,instruction')
+            ->latest('id')
+            ->first();
+
+        $completedExperiments = SocialExperiment::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'completed')
+            ->whereNotNull('result_summary')
+            ->latest('completed_at')
+            ->limit(8)
+            ->get();
+
+        $experimentIntelligence = [
+            'active' => $activeExperiment ? [
+                'uuid' => $activeExperiment->uuid,
+                'dimension' => $activeExperiment->dimension,
+                'objective' => $activeExperiment->objective,
+                'hypothesis' => $activeExperiment->hypothesis,
+                'planner_confidence' => $activeExperiment->planner_confidence,
+                'started_at' => $activeExperiment->started_at?->toIso8601String(),
+                'variants' => $activeExperiment->variants->map(
+                    static fn ($variant): array => [
+                        'key' => $variant->key,
+                        'label' => $variant->label,
+                        'instruction' => $variant->instruction,
+                    ],
+                )->all(),
+            ] : null,
+            'recent_results' => $completedExperiments->map(
+                static fn (SocialExperiment $experiment): array => [
+                    'uuid' => $experiment->uuid,
+                    'dimension' => $experiment->dimension,
+                    'hypothesis' => $experiment->hypothesis,
+                    'planner_confidence' => $experiment->planner_confidence,
+                    'result' => $experiment->result_summary ?? [],
+                    'completed_at' => $experiment->completed_at?->toIso8601String(),
+                ],
+            )->values()->all(),
+            'rules' => [
+                'medium_high_confidence_can_inform_strategy' => true,
+                'low_confidence_is_exploratory' => true,
+                'single_variable_experiments_only' => true,
+            ],
+        ];
 
         $conversationIntelligence = [
             'total_signals' => $conversationSignals->count(),
@@ -198,6 +360,27 @@ final class BuildTenantSmmBriefing
                 'confidence' => $pattern->confidence,
             ])->values()->all(),
             'conversation_intelligence' => $conversationIntelligence,
+            'audience_intelligence' => $audienceIntelligence,
+            'content_fatigue' => $contentFatigue,
+            'visual_intelligence' => $visualIntelligence,
+            'reel_intelligence' => $reelIntelligence,
+            'publication_performance_intelligence' => $publicationPerformanceIntelligence,
+            'source_media_inventory' => $sourceMediaInventory,
+            'execution_capabilities' => $executionCapabilities,
+            'operating_capabilities' => [
+                'mode' => $operating['mode'],
+                'approval_mode' => $operating['approval_mode'],
+                'human_approval_required' => $operating['human_approval_required'],
+                'automatic_approval_allowed' => $operating['automatic_approval_allowed'],
+                'approved_publishing_allowed' => $operating['approved_publishing_allowed'],
+                'automatic_publishing_allowed' => $operating['automatic_publishing_allowed'],
+                'stop_after' => $operating['stop_after'],
+            ],
+            'seasonality_intelligence' => $seasonalityIntelligence,
+            'trend_intelligence' => $trendIntelligence,
+            'schedule_intelligence' => $scheduleIntelligence,
+            'experiment_intelligence' => $experimentIntelligence,
+            'agent_health' => $agentHealth,
             'recent_content' => $media->take(24)->map(
                 fn (SocialMediaItem $item): array => [
                     'format' => $this->format($item),
@@ -212,11 +395,12 @@ final class BuildTenantSmmBriefing
                 ],
             )->values()->all(),
             'rules' => [
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
-                'autopilot_allowed' => false,
+                'director_authority' => 'advisory_only',
+                'execution_is_owned_by_downstream_orchestrator' => true,
+                'director_must_not_publish_or_approve' => true,
                 'low_confidence_is_exploratory' => true,
                 'objective' => 'sustainable organic social performance and useful brand content',
+                'decision_policy' => 'Prefer measured medium/high-confidence evidence; use low-confidence signals only for exploration; actively diversify high-fatigue concepts.',
             ],
         ];
     }

@@ -54,4 +54,22 @@ final class SocialMediaItem extends Model
     {
         return $this->hasOne(SocialMediaInsightSnapshot::class)->latestOfMany('snapshot_hour');
     }
+
+    public function visualProfile(): HasOne
+    {
+        return $this->hasOne(SocialMediaVisualProfile::class);
+    }
+
+    public function videoProfile(): HasOne
+    {
+        return $this->hasOne(SocialMediaVideoProfile::class);
+    }
+
+    public function publication(): HasOne
+    {
+        return $this->hasOne(
+            SocialPublication::class,
+            'social_media_item_id',
+        );
+    }
 }

@@ -1,0 +1,60 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Console\Commands;
+
+use App\Jobs\AnalyzeTenantSourceVideoJob;
+use App\Models\SocialSourceAsset;
+use Illuminate\Console\Command;
+
+final class AnalyzeTenantSourceVideosCommand extends Command
+{
+    protected $signature = 'social:analyze-source-videos {--tenant=} {--limit=12}';
+    protected $description = 'Queue Reel intelligence analysis for tenant source-video assets.';
+
+    public function handle(): int
+    {
+        if (config('social.openai.reels.intelligence_enabled') !== true) {
+            $this->line('Reel intelligence is disabled.');
+
+            return self::SUCCESS;
+        }
+
+        if (! filled(config('social.openai.api_key'))) {
+            $this->warn('OpenAI API key is not configured.');
+
+            return self::SUCCESS;
+        }
+
+        $limit = max(1, min(40, (int) $this->option('limit')));
+
+        $assets = SocialSourceAsset::query()
+            ->where('status', 'active')
+            ->where('asset_type', 'video')
+            ->when(
+                $this->option('tenant'),
+                fn ($query, $tenant) => $query->where('tenant_id', (int) $tenant),
+            )
+            ->latest('id')
+            ->limit($limit * 10)
+            ->get()
+            ->filter(static function (SocialSourceAsset $asset): bool {
+                $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+
+                return ! is_array($metadata['video_profile'] ?? null);
+            })
+            ->take($limit)
+            ->values();
+
+        foreach ($assets as $asset) {
+            AnalyzeTenantSourceVideoJob::dispatch(
+                (int) $asset->tenant_id,
+                (int) $asset->id,
+            );
+        }
+
+        $this->info('Queued '.$assets->count().' source-video analysis job(s).');
+
+        return self::SUCCESS;
+    }
+}

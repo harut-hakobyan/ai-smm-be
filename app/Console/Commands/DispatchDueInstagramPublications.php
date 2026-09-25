@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 final class DispatchDueInstagramPublications extends Command
 {
     protected $signature = 'social:publish-due {--tenant=}';
-    protected $description = 'Dispatch due, approved Instagram photo publications when publishing switches allow it.';
+    protected $description = 'Dispatch due, approved Instagram photo, Reel and carousel publications when publishing switches allow it.';
 
     public function handle(): int
     {
@@ -52,9 +52,30 @@ final class DispatchDueInstagramPublications extends Command
 
                 if (! $item->isReadyToPublish()
                     || $item->lockedDraft?->status !== 'approved'
-                    || $item->lockedDraft?->content_type !== 'photo'
-                    || $item->lockedVisualAsset?->status !== 'approved'
-                    || $item->lockedVisualAsset?->mime_type !== 'image/jpeg') {
+                    || $item->lockedVisualAsset?->status !== 'approved') {
+                    continue;
+                }
+
+                $contentType = (string) $item->lockedDraft->content_type;
+                $visual = $item->lockedVisualAsset;
+
+                $supported = match ($contentType) {
+                    'photo' => $visual->mime_type === 'image/jpeg',
+                    'reel' => $visual->asset_type === 'video'
+                        && $visual->purpose === 'reel'
+                        && $visual->mime_type === 'video/mp4',
+                    'carousel' => $visual->asset_type === 'image'
+                        && $visual->purpose === 'carousel_cover'
+                        && $visual->mime_type === 'image/jpeg'
+                        && collect(
+                            is_array($visual->metadata)
+                                ? ($visual->metadata['carousel_asset_ids'] ?? [])
+                                : [],
+                        )->filter(static fn ($value): bool => is_numeric($value))->unique()->count() === 4,
+                    default => false,
+                };
+
+                if (! $supported) {
                     continue;
                 }
 
@@ -108,6 +129,7 @@ final class DispatchDueInstagramPublications extends Command
                         'attempt_count' => 0,
                         'next_attempt_at' => null,
                         'instagram_container_id' => null,
+                        'carousel_state' => null,
                         'instagram_media_id' => null,
                         'permalink' => null,
                         'last_error' => null,

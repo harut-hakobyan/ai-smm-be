@@ -7,7 +7,9 @@ use App\Exceptions\InstagramPublicationFatalException;
 use App\Exceptions\InstagramPublicationRetryableException;
 use App\Models\SocialPublication;
 use App\Models\SocialPublicationEvent;
+use App\Services\Social\PublishInstagramCarousel;
 use App\Services\Social\PublishInstagramPhoto;
+use App\Services\Social\PublishInstagramReel;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -18,7 +20,7 @@ final class PublishInstagramPublicationJob implements ShouldQueue
     use Queueable;
 
     public int $tries = 8;
-    public int $timeout = 180;
+    public int $timeout = 540;
 
     public function __construct(
         public readonly int $tenantId,
@@ -30,15 +32,19 @@ final class PublishInstagramPublicationJob implements ShouldQueue
     {
         return [
             (new WithoutOverlapping('instagram-publication-'.$this->publicationId))
-                ->expireAfter(240),
+                ->expireAfter(600),
         ];
     }
 
-    public function handle(PublishInstagramPhoto $publisher): void
-    {
+    public function handle(
+        PublishInstagramPhoto $photoPublisher,
+        PublishInstagramReel $reelPublisher,
+        PublishInstagramCarousel $carouselPublisher,
+    ): void {
         $publication = SocialPublication::query()
             ->where('tenant_id', $this->tenantId)
             ->whereKey($this->publicationId)
+            ->with('lockedDraft')
             ->first();
 
         if (! $publication || $publication->status === 'published') {
@@ -49,7 +55,16 @@ final class PublishInstagramPublicationJob implements ShouldQueue
         $publication->refresh();
 
         try {
-            $publisher->publish($publication);
+            $contentType = (string) ($publication->lockedDraft?->content_type ?? '');
+
+            match ($contentType) {
+                'photo' => $photoPublisher->publish($publication),
+                'reel' => $reelPublisher->publish($publication),
+                'carousel' => $carouselPublisher->publish($publication),
+                default => throw new InstagramPublicationFatalException(
+                    'Publisher does not support content type: '.$contentType,
+                ),
+            };
         } catch (InstagramPublicationRetryableException $exception) {
             $fresh = $publication->fresh();
 

@@ -10,6 +10,55 @@ return [
             'model' => env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             'timeout_seconds' => (int) env('SOCIAL_SMM_DIRECTOR_TIMEOUT_SECONDS', 180),
         ],
+        'carousel' => [
+            'planner_model' => env(
+                'SOCIAL_CAROUSEL_PLANNER_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'slide_count' => 4,
+        ],
+        'reels' => [
+            'intelligence_enabled' => (bool) env('SOCIAL_REEL_INTELLIGENCE_ENABLED', true),
+            'intelligence_model' => env(
+                'SOCIAL_REEL_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'planner_model' => env(
+                'SOCIAL_REEL_PLANNER_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'critic_model' => env(
+                'SOCIAL_REEL_CRITIC_MODEL',
+                env('SOCIAL_VISUAL_CRITIC_MODEL', 'gpt-5.6'),
+            ),
+            'learning_window_days' => (int) env('SOCIAL_REEL_LEARNING_WINDOW_DAYS', 120),
+            'target_seconds' => (int) env('SOCIAL_REEL_TARGET_SECONDS', 15),
+        ],
+        'trends' => [
+            'enabled' => (bool) env('SOCIAL_TREND_INTELLIGENCE_ENABLED', false),
+            'model' => env(
+                'SOCIAL_TREND_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'lookback_days' => (int) env('SOCIAL_TREND_LOOKBACK_DAYS', 14),
+        ],
+        'experiments' => [
+            'enabled' => (bool) env('SOCIAL_EXPERIMENTS_ENABLED', false),
+            'model' => env(
+                'SOCIAL_EXPERIMENTS_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+        ],
+        'campaign' => [
+            'enabled' => (bool) env(
+                'SOCIAL_CAMPAIGN_PLANNER_ENABLED',
+                env('SOCIAL_SMM_DIRECTOR_ENABLED', false),
+            ),
+            'model' => env(
+                'SOCIAL_CAMPAIGN_PLANNER_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+        ],
         'creator' => [
             'enabled' => (bool) env(
                 'SOCIAL_CREATOR_ENABLED',
@@ -46,6 +95,11 @@ return [
                 'SOCIAL_VISUAL_CRITIC_MODEL',
                 env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             ),
+            'intelligence_enabled' => (bool) env('SOCIAL_VISUAL_INTELLIGENCE_ENABLED', true),
+            'intelligence_model' => env(
+                'SOCIAL_VISUAL_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
         ],
     ],
     'instagram' => [
@@ -57,6 +111,7 @@ return [
         ),
         'graph_base_url' => env('INSTAGRAM_GRAPH_BASE_URL', 'https://graph.instagram.com'),
         'graph_version' => env('INSTAGRAM_GRAPH_VERSION', ''),
+        'reels_share_to_feed' => (bool) env('INSTAGRAM_REELS_SHARE_TO_FEED', true),
         'webhook_verify_token' => env('INSTAGRAM_WEBHOOK_VERIFY_TOKEN'),
         'scopes' => array_values(array_filter(array_map(
             'trim',

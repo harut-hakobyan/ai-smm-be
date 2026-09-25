@@ -37,7 +37,14 @@ final class InstagramOAuthService
     }
 
     /**
-     * @return array{account_id:string,username:?string,access_token:string,expires_in:int,scopes:array<int,string>}
+     * @return array{
+     *   account_id:string,
+     *   username:?string,
+     *   account_type:?string,
+     *   access_token:string,
+     *   expires_in:int,
+     *   requested_scopes:list<string>
+     * }
      */
     public function exchangeAuthorizationCode(string $code): array
     {
@@ -96,9 +103,83 @@ final class InstagramOAuthService
         return [
             'account_id' => $accountId,
             'username' => $profileResponse->json('username'),
+            'account_type' => is_string($profileResponse->json('account_type'))
+                ? $profileResponse->json('account_type')
+                : null,
             'access_token' => $longToken,
             'expires_in' => max(1, (int) $longResponse->json('expires_in', 5184000)),
-            'scopes' => config('social.instagram.scopes', []),
+            'requested_scopes' => array_values(config('social.instagram.scopes', [])),
+        ];
+    }
+
+    /**
+     * Verify effective Instagram capabilities using safe authenticated calls.
+     *
+     * @param list<string> $subscribedFields
+     * @return array{
+     *   verified_scopes:list<string>,
+     *   capabilities:array<string,bool>,
+     *   diagnostics:array<string,mixed>
+     * }
+     */
+    public function verifyCapabilities(
+        string $accountId,
+        string $accessToken,
+        array $subscribedFields,
+    ): array {
+        $verifiedScopes = ['instagram_business_basic'];
+
+        $commentsVerified = in_array('comments', $subscribedFields, true);
+        $messagesVerified = in_array('messages', $subscribedFields, true);
+
+        if ($commentsVerified) {
+            $verifiedScopes[] = 'instagram_business_manage_comments';
+        }
+
+        if ($messagesVerified) {
+            $verifiedScopes[] = 'instagram_business_manage_messages';
+        }
+
+        $publishResponse = $this->http()
+            ->withToken($accessToken)
+            ->get(
+                $this->graphUrl($accountId.'/content_publishing_limit'),
+                ['fields' => 'quota_usage,config'],
+            );
+
+        $publishVerified = $publishResponse->successful();
+
+        if ($publishVerified) {
+            $verifiedScopes[] = 'instagram_business_content_publish';
+        }
+
+        return [
+            'verified_scopes' => array_values(array_unique($verifiedScopes)),
+            'capabilities' => [
+                'basic' => true,
+                'manage_comments' => $commentsVerified,
+                'manage_messages' => $messagesVerified,
+                'content_publish' => $publishVerified,
+            ],
+            'diagnostics' => [
+                'requested_scopes' => array_values(
+                    config('social.instagram.scopes', []),
+                ),
+                'webhook_subscribed_fields' => array_values(
+                    array_unique($subscribedFields),
+                ),
+                'content_publishing_limit' => [
+                    'verified' => $publishVerified,
+                    'http_status' => $publishResponse->status(),
+                    'quota_usage' => $publishResponse->json('data.0.quota_usage'),
+                    'quota_total' => $publishResponse->json('data.0.config.quota_total'),
+                    'quota_duration' => $publishResponse->json('data.0.config.quota_duration'),
+                    'error' => $publishVerified
+                        ? null
+                        : $this->metaFailure($publishResponse),
+                ],
+                'verified_at' => now()->toIso8601String(),
+            ],
         ];
     }
 
@@ -121,26 +202,10 @@ final class InstagramOAuthService
             );
         }
 
-        $verify = $this->http()
-            ->withToken($accessToken)
-            ->get($url);
-
-        if (! $verify->successful()) {
-            throw new RuntimeException(
-                'Instagram webhook subscription verification failed'.$this->metaFailure($verify).'.',
-            );
-        }
-
-        $subscribed = collect($verify->json('data', []))
-            ->flatMap(static fn ($row): array =>
-                is_array($row) && is_array($row['subscribed_fields'] ?? null)
-                    ? $row['subscribed_fields']
-                    : []
-            )
-            ->filter(static fn ($field): bool => is_string($field))
-            ->unique()
-            ->values()
-            ->all();
+        $subscribed = $this->currentWebhookSubscriptions(
+            $accountId,
+            $accessToken,
+        );
 
         foreach ($fields as $field) {
             if (! in_array($field, $subscribed, true)) {
@@ -151,6 +216,31 @@ final class InstagramOAuthService
         }
 
         return $subscribed;
+    }
+
+    /** @return list<string> */
+    public function currentWebhookSubscriptions(
+        string $accountId,
+        string $accessToken,
+    ): array {
+        $response = $this->http()
+            ->withToken($accessToken)
+            ->get($this->graphUrl($accountId.'/subscribed_apps'));
+
+        if (! $response->successful()) {
+            return [];
+        }
+
+        return collect($response->json('data', []))
+            ->flatMap(static fn ($row): array =>
+                is_array($row) && is_array($row['subscribed_fields'] ?? null)
+                    ? $row['subscribed_fields']
+                    : []
+            )
+            ->filter(static fn ($field): bool => is_string($field))
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function graphUrl(string $path): string

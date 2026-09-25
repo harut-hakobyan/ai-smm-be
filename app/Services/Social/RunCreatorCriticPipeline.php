@@ -15,6 +15,7 @@ final class RunCreatorCriticPipeline
         private readonly GenerateTenantContentDrafts $creator,
         private readonly ReviewTenantContentDraft $critic,
         private readonly ReviseTenantContentDraft $reviser,
+        private readonly ResolveTenantSmmCapabilities $capabilities,
     ) {
     }
 
@@ -46,14 +47,17 @@ final class RunCreatorCriticPipeline
                 $latestDrafts->push($latest);
             }
 
+            $resolved = $this->capabilities->resolve($tenant);
+
             $summary = [
                 'groups' => $latestDrafts->count(),
                 'approved' => $latestDrafts->where('status', 'approved')->count(),
                 'needs_revision' => $latestDrafts->where('status', 'needs_revision')->count(),
                 'rejected' => $latestDrafts->where('status', 'rejected')->count(),
                 'latest_draft_ids' => $latestDrafts->pluck('id')->map('intval')->values()->all(),
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
+                'mode' => $resolved['mode'],
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+                'publishing_allowed' => $resolved['approved_publishing_allowed'],
             ];
 
             $generationRun->forceFill([

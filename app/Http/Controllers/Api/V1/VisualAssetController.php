@@ -9,6 +9,7 @@ use App\Models\SocialContentCalendarPlan;
 use App\Models\SocialVisualAsset;
 use App\Models\SocialVisualGenerationRun;
 use App\Models\Tenant;
+use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -16,8 +17,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class VisualAssetController extends Controller
 {
-    public function index(Tenant $tenant): JsonResponse
-    {
+    public function index(
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
+        $resolved = $capabilities->resolve($tenant);
         $latestRun = SocialVisualGenerationRun::query()
             ->where('tenant_id', $tenant->id)
             ->latest('id')
@@ -46,8 +50,9 @@ final class VisualAssetController extends Controller
 
         return response()->json([
             'data' => [
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
+                'mode' => $resolved['mode'],
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+                'publishing_allowed' => $resolved['approved_publishing_allowed'],
                 'enabled' => config('social.openai.visual.enabled') === true,
                 'image_model' => (string) config(
                     'social.openai.visual.image_model',
@@ -60,8 +65,12 @@ final class VisualAssetController extends Controller
         ]);
     }
 
-    public function generate(Request $request, Tenant $tenant): JsonResponse
-    {
+    public function generate(
+        Request $request,
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
+        $resolved = $capabilities->resolve($tenant);
         $this->ensureCanManage($request, $tenant);
 
         abort_unless(
@@ -115,8 +124,9 @@ final class VisualAssetController extends Controller
                     'social.openai.visual.critic_model',
                     'gpt-5.6',
                 ),
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
+                'mode' => $resolved['mode'],
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+                'publishing_allowed' => $resolved['approved_publishing_allowed'],
             ],
         ]);
 

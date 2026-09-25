@@ -9,13 +9,17 @@ use App\Models\SmmDirectorRun;
 use App\Models\SocialContentDraft;
 use App\Models\SocialContentGenerationRun;
 use App\Models\Tenant;
+use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class ContentDraftController extends Controller
 {
-    public function index(Tenant $tenant): JsonResponse
-    {
+    public function index(
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
+        $resolved = $capabilities->resolve($tenant);
         $latestRun = SocialContentGenerationRun::query()
             ->where('tenant_id', $tenant->id)
             ->latest('id')
@@ -44,8 +48,9 @@ final class ContentDraftController extends Controller
 
         return response()->json([
             'data' => [
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
+                'mode' => $resolved['mode'],
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+                'publishing_allowed' => $resolved['approved_publishing_allowed'],
                 'creator_enabled' => config('social.openai.creator.enabled') === true,
                 'critic_enabled' => config('social.openai.critic.enabled') === true,
                 'latest_generation_run' => $latestRun,
@@ -54,8 +59,12 @@ final class ContentDraftController extends Controller
         ]);
     }
 
-    public function generate(Request $request, Tenant $tenant): JsonResponse
-    {
+    public function generate(
+        Request $request,
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
+        $resolved = $capabilities->resolve($tenant);
         $this->ensureCanManage($request, $tenant);
 
         abort_unless(
@@ -116,8 +125,9 @@ final class ContentDraftController extends Controller
                 'triggered_by_user_id' => $request->user()?->id,
                 'creator_model' => (string) config('social.openai.creator.model', 'gpt-5.6'),
                 'critic_model' => (string) config('social.openai.critic.model', 'gpt-5.6'),
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
+                'mode' => $resolved['mode'],
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+                'publishing_allowed' => $resolved['approved_publishing_allowed'],
             ],
         ]);
 

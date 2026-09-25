@@ -21,7 +21,9 @@ final class SocialPublication extends Model
         'attempt_count',
         'next_attempt_at',
         'instagram_container_id',
+        'carousel_state',
         'instagram_media_id',
+        'social_media_item_id',
         'permalink',
         'last_error',
         'published_at',
@@ -34,6 +36,7 @@ final class SocialPublication extends Model
             'scheduled_for' => 'immutable_datetime',
             'attempt_count' => 'integer',
             'next_attempt_at' => 'immutable_datetime',
+            'carousel_state' => 'array',
             'published_at' => 'immutable_datetime',
             'failed_at' => 'immutable_datetime',
         ];
@@ -62,6 +65,22 @@ final class SocialPublication extends Model
     public function lockedVisualAsset(): BelongsTo
     {
         return $this->belongsTo(SocialVisualAsset::class, 'locked_visual_asset_id');
+    }
+
+    public function mediaItem(): BelongsTo
+    {
+        return $this->belongsTo(
+            SocialMediaItem::class,
+            'social_media_item_id',
+        );
+    }
+
+    public function performanceSnapshots(): HasMany
+    {
+        return $this->hasMany(
+            SocialPublicationPerformanceSnapshot::class,
+            'social_publication_id',
+        )->orderBy('target_at');
     }
 
     public function events(): HasMany

@@ -10,14 +10,23 @@ use App\Models\SocialVisualAsset;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Social\ManageContentApproval;
+use App\Services\Social\ResolveTenantSmmCapabilities;
+use App\Services\Social\ValidateTenantPublishableVisual;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 
 final class ApprovalQueueController extends Controller
 {
-    public function index(Tenant $tenant): JsonResponse
-    {
+    public function __construct(
+        private readonly ValidateTenantPublishableVisual $visualValidator,
+    ) {}
+
+    public function index(
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
+        $resolved = $capabilities->resolve($tenant);
         $plan = SocialContentCalendarPlan::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
@@ -40,8 +49,12 @@ final class ApprovalQueueController extends Controller
 
         return response()->json([
             'data' => [
-                'shadow_mode' => true,
-                'publishing_allowed' => false,
+                'mode' => $resolved['mode'],
+                'approval_mode' => $resolved['approval_mode'],
+                'human_approval_required' => $resolved['human_approval_required'],
+                'automatic_approval_allowed' => $resolved['automatic_approval_allowed'],
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
+                'publishing_allowed' => $resolved['approved_publishing_allowed'],
                 'active_plan_id' => $plan?->id,
                 'timezone' => $plan?->timezone ?? $tenant->timezone,
                 'stats' => [
@@ -163,6 +176,8 @@ final class ApprovalQueueController extends Controller
         Tenant $tenant,
         SocialContentCalendarItem $item,
     ): array {
+        $draft = $item->draft;
+
         $approvedVisuals = $item->visualAssets
             ->filter(static fn (SocialVisualAsset $asset): bool =>
                 $asset->status === 'approved'
@@ -171,8 +186,38 @@ final class ApprovalQueueController extends Controller
             ->sortByDesc('id')
             ->values();
 
-        $recommendedVisual = $approvedVisuals->first();
-        $draft = $item->draft;
+        $recommendedPurpose = match ($draft?->content_type) {
+            'reel' => 'reel',
+            'carousel' => 'carousel_cover',
+            default => 'post_image',
+        };
+
+        $recommendedVisual = $approvedVisuals
+            ->filter(static fn (SocialVisualAsset $asset): bool =>
+                $asset->purpose === $recommendedPurpose
+            )
+            ->first(function (SocialVisualAsset $asset) use (
+                $tenant,
+                $item,
+                $draft,
+            ): bool {
+                if (! $draft) {
+                    return false;
+                }
+
+                try {
+                    $this->visualValidator->validate(
+                        $tenant,
+                        $item,
+                        $draft,
+                        $asset,
+                    );
+
+                    return true;
+                } catch (RuntimeException) {
+                    return false;
+                }
+            });
 
         return [
             'id' => $item->id,

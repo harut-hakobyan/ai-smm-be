@@ -41,7 +41,49 @@ final class PublisherController extends Controller
             )
             ->count();
 
-        $unsupportedReady = max(0, (clone $ready)->count() - $photoReady);
+        $reelReady = (clone $ready)
+            ->whereHas('lockedDraft', fn ($query) =>
+                $query->where('status', 'approved')->where('content_type', 'reel')
+            )
+            ->whereHas('lockedVisualAsset', fn ($query) =>
+                $query
+                    ->where('status', 'approved')
+                    ->where('asset_type', 'video')
+                    ->where('purpose', 'reel')
+                    ->where('mime_type', 'video/mp4')
+            )
+            ->count();
+
+        $carouselReady = (clone $ready)
+            ->whereHas('lockedDraft', fn ($query) =>
+                $query
+                    ->where('status', 'approved')
+                    ->where('content_type', 'carousel')
+            )
+            ->whereHas('lockedVisualAsset', fn ($query) =>
+                $query
+                    ->where('status', 'approved')
+                    ->where('asset_type', 'image')
+                    ->where('purpose', 'carousel_cover')
+                    ->where('mime_type', 'image/jpeg')
+            )
+            ->with('lockedVisualAsset')
+            ->get()
+            ->filter(static function (SocialContentCalendarItem $item): bool {
+                $visual = $item->lockedVisualAsset;
+                $metadata = $visual && is_array($visual->metadata)
+                    ? $visual->metadata
+                    : [];
+
+                return collect($metadata['carousel_asset_ids'] ?? [])
+                    ->filter(static fn ($value): bool => is_numeric($value))
+                    ->unique()
+                    ->count() === 4;
+            })
+            ->count();
+
+        $supportedReady = $photoReady + $reelReady + $carouselReady;
+        $unsupportedReady = max(0, (clone $ready)->count() - $supportedReady);
 
         $publications = SocialPublication::query()
             ->where('tenant_id', $tenant->id)
@@ -94,12 +136,15 @@ final class PublisherController extends Controller
                     )
                     : false,
                 'photo_ready' => $photoReady,
+                'reel_ready' => $reelReady,
+                'carousel_ready' => $carouselReady,
+                'supported_ready' => $supportedReady,
                 'unsupported_ready' => $unsupportedReady,
                 'due_now' => (clone $ready)
                     ->where('planned_for', '<=', now())
                     ->count(),
                 'publications' => $publications,
-                'supported_content_types' => ['photo'],
+                'supported_content_types' => ['photo', 'reel', 'carousel'],
                 'publishing_active' =>
                     config('social.publish_enabled') === true
                     && $settings?->publishing_enabled === true
@@ -159,6 +204,9 @@ final class PublisherController extends Controller
             'status' => $reconcileOnly ? 'reconcile_required' : 'pending',
             'instagram_container_id' => $reconcileOnly
                 ? $row->instagram_container_id
+                : null,
+            'carousel_state' => $reconcileOnly
+                ? $row->carousel_state
                 : null,
             'next_attempt_at' => null,
             'failed_at' => null,

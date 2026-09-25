@@ -4,10 +4,10 @@ declare(strict_types=1);
 namespace App\Services\Social;
 
 use App\Models\SmmDirectorRun;
+use App\Models\SocialCampaignPlan;
 use App\Models\SocialContentCalendarPlan;
 use App\Models\SocialContentDraft;
 use App\Models\SocialContentGenerationRun;
-use App\Models\SocialLearningPattern;
 use App\Models\Tenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -16,12 +16,24 @@ use RuntimeException;
 
 final class PlanTenantContentCalendar
 {
-    public function plan(Tenant $tenant, bool $force = false): SocialContentCalendarPlan
-    {
+    public function __construct(
+        private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
+    ) {}
+
+    public function plan(
+        Tenant $tenant,
+        bool $force = false,
+        ?int $directorRunId = null,
+        ?int $generationRunId = null,
+    ): SocialContentCalendarPlan {
         $directorRun = SmmDirectorRun::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'completed')
             ->whereNotNull('result')
+            ->when(
+                $directorRunId !== null,
+                fn ($query) => $query->whereKey($directorRunId),
+            )
             ->latest('id')
             ->first();
 
@@ -33,6 +45,10 @@ final class PlanTenantContentCalendar
             ->where('tenant_id', $tenant->id)
             ->where('smm_director_run_id', $directorRun->id)
             ->where('status', 'completed')
+            ->when(
+                $generationRunId !== null,
+                fn ($query) => $query->whereKey($generationRunId),
+            )
             ->latest('id')
             ->first();
 
@@ -48,6 +64,16 @@ final class PlanTenantContentCalendar
             ->orderBy('id')
             ->get()
             ->unique('draft_group_uuid')
+            ->sortBy(function (SocialContentDraft $draft): array {
+                $source = is_array($draft->source_snapshot) ? $draft->source_snapshot : [];
+                $direction = is_array($source['direction'] ?? null) ? $source['direction'] : [];
+
+                return [
+                    isset($direction['campaign_sequence']) ? 0 : 1,
+                    (int) ($direction['campaign_sequence'] ?? PHP_INT_MAX),
+                    (int) $draft->id,
+                ];
+            })
             ->values();
 
         if ($approvedDrafts->isEmpty()) {
@@ -58,10 +84,22 @@ final class PlanTenantContentCalendar
             ? $directorRun->result['schedule_guidance']
             : [];
 
-        $recommendedPerWeek = max(
+        $campaign = SocialCampaignPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('smm_director_run_id', $directorRun->id)
+            ->where('status', 'active')
+            ->withCount('items')
+            ->latest('id')
+            ->first();
+
+        $directorRecommended = max(
             3,
             min(7, (int) ($guidance['recommended_posts_per_week'] ?? 3)),
         );
+
+        $recommendedPerWeek = $campaign
+            ? max(3, min(7, (int) $campaign->items_count))
+            : $directorRecommended;
 
         $drafts = $approvedDrafts
             ->take(min($recommendedPerWeek, $approvedDrafts->count()))
@@ -83,13 +121,7 @@ final class PlanTenantContentCalendar
             return $active->load(['items.draft.review']);
         }
 
-        $patterns = SocialLearningPattern::query()
-            ->where('tenant_id', $tenant->id)
-            ->where('platform', 'instagram')
-            ->where('dimension', 'posting_window')
-            ->orderByRaw("CASE confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC")
-            ->orderByDesc('signal_score')
-            ->get();
+        $scheduleContext = $this->scheduleIntelligence->build($tenant, 120);
 
         $now = CarbonImmutable::now($tenant->timezone);
         $startsOn = $now->toDateString();
@@ -97,8 +129,8 @@ final class PlanTenantContentCalendar
 
         $slots = $this->slots(
             $now,
-            $drafts->count(),
-            $patterns,
+            $drafts,
+            $scheduleContext,
             $tenant->timezone,
         );
 
@@ -122,8 +154,10 @@ final class PlanTenantContentCalendar
             $drafts,
             $draftIds,
             $slots,
-            $patterns,
+            $scheduleContext,
             $guidance,
+            $campaign,
+            $directorRecommended,
             $recommendedPerWeek,
             $startsOn,
             $endsOn,
@@ -155,24 +189,37 @@ final class PlanTenantContentCalendar
                     'generation_run_id' => $generationRun->id,
                     'approved_draft_count' => $drafts->count(),
                     'recommended_posts_per_week' => $recommendedPerWeek,
+                    'director_recommended_posts_per_week' => $directorRecommended,
+                    'campaign_id' => $campaign?->id,
+                    'campaign_uuid' => $campaign?->uuid,
+                    'campaign_items' => $campaign?->items_count,
                     'learned_slots' => collect($slots)->where('source', 'learned')->count(),
                     'baseline_slots' => collect($slots)->where('source', 'baseline')->count(),
                 ],
                 'planning_snapshot' => [
                     'approved_draft_ids' => $draftIds,
                     'director_schedule_guidance' => $guidance,
-                    'posting_window_patterns' => $patterns
-                        ->take(20)
-                        ->map(static fn (SocialLearningPattern $pattern): array => [
-                            'id' => $pattern->id,
-                            'value' => $pattern->value,
-                            'sample_size' => $pattern->sample_size,
-                            'average_reach' => $pattern->average_reach,
-                            'signal_score' => $pattern->signal_score,
-                            'confidence' => $pattern->confidence,
-                        ])
-                        ->values()
-                        ->all(),
+                    'campaign' => $campaign ? [
+                        'id' => $campaign->id,
+                        'uuid' => $campaign->uuid,
+                        'name' => $campaign->name,
+                        'objective' => $campaign->objective,
+                        'confidence' => $campaign->confidence,
+                        'items' => $campaign->items_count,
+                    ] : null,
+                    'cadence_source' => $campaign ? 'campaign' : 'director',
+                    'schedule_intelligence' => [
+                        'ready' => $scheduleContext['ready'] ?? false,
+                        'measured_media' => $scheduleContext['measured_media'] ?? 0,
+                        'total_reach' => $scheduleContext['total_reach'] ?? 0,
+                        'reliable_patterns' => array_slice(
+                            is_array($scheduleContext['reliable_patterns'] ?? null)
+                                ? $scheduleContext['reliable_patterns']
+                                : [],
+                            0,
+                            20,
+                        ),
+                    ],
                     'previous_plan_id' => $active?->id,
                     'shadow_mode' => true,
                     'publishing_allowed' => false,
@@ -201,7 +248,8 @@ final class PlanTenantContentCalendar
     }
 
     /**
-     * @param Collection<int,SocialLearningPattern> $patterns
+     * @param Collection<int,SocialContentDraft> $drafts
+     * @param array<string,mixed> $scheduleContext
      * @return list<array{
      *   planned_for:CarbonImmutable,
      *   source:string,
@@ -212,20 +260,25 @@ final class PlanTenantContentCalendar
      */
     private function slots(
         CarbonImmutable $now,
-        int $count,
-        Collection $patterns,
+        Collection $drafts,
+        array $scheduleContext,
         string $timezone,
     ): array {
-        $slots = [];
-        $usedKeys = [];
-        $usedDates = [];
+        $horizon = $now->addDays(7);
+        $patterns = collect([
+            ...(is_array($scheduleContext['reliable_patterns'] ?? null)
+                ? $scheduleContext['reliable_patterns']
+                : []),
+            ...(is_array($scheduleContext['provisional_patterns'] ?? null)
+                ? $scheduleContext['provisional_patterns']
+                : []),
+        ]);
+
+        $candidates = collect();
 
         foreach ($patterns as $pattern) {
-            if (count($slots) >= $count) {
-                break;
-            }
-
-            if (! preg_match('/^([1-7])-(\d{2})$/', (string) $pattern->value, $matches)) {
+            if (! is_array($pattern)
+                || ! preg_match('/^([1-7])-(\\d{2})$/', (string) ($pattern['value'] ?? ''), $matches)) {
                 continue;
             }
 
@@ -246,112 +299,182 @@ final class PlanTenantContentCalendar
                 $candidate = $candidate->addWeek();
             }
 
-            if ($candidate->greaterThan($now->addDays(7))) {
+            if ($candidate->greaterThan($horizon)) {
                 continue;
             }
 
-            $key = $candidate->format('Y-m-d H:i');
-            $date = $candidate->toDateString();
-
-            if (isset($usedKeys[$key]) || isset($usedDates[$date])) {
-                continue;
-            }
-
-            $usedKeys[$key] = true;
-            $usedDates[$date] = true;
-
-            $slots[] = [
+            $candidates->push([
                 'planned_for' => $candidate,
                 'source' => 'learned',
-                'confidence' => in_array($pattern->confidence, ['low', 'medium', 'high'], true)
-                    ? $pattern->confidence
-                    : 'low',
-                'rationale' => sprintf(
-                    'Uses the %s-confidence learned Instagram posting window %s in %s.',
-                    $pattern->confidence,
-                    $pattern->value,
-                    $timezone,
-                ),
-                'evidence' => [
-                    'learning_pattern_id' => $pattern->id,
-                    'posting_window' => $pattern->value,
-                    'sample_size' => $pattern->sample_size,
-                    'average_reach' => $pattern->average_reach,
-                    'signal_score' => $pattern->signal_score,
-                    'confidence' => $pattern->confidence,
-                ],
-            ];
+                'pattern' => $pattern,
+            ]);
         }
 
-        $remaining = $count - count($slots);
+        // Baseline candidates guarantee enough safe, distinct future days.
+        foreach (range(1, 7) as $offset) {
+            $candidate = $now->startOfDay()->addDays($offset)->setTime(18, 0);
 
-        if ($remaining > 0) {
-            $offsets = $this->baselineOffsets($remaining);
-
-            foreach ($offsets as $offset) {
-                $candidate = $now->startOfDay()->addDays($offset)->setTime(18, 0);
-
-                while (isset($usedDates[$candidate->toDateString()])
-                    && $candidate->lessThan($now->addDays(7))) {
-                    $candidate = $candidate->addDay();
-                }
-
-                if ($candidate->lessThanOrEqualTo($now->addHour())) {
-                    $candidate = $candidate->addDay();
-                }
-
-                if ($candidate->greaterThan($now->addDays(7))) {
-                    continue;
-                }
-
-                $key = $candidate->format('Y-m-d H:i');
-                $date = $candidate->toDateString();
-
-                if (isset($usedKeys[$key]) || isset($usedDates[$date])) {
-                    continue;
-                }
-
-                $usedKeys[$key] = true;
-                $usedDates[$date] = true;
-
-                $slots[] = [
+            if ($candidate->lessThanOrEqualTo($horizon)) {
+                $candidates->push([
                     'planned_for' => $candidate,
                     'source' => 'baseline',
+                    'pattern' => null,
+                ]);
+            }
+        }
+
+        $slots = [];
+        $usedDates = [];
+        $previousAt = $now;
+        $draftCount = $drafts->count();
+
+        foreach ($drafts->values() as $index => $draft) {
+            $remaining = $draftCount - $index - 1;
+            $format = in_array($draft->content_type, ['photo', 'carousel', 'reel'], true)
+                ? $draft->content_type
+                : 'photo';
+
+            $eligible = $candidates
+                ->filter(function (array $candidate) use (
+                    $format,
+                    $previousAt,
+                    $usedDates,
+                    $horizon,
+                    $remaining,
+                ): bool {
+                    /** @var CarbonImmutable $at */
+                    $at = $candidate['planned_for'];
+                    $date = $at->toDateString();
+
+                    if ($at->lessThanOrEqualTo($previousAt)
+                        || isset($usedDates[$date])) {
+                        return false;
+                    }
+
+                    $daysAfter = (int) $at
+                        ->startOfDay()
+                        ->diffInDays($horizon->startOfDay());
+
+                    if ($daysAfter < $remaining) {
+                        return false;
+                    }
+
+                    if ($candidate['source'] === 'baseline') {
+                        return true;
+                    }
+
+                    $pattern = is_array($candidate['pattern'] ?? null)
+                        ? $candidate['pattern']
+                        : [];
+                    $patternFormat = (string) ($pattern['format'] ?? '*');
+
+                    return $patternFormat === '*' || $patternFormat === $format;
+                })
+                ->sort(function (array $left, array $right) use ($format): int {
+                    $leftScore = $this->candidateScore($left, $format);
+                    $rightScore = $this->candidateScore($right, $format);
+
+                    if ($leftScore !== $rightScore) {
+                        return $rightScore <=> $leftScore;
+                    }
+
+                    return $left['planned_for']->getTimestamp()
+                        <=> $right['planned_for']->getTimestamp();
+                })
+                ->values();
+
+            $selected = $eligible->first();
+
+            if (! is_array($selected)) {
+                throw new RuntimeException(
+                    'Could not build enough distinct future calendar slots while preserving campaign order.',
+                );
+            }
+
+            /** @var CarbonImmutable $plannedFor */
+            $plannedFor = $selected['planned_for'];
+            $usedDates[$plannedFor->toDateString()] = true;
+            $previousAt = $plannedFor;
+
+            if ($selected['source'] === 'baseline') {
+                $slots[] = [
+                    'planned_for' => $plannedFor,
+                    'source' => 'baseline',
                     'confidence' => 'low',
-                    'rationale' => 'Baseline spacing is used because there is not enough reliable learned timing evidence for this slot.',
+                    'rationale' => 'Conservative baseline spacing is used because no stronger compatible timing signal is available for this campaign position.',
                     'evidence' => [
                         'baseline' => true,
-                        'local_time' => '18:00',
+                        'content_type' => $format,
+                        'local_time' => $plannedFor->format('H:i'),
                         'timezone' => $timezone,
                     ],
                 ];
+
+                continue;
             }
-        }
 
-        usort(
-            $slots,
-            static fn (array $a, array $b): int =>
-                $a['planned_for']->getTimestamp() <=> $b['planned_for']->getTimestamp(),
-        );
+            $pattern = is_array($selected['pattern'] ?? null)
+                ? $selected['pattern']
+                : [];
+            $confidence = in_array(
+                $pattern['confidence'] ?? null,
+                ['low', 'medium', 'high'],
+                true,
+            ) ? (string) $pattern['confidence'] : 'low';
+            $patternFormat = (string) ($pattern['format'] ?? '*');
+            $specific = $patternFormat === $format;
 
-        if (count($slots) !== $count) {
-            throw new RuntimeException('Could not build enough distinct future calendar slots.');
+            $slots[] = [
+                'planned_for' => $plannedFor,
+                'source' => 'learned',
+                'confidence' => $confidence,
+                'rationale' => sprintf(
+                    'Uses a %s-confidence %s Instagram timing pattern for %s content in %s.',
+                    $confidence,
+                    $specific ? 'format-specific' : 'general',
+                    $format,
+                    $timezone,
+                ),
+                'evidence' => [
+                    'dimension' => $pattern['dimension'] ?? 'posting_window',
+                    'posting_window' => $pattern['value'] ?? null,
+                    'pattern_format' => $patternFormat,
+                    'content_type' => $format,
+                    'sample_size' => $pattern['sample_size'] ?? 0,
+                    'total_reach' => $pattern['total_reach'] ?? 0,
+                    'average_reach' => $pattern['average_reach'] ?? 0,
+                    'signal_score' => $pattern['signal_score'] ?? 0,
+                    'confidence' => $confidence,
+                ],
+            ];
         }
 
         return $slots;
     }
 
-    /** @return list<int> */
-    private function baselineOffsets(int $count): array
+    /** @param array<string,mixed> $candidate */
+    private function candidateScore(array $candidate, string $format): int
     {
-        $offsets = [];
-
-        for ($index = 0; $index < $count; $index++) {
-            $offset = (int) round((($index + 1) * 7) / ($count + 1));
-            $offsets[] = max(1, min(7, $offset));
+        if (($candidate['source'] ?? null) === 'baseline') {
+            return 0;
         }
 
-        return array_values(array_unique($offsets));
+        $pattern = is_array($candidate['pattern'] ?? null)
+            ? $candidate['pattern']
+            : [];
+
+        $confidenceScore = match ($pattern['confidence'] ?? 'low') {
+            'high' => 300,
+            'medium' => 200,
+            default => 100,
+        };
+
+        $formatScore = ($pattern['format'] ?? '*') === $format ? 50 : 20;
+        $signalScore = is_numeric($pattern['signal_score'] ?? null)
+            ? min(40, (int) round(log10(max(1.0, (float) $pattern['signal_score'])) * 10))
+            : 0;
+
+        return $confidenceScore + $formatScore + $signalScore;
     }
 
     /** @param list<array<string,mixed>> $slots */
@@ -388,7 +511,7 @@ final class PlanTenantContentCalendar
         $parts = [
             "Planned {$planned} Critic-approved draft".($planned === 1 ? '' : 's').
             " for the next 7 days.",
-            "The latest Director recommends {$recommended} posts per week.",
+            "The active campaign/director cadence targets {$recommended} posts per week.",
         ];
 
         if ($planned < $recommended) {

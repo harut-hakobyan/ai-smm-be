@@ -95,6 +95,12 @@ final class InstagramOAuthController extends Controller
                 $account['access_token'],
             );
 
+            $capabilities = $this->instagram->verifyCapabilities(
+                $account['account_id'],
+                $account['access_token'],
+                $subscribedFields,
+            );
+
             SocialConnection::query()->updateOrCreate(
                 [
                     'tenant_id' => $oauthState->tenant_id,
@@ -105,7 +111,13 @@ final class InstagramOAuthController extends Controller
                     'username' => $account['username'],
                     'access_token' => $account['access_token'],
                     'refresh_token' => null,
-                    'scopes' => $account['scopes'],
+                    'scopes' => $capabilities['verified_scopes'],
+                    'profile_data' => [
+                        'account_type' => $account['account_type'] ?? null,
+                        'requested_scopes' => $account['requested_scopes'] ?? [],
+                        'verified_capabilities' => $capabilities['capabilities'],
+                        'capability_diagnostics' => $capabilities['diagnostics'],
+                    ],
                     'status' => 'active',
                     'connected_at' => now(),
                     'token_expires_at' => now()->addSeconds($account['expires_in']),

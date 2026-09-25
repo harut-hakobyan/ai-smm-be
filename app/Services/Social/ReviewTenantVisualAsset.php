@@ -70,6 +70,15 @@ final class ReviewTenantVisualAsset
                                 'headline' => $draft->headline,
                                 'hook' => $draft->hook,
                                 'asset_purpose' => $asset->purpose,
+                                'asset_metadata' => [
+                                    'carousel_set_uuid' => $asset->metadata['carousel_set_uuid'] ?? null,
+                                    'slide_index' => $asset->metadata['slide_index'] ?? null,
+                                    'slide_count' => $asset->metadata['slide_count'] ?? null,
+                                    'slide_role' => $asset->metadata['slide_role'] ?? null,
+                                    'slide_plan' => $asset->metadata['slide_plan'] ?? null,
+                                    'carousel_theme' => $asset->metadata['carousel_theme'] ?? null,
+                                    'carousel_continuity' => $asset->metadata['carousel_continuity'] ?? null,
+                                ],
                                 'expected_dimensions' => [
                                     'width' => $asset->width,
                                     'height' => $asset->height,
@@ -203,6 +212,8 @@ Score 0-100:
 - factual_visual_safety_score: penalize visuals that appear to assert unsupported specific products, places, landmarks, services, awards, affiliations, uniforms, branded objects, events, testimonials, or other concrete business facts.
 - brand_fit_score: whether the image feels appropriate for the stated business/industry and tone.
 - platform_fit_score: crop/composition/readability/safe-space suitability for the requested Instagram purpose.
+- If asset_purpose is carousel_cover or carousel_slide, evaluate the image against asset_metadata.slide_plan and its role in the shared carousel_theme/carousel_continuity. A later slide may intentionally be less hook-like than the cover; judge it by its assigned role.
+- Carousel slides are intentionally generated without visible text. Do not penalize the absence of typography when the supplied plan does not require it.
 - text_safety_score: 100 when there is no unintended or malformed visible text/logo/watermark; strongly penalize gibberish, misspellings, accidental signage-like text, or fabricated branding.
 
 Do not identify people or infer sensitive traits. Do not infer exact geography from scenery. Do not invent hidden context. Be strict about malformed hands/objects, obvious generation artifacts, distorted faces, fake text, or implausible anatomy/perspective.
