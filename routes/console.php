@@ -32,3 +32,7 @@ Schedule::command('social:analyze-instagram-reels --limit=8')
 Schedule::command('social:analyze-source-videos --limit=12')
     ->hourlyAt(15)
     ->withoutOverlapping(180);
+
+Schedule::command('social:import-instagram-media --limit=20')
+    ->dailyAt('06:10')
+    ->withoutOverlapping(240);
