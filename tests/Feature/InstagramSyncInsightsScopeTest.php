@@ -23,6 +23,7 @@ final class InstagramSyncInsightsScopeTest extends TestCase
             'app.key',
             'base64:'.base64_encode(str_repeat('k', 32)),
         );
+        config()->set('app.timezone', 'Asia/Yerevan');
 
         Http::fake([
             'https://graph.instagram.com/me/media*' => Http::response([
@@ -33,7 +34,7 @@ final class InstagramSyncInsightsScopeTest extends TestCase
                     'media_product_type' => 'FEED',
                     'media_url' => 'https://example.test/media.jpg',
                     'permalink' => 'https://instagram.com/p/example',
-                    'timestamp' => now()->subDay()->toIso8601String(),
+                    'timestamp' => '2026-09-25T19:16:09+00:00',
                     'username' => 'example_business',
                     'like_count' => 4,
                     'comments_count' => 1,
@@ -92,6 +93,10 @@ final class InstagramSyncInsightsScopeTest extends TestCase
         $this->assertFalse($result['insights_available']);
         $this->assertSame(1, $result['insights_skipped_missing_scope']);
         $this->assertSame(1, SocialMediaItem::query()->count());
+        $this->assertSame(
+            '2026-09-25T23:16:09+04:00',
+            SocialMediaItem::query()->firstOrFail()->published_at?->toIso8601String(),
+        );
         $this->assertSame(0, SocialMediaInsightSnapshot::query()->count());
         $fresh = $connection->fresh();
 

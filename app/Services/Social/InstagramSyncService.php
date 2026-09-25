@@ -89,6 +89,7 @@ final class InstagramSyncService
                         'permalink' => isset($item['permalink']) ? (string) $item['permalink'] : null,
                         'published_at' => ! empty($item['timestamp'])
                             ? Carbon::parse((string) $item['timestamp'])
+                                ->setTimezone((string) config('app.timezone', 'UTC'))
                             : null,
                         'like_count' => isset($item['like_count']) ? (int) $item['like_count'] : null,
                         'comments_count' => isset($item['comments_count']) ? (int) $item['comments_count'] : null,

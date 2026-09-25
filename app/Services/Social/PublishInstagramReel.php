@@ -452,6 +452,7 @@ final class PublishInstagramReel
 
         $published = $publishedAt
             ? CarbonImmutable::parse((string) $publishedAt)
+                ->setTimezone((string) config('app.timezone', 'UTC'))
             : now();
 
         $publication->forceFill([
