@@ -644,7 +644,10 @@ final class RunTenantAutopilotJob implements ShouldQueue
             ->where('stage', $stage)
             ->first();
 
-        $value = $step?->result[$key] ?? null;
+        $result = $step && is_array($step->result)
+            ? $step->result
+            : [];
+        $value = $result[$key] ?? null;
 
         if (! is_numeric($value) || (int) $value <= 0) {
             throw new RuntimeException(
