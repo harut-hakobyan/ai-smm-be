@@ -123,36 +123,76 @@ final class ImportWebsiteKnowledgeCandidates
 
     private function fetch(string $url): Response
     {
-        $this->assertPublicUrl($url);
+        $current = $url;
+        $originHost = $this->canonicalHost(
+            (string) parse_url($url, PHP_URL_HOST),
+        );
 
-        $response = Http::accept('text/html,application/xhtml+xml')
-            ->withHeaders([
-                'User-Agent' => 'AI-SMM-Knowledge-Importer/1.0',
-            ])
-            ->connectTimeout(8)
-            ->timeout(15)
-            ->withOptions(['allow_redirects' => false])
-            ->get($url);
+        for ($redirects = 0; $redirects <= 3; $redirects++) {
+            $this->assertPublicUrl($current);
 
-        if ($response->redirect()) {
-            throw new RuntimeException('Website redirects are not followed by the importer. Configure the final HTTPS website URL.');
+            $response = Http::accept('text/html,application/xhtml+xml')
+                ->withHeaders([
+                    'User-Agent' => 'AI-SMM-Knowledge-Importer/1.0',
+                ])
+                ->connectTimeout(8)
+                ->timeout(15)
+                ->withOptions(['allow_redirects' => false])
+                ->get($current);
+
+            if ($response->redirect()) {
+                if ($redirects >= 3) {
+                    throw new RuntimeException('Website exceeded the redirect limit.');
+                }
+
+                $location = $response->header('Location');
+                if (! is_string($location) || trim($location) === '') {
+                    throw new RuntimeException('Website returned a redirect without a Location header.');
+                }
+
+                $next = $this->resolve($current, trim($location));
+                if ($next === null) {
+                    throw new RuntimeException('Website returned an invalid redirect target.');
+                }
+
+                $nextHost = $this->canonicalHost(
+                    (string) parse_url($next, PHP_URL_HOST),
+                );
+
+                if ($nextHost !== $originHost) {
+                    throw new RuntimeException('Cross-domain website redirects are not allowed.');
+                }
+
+                $this->assertPublicUrl($next);
+                $current = $next;
+                continue;
+            }
+
+            if (! $response->successful()) {
+                throw new RuntimeException('Website returned HTTP '.$response->status().'.');
+            }
+
+            $type = strtolower((string) $response->header('Content-Type'));
+            if ($type !== '' && ! str_contains($type, 'text/html') && ! str_contains($type, 'application/xhtml+xml')) {
+                throw new RuntimeException('Website response is not HTML.');
+            }
+
+            $body = $response->body();
+            if (strlen($body) > self::MAX_BYTES) {
+                throw new RuntimeException('Website page exceeds the importer size limit.');
+            }
+
+            return $response;
         }
 
-        if (! $response->successful()) {
-            throw new RuntimeException('Website returned HTTP '.$response->status().'.');
-        }
+        throw new RuntimeException('Website redirect handling failed.');
+    }
 
-        $type = strtolower((string) $response->header('Content-Type'));
-        if ($type !== '' && ! str_contains($type, 'text/html') && ! str_contains($type, 'application/xhtml+xml')) {
-            throw new RuntimeException('Website response is not HTML.');
-        }
+    private function canonicalHost(string $host): string
+    {
+        $host = strtolower(trim($host));
 
-        $body = $response->body();
-        if (strlen($body) > self::MAX_BYTES) {
-            throw new RuntimeException('Website page exceeds the importer size limit.');
-        }
-
-        return $response;
+        return str_starts_with($host, 'www.') ? substr($host, 4) : $host;
     }
 
     /** @return array{title:string,content:string} */
