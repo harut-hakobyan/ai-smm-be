@@ -16,6 +16,14 @@ return [
                 'SOCIAL_REEL_INTELLIGENCE_MODEL',
                 env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             ),
+            'planner_model' => env(
+                'SOCIAL_REEL_PLANNER_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'critic_model' => env(
+                'SOCIAL_REEL_CRITIC_MODEL',
+                env('SOCIAL_VISUAL_CRITIC_MODEL', 'gpt-5.6'),
+            ),
             'learning_window_days' => (int) env('SOCIAL_REEL_LEARNING_WINDOW_DAYS', 120),
             'target_seconds' => (int) env('SOCIAL_REEL_TARGET_SECONDS', 15),
         ],
