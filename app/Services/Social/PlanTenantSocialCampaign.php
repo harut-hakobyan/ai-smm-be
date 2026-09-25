@@ -140,6 +140,7 @@ final class PlanTenantSocialCampaign
             $director,
             $result,
             $context,
+            $execution,
             $decoded,
             $items,
             $today,
