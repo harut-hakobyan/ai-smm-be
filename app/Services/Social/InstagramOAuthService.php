@@ -37,7 +37,14 @@ final class InstagramOAuthService
     }
 
     /**
-     * @return array{account_id:string,username:?string,access_token:string,expires_in:int,scopes:array<int,string>}
+     * @return array{
+     *   account_id:string,
+     *   username:?string,
+     *   account_type:?string,
+     *   access_token:string,
+     *   expires_in:int,
+     *   requested_scopes:list<string>
+     * }
      */
     public function exchangeAuthorizationCode(string $code): array
     {
@@ -96,9 +103,12 @@ final class InstagramOAuthService
         return [
             'account_id' => $accountId,
             'username' => $profileResponse->json('username'),
+            'account_type' => is_string($profileResponse->json('account_type'))
+                ? $profileResponse->json('account_type')
+                : null,
             'access_token' => $longToken,
             'expires_in' => max(1, (int) $longResponse->json('expires_in', 5184000)),
-            'scopes' => config('social.instagram.scopes', []),
+            'requested_scopes' => array_values(config('social.instagram.scopes', [])),
         ];
     }
 
