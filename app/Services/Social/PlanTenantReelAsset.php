@@ -177,6 +177,7 @@ final class PlanTenantReelAsset
                         ?? [],
                     'profile_confidence' => $profile?->confidence
                         ?? ($sourceProfile['confidence'] ?? null),
+                    'profile_version' => (int) ($sourceProfile['profile_version'] ?? 1),
                     'source_type' => $asset->source_type,
                     'title' => $asset->title,
                     'user_tags' => $asset->tags ?? [],
@@ -191,6 +192,7 @@ final class PlanTenantReelAsset
                     ['low', 'medium', 'high'],
                     true,
                 )
+                && (int) ($candidate['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION
             )
             ->sortByDesc(static fn (array $candidate): array => [
                 $candidate['orientation'] === 'vertical' ? 3 : 0,
