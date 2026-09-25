@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\SocialConversationSignal;
 use App\Models\SocialLearningPattern;
 use App\Models\SocialMediaItem;
 use App\Models\Tenant;
@@ -55,6 +56,69 @@ final class BuildTenantSmmBriefing
             ->orderByDesc('signal_score')
             ->limit(24)
             ->get();
+
+        $conversationSignals = SocialConversationSignal::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('classified_at', '>=', now()->subDays(max(7, $days)))
+            ->latest('classified_at')
+            ->limit(500)
+            ->get();
+
+        $conversationIntelligence = [
+            'total_signals' => $conversationSignals->count(),
+            'questions' => $conversationSignals->where('is_question', true)->count(),
+            'ready_to_contact' => $conversationSignals
+                ->where('planning_stage', 'ready_to_contact')
+                ->count(),
+            'top_intents' => $conversationSignals
+                ->groupBy('intent')
+                ->map(static fn (Collection $group, string $intent): array => [
+                    'intent' => $intent,
+                    'count' => $group->count(),
+                    'comments' => $group->where('source_kind', 'comment')->count(),
+                    'dms' => $group->where('source_kind', 'dm')->count(),
+                    'questions' => $group->where('is_question', true)->count(),
+                    'confidence' => $group->count() >= 10
+                        ? 'high'
+                        : ($group->count() >= 4 ? 'medium' : 'low'),
+                ])
+                ->sortByDesc(static fn (array $row): array => [
+                    $row['confidence'] === 'high' ? 2 : ($row['confidence'] === 'medium' ? 1 : 0),
+                    $row['count'],
+                ])
+                ->take(12)
+                ->values()
+                ->all(),
+            'top_questions' => $conversationSignals
+                ->filter(static fn (SocialConversationSignal $signal): bool =>
+                    $signal->is_question
+                    && is_string($signal->canonical_question)
+                    && trim($signal->canonical_question) !== ''
+                )
+                ->groupBy(static fn (SocialConversationSignal $signal): string =>
+                    mb_strtolower(trim((string) $signal->canonical_question))
+                )
+                ->map(static function (Collection $group): array {
+                    $first = $group->first();
+
+                    return [
+                        'question' => $first?->canonical_question,
+                        'intent' => $first?->intent,
+                        'count' => $group->count(),
+                        'confidence' => $group->count() >= 5
+                            ? 'high'
+                            : ($group->count() >= 2 ? 'medium' : 'low'),
+                    ];
+                })
+                ->sortByDesc('count')
+                ->take(10)
+                ->values()
+                ->all(),
+            'privacy' => [
+                'raw_messages_in_director_context' => false,
+                'sender_identity_in_director_context' => false,
+            ],
+        ];
 
         return [
             'tenant' => [
@@ -111,6 +175,7 @@ final class BuildTenantSmmBriefing
                 'signal_score' => $pattern->signal_score,
                 'confidence' => $pattern->confidence,
             ])->values()->all(),
+            'conversation_intelligence' => $conversationIntelligence,
             'recent_content' => $media->take(24)->map(
                 fn (SocialMediaItem $item): array => [
                     'format' => $this->format($item),
