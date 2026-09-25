@@ -62,28 +62,45 @@ final class RunVisualAssetPipeline
                         $run,
                     );
 
-                    $firstReview = $this->reviewCarouselSet(
+                    $reviewState = $this->reviewCarouselSet(
                         $tenant,
                         $carouselAssets,
                     );
                     $cover = $this->finalizeCarouselSet($carouselAssets);
+                    $currentAssets = $carouselAssets;
+                    $maxRevisions = max(
+                        0,
+                        min(
+                            3,
+                            (int) config('social.openai.visual.max_revisions', 2),
+                        ),
+                    );
+                    $revisionAttempt = 0;
 
-                    if ($firstReview['needs_revision']
-                        && ! $firstReview['rejected']) {
-                        $revisedAssets = $this->carouselCreator->generate(
+                    while (($reviewState['needs_revision']
+                        || $reviewState['rejected'])
+                        && $revisionAttempt < $maxRevisions) {
+                        $revisionAttempt++;
+                        $feedback = [
+                            ...$reviewState['feedback'],
+                            'revision_attempt' => $revisionAttempt,
+                            'max_revisions' => $maxRevisions,
+                        ];
+
+                        $currentAssets = $this->carouselCreator->generate(
                             $tenant,
                             $item,
                             $run,
-                            $carouselAssets,
-                            $firstReview['feedback'],
+                            $currentAssets,
+                            $feedback,
                         );
 
-                        $this->reviewCarouselSet(
+                        $reviewState = $this->reviewCarouselSet(
                             $tenant,
-                            $revisedAssets,
+                            $currentAssets,
                         );
                         $cover = $this->finalizeCarouselSet(
-                            $revisedAssets,
+                            $currentAssets,
                         );
                     }
 
@@ -122,8 +139,11 @@ final class RunVisualAssetPipeline
                 );
                 $revisionAttempt = 0;
 
-                while ($review->status === 'needs_revision'
-                    && $revisionAttempt < $maxRevisions) {
+                while (in_array(
+                    $review->status,
+                    ['needs_revision', 'rejected'],
+                    true,
+                ) && $revisionAttempt < $maxRevisions) {
                     $revisionAttempt++;
                     $feedback = [
                         'revision_attempt' => $revisionAttempt,
