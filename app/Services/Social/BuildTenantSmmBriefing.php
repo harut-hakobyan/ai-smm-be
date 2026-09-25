@@ -164,16 +164,16 @@ final class BuildTenantSmmBriefing
         ];
 
         $generatableContentTypes = $usableReelSources->isNotEmpty()
-            ? ['photo', 'reel']
-            : ['photo'];
+            ? ['photo', 'carousel', 'reel']
+            : ['photo', 'carousel'];
 
         $executionCapabilities = [
-            'publishable_content_types' => ['photo', 'reel'],
+            'publishable_content_types' => ['photo', 'carousel', 'reel'],
             'generatable_content_types' => $generatableContentTypes,
             'recommended_content_types' => $generatableContentTypes,
             'photo_publish_supported' => true,
             'reel_publish_supported' => true,
-            'carousel_publish_supported' => false,
+            'carousel_publish_supported' => true,
             'reel_generation_available' => $usableReelSources->isNotEmpty(),
             'rule' => 'Only recommend formats that are both currently generatable for this tenant and supported by the downstream publishing pipeline.',
         ];
