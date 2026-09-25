@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\BusinessKnowledgeItem;
 use App\Models\SocialConversationSignal;
 use App\Models\SocialInboundEvent;
 use App\Models\SocialReplyDraft;
@@ -50,6 +51,14 @@ final class ProcessConversationIntelligence
 
         try {
             $profile = $event->tenant?->businessProfile;
+            $knowledge = BusinessKnowledgeItem::query()
+                ->where('tenant_id', $event->tenant_id)
+                ->where('active', true)
+                ->whereNotNull('verified_at')
+                ->orderBy('kind')
+                ->orderByDesc('verified_at')
+                ->limit(100)
+                ->get();
 
             $result = $this->openai->generate(
                 'tenant_instagram_conversation',
@@ -66,6 +75,15 @@ final class ProcessConversationIntelligence
                         'languages' => $profile?->languages ?? [],
                         'goals' => $profile?->goals ?? [],
                         'brand_tone' => $profile?->brand_tone,
+                        'knowledge' => $knowledge->map(
+                            static fn (BusinessKnowledgeItem $item): array => [
+                                'kind' => $item->kind,
+                                'title' => $item->title,
+                                'content' => mb_substr(trim($item->content), 0, 1600),
+                                'language' => $item->language,
+                                'metadata' => $item->metadata ?? [],
+                            ],
+                        )->values()->all(),
                     ],
                     'source_kind' => $event->source_kind,
                     'message_text' => mb_substr($body, 0, 3000),

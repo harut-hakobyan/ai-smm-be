@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\BusinessKnowledgeItem;
 use App\Models\SocialConversationSignal;
 use App\Models\SocialLearningPattern;
 use App\Models\SocialMediaItem;
@@ -27,6 +28,15 @@ final class BuildTenantSmmBriefing
         }
 
         $profile = $tenant->businessProfile()->first();
+        $knowledge = BusinessKnowledgeItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('active', true)
+            ->whereNotNull('verified_at')
+            ->orderBy('kind')
+            ->orderByDesc('verified_at')
+            ->limit(100)
+            ->get();
+
         $connection = $tenant->socialConnections()
             ->where('platform', 'instagram')
             ->where('status', 'active')
@@ -131,11 +141,23 @@ final class BuildTenantSmmBriefing
                 'industry' => $profile?->industry,
                 'description' => $profile?->description,
                 'website' => $profile?->website,
+                'phone' => $profile?->phone,
                 'city' => $profile?->city,
                 'languages' => $profile?->languages ?? [],
                 'goals' => $profile?->goals ?? [],
                 'brand_tone' => $profile?->brand_tone,
             ],
+            'business_knowledge' => $knowledge->map(
+                static fn (BusinessKnowledgeItem $item): array => [
+                    'kind' => $item->kind,
+                    'title' => $item->title,
+                    'content' => mb_substr(trim($item->content), 0, 1600),
+                    'language' => $item->language,
+                    'metadata' => $item->metadata ?? [],
+                    'source_type' => $item->source_type,
+                    'verified_at' => $item->verified_at?->toIso8601String(),
+                ],
+            )->values()->all(),
             'instagram' => [
                 'connected' => $connection !== null,
                 'username' => $connection?->username,

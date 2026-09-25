@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\BusinessKnowledgeItem;
 use App\Models\SmmDirectorRun;
 use App\Models\SocialContentDraft;
 use App\Models\SocialContentGenerationRun;
@@ -54,15 +55,34 @@ final class GenerateTenantContentDrafts
             throw new RuntimeException('Business profile is required before generating content.');
         }
 
+        $knowledge = BusinessKnowledgeItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('active', true)
+            ->whereNotNull('verified_at')
+            ->orderBy('kind')
+            ->orderByDesc('verified_at')
+            ->limit(100)
+            ->get();
+
         $business = [
             'business_name' => $profile->business_name,
             'industry' => $profile->industry,
             'description' => $profile->description,
             'website' => $profile->website,
+            'phone' => $profile->phone,
             'city' => $profile->city,
             'languages' => $profile->languages ?? [],
             'goals' => $profile->goals ?? [],
             'brand_tone' => $profile->brand_tone,
+            'knowledge' => $knowledge->map(
+                static fn (BusinessKnowledgeItem $item): array => [
+                    'kind' => $item->kind,
+                    'title' => $item->title,
+                    'content' => mb_substr(trim($item->content), 0, 1600),
+                    'language' => $item->language,
+                    'metadata' => $item->metadata ?? [],
+                ],
+            )->values()->all(),
         ];
 
         $recentCaptions = SocialMediaItem::query()
