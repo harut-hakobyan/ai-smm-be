@@ -27,7 +27,7 @@ final class SourceMediaLibraryTest extends TestCase
         $response = $this->actingAs($user)->post(
             '/api/v1/tenants/'.$tenant->slug.'/source-assets',
             [
-                'file' => UploadedFile::fake()->image('bouquet.jpg', 1080, 1350),
+                'file' => $this->fakeJpeg('bouquet.jpg'),
                 'title' => 'Pink bouquet',
                 'tags' => ['flowers', 'pink'],
             ],
@@ -89,6 +89,19 @@ final class SourceMediaLibraryTest extends TestCase
             'status' => 'active',
             'ai_enabled' => false,
         ]);
+    }
+
+    private function fakeJpeg(string $name): UploadedFile
+    {
+        $bytes = base64_decode(
+            '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIAAwAAABD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/EH//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/EH//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/EH//2Q==',
+            true,
+        );
+
+        return UploadedFile::fake()->createWithContent(
+            $name,
+            is_string($bytes) ? $bytes : '',
+        );
     }
 
     /** @return array{0:User,1:Tenant} */
