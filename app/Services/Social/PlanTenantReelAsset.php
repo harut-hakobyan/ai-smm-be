@@ -170,6 +170,13 @@ final class PlanTenantReelAsset
                     'seasonal_signals' => is_array($sourceProfile['seasonal_signals'] ?? null)
                         ? $sourceProfile['seasonal_signals']
                         : [],
+                    'domain_summary' => $sourceProfile['domain_summary'] ?? null,
+                    'business_entities' => is_array($sourceProfile['business_entities'] ?? null)
+                        ? $sourceProfile['business_entities']
+                        : [],
+                    'business_attributes' => is_array($sourceProfile['business_attributes'] ?? null)
+                        ? $sourceProfile['business_attributes']
+                        : [],
                     'summary' => $profile?->summary
                         ?? ($sourceProfile['summary'] ?? null),
                     'profile_tags' => $profile?->tags
@@ -394,6 +401,7 @@ Rules:
 - When multiple candidates fit similarly, prefer unused or less-recently-used source media.
 - Avoid repeatedly selecting the same source video unless it is materially better for the current draft.
 - Use seasonality_context with candidate seasonality, seasonal_fit, occasion_fit and seasonal_signals to judge whether footage is timely for the planned post.
+- Use candidate domain_summary, business_entities and business_attributes to match the footage to the tenant-specific business topic and approved draft. Treat low-confidence entity recognition conservatively.
 - Seasonal suitability is a planning signal only; never invent current weather, events, offers, stock, availability or other business facts.
 - Do not force seasonal footage if it weakens alignment with the approved draft.
 - When multiple candidates fit similarly, prefer unused or less-recently-used source media.
