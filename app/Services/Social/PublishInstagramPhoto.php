@@ -134,14 +134,17 @@ final class PublishInstagramPhoto
             'last_error' => null,
         ])->save();
 
-        $assetUrl = URL::temporarySignedRoute(
+        $relativeAssetUrl = URL::temporarySignedRoute(
             'instagram.publish.asset',
             now()->addHours(2),
             [
                 'publication' => $publication->id,
                 'asset' => $publication->locked_visual_asset_id,
             ],
+            absolute: false,
         );
+
+        $assetUrl = rtrim((string) config('app.url'), '/').$relativeAssetUrl;
 
         try {
             $response = $this->http($publication)->asForm()->post(
