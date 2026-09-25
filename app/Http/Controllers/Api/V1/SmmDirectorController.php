@@ -8,13 +8,16 @@ use App\Jobs\RunSmmDirectorJob;
 use App\Models\SmmDirectorRun;
 use App\Models\SocialLearningPattern;
 use App\Models\Tenant;
+use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class SmmDirectorController extends Controller
 {
-    public function show(Tenant $tenant): JsonResponse
-    {
+    public function show(
+        Tenant $tenant,
+        ResolveTenantSmmCapabilities $capabilities,
+    ): JsonResponse {
         $latest = SmmDirectorRun::query()
             ->where('tenant_id', $tenant->id)
             ->latest('id')
@@ -30,9 +33,13 @@ final class SmmDirectorController extends Controller
             ->where('tenant_id', $tenant->id)
             ->where('platform', 'instagram');
 
+        $resolved = $capabilities->resolve($tenant);
+
         return response()->json([
             'data' => [
-                'shadow_mode' => true,
+                'mode' => $resolved['mode'],
+                'capabilities' => $resolved,
+                'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
                 'configured' => filled(config('social.openai.api_key')),
                 'enabled' => config('social.openai.director.enabled') === true,
                 'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
@@ -46,17 +53,20 @@ final class SmmDirectorController extends Controller
                     'last_refreshed_at' => (clone $patterns)->max('refreshed_at'),
                 ],
                 'agents' => [
-                    ['name' => 'SMM Director', 'status' => 'installed', 'mode' => 'shadow'],
-                    ['name' => 'Strategist', 'status' => 'installed', 'mode' => 'director_strategy'],
-                    ['name' => 'Learning', 'status' => 'installed', 'mode' => 'performance_patterns'],
-                    ['name' => 'Conversation Intelligence', 'status' => 'installed', 'mode' => 'inbound_analysis'],
-                    ['name' => 'Creator', 'status' => 'installed', 'mode' => 'draft_only'],
-                    ['name' => 'Critic', 'status' => 'installed', 'mode' => 'quality_gate'],
-                    ['name' => 'Calendar Planner', 'status' => 'installed', 'mode' => 'evidence_schedule'],
-                    ['name' => 'Visual Creator', 'status' => 'installed', 'mode' => 'asset_draft'],
-                    ['name' => 'Visual Critic', 'status' => 'installed', 'mode' => 'visual_quality_gate'],
-                    ['name' => 'Approval Gate', 'status' => 'installed', 'mode' => 'human_approval'],
-                    ['name' => 'Publisher', 'status' => 'disabled', 'mode' => 'safety_lock'],
+                    ['name' => 'SMM Director', 'status' => ($resolved['stages']['director'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'strategy'],
+                    ['name' => 'Campaign Planner', 'status' => ($resolved['stages']['campaign_planner'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'campaign_strategy'],
+                    ['name' => 'Learning', 'status' => 'enabled', 'mode' => 'performance_patterns'],
+                    ['name' => 'Trend Intelligence', 'status' => ($resolved['stages']['trend_intelligence'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'external_signals'],
+                    ['name' => 'Reel Intelligence', 'status' => ($resolved['stages']['reel_intelligence'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'video_learning'],
+                    ['name' => 'Conversation Intelligence', 'status' => ($resolved['stages']['conversation_intelligence'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'inbound_analysis'],
+                    ['name' => 'Creator', 'status' => ($resolved['stages']['creator'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'content_generation'],
+                    ['name' => 'Critic', 'status' => ($resolved['stages']['critic'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'quality_gate'],
+                    ['name' => 'Calendar Planner', 'status' => 'enabled', 'mode' => 'evidence_schedule'],
+                    ['name' => 'Visual Creator', 'status' => ($resolved['stages']['visual_creator'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'asset_generation'],
+                    ['name' => 'Visual/Reel Critic', 'status' => ($resolved['stages']['visual_critic'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'visual_quality_gate'],
+                    ['name' => 'Experiment Agent', 'status' => ($resolved['stages']['experiments'] ?? false) ? 'enabled' : 'disabled', 'mode' => 'controlled_learning'],
+                    ['name' => 'Approval Gate', 'status' => ($resolved['stages']['approval_gate'] ?? false) ? 'enabled' : 'manual', 'mode' => $resolved['approval_mode']],
+                    ['name' => 'Publisher', 'status' => ($resolved['stages']['publisher'] ?? false) ? 'enabled' : 'disabled', 'mode' => $resolved['automatic_publishing_allowed'] ? 'autopilot' : 'approved_only'],
                 ],
             ],
         ]);
