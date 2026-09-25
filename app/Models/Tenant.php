@@ -27,4 +27,5 @@ final class Tenant extends Model
     public function calendarPlans(): HasMany { return $this->hasMany(SocialContentCalendarPlan::class); }
     public function visualGenerationRuns(): HasMany { return $this->hasMany(SocialVisualGenerationRun::class); }
     public function visualAssets(): HasMany { return $this->hasMany(SocialVisualAsset::class); }
+    public function approvalEvents(): HasMany { return $this->hasMany(SocialContentApprovalEvent::class); }
 }

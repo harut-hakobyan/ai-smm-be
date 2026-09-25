@@ -54,6 +54,7 @@ final class SmmDirectorController extends Controller
                     ['name' => 'Calendar Planner', 'status' => 'installed', 'mode' => 'evidence_schedule'],
                     ['name' => 'Visual Creator', 'status' => 'installed', 'mode' => 'asset_draft'],
                     ['name' => 'Visual Critic', 'status' => 'installed', 'mode' => 'visual_quality_gate'],
+                    ['name' => 'Approval Gate', 'status' => 'installed', 'mode' => 'human_approval'],
                     ['name' => 'Publisher', 'status' => 'disabled', 'mode' => 'safety_lock'],
                 ],
             ],
