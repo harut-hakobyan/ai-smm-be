@@ -85,6 +85,10 @@ final class InstagramOAuthController extends Controller
 
         try {
             $account = $this->instagram->exchangeAuthorizationCode($validated['code']);
+            $this->instagram->subscribeWebhooks(
+                $account['account_id'],
+                $account['access_token'],
+            );
 
             SocialConnection::query()->updateOrCreate(
                 [
