@@ -41,7 +41,21 @@ final class PublisherController extends Controller
             )
             ->count();
 
-        $unsupportedReady = max(0, (clone $ready)->count() - $photoReady);
+        $reelReady = (clone $ready)
+            ->whereHas('lockedDraft', fn ($query) =>
+                $query->where('status', 'approved')->where('content_type', 'reel')
+            )
+            ->whereHas('lockedVisualAsset', fn ($query) =>
+                $query
+                    ->where('status', 'approved')
+                    ->where('asset_type', 'video')
+                    ->where('purpose', 'reel')
+                    ->where('mime_type', 'video/mp4')
+            )
+            ->count();
+
+        $supportedReady = $photoReady + $reelReady;
+        $unsupportedReady = max(0, (clone $ready)->count() - $supportedReady);
 
         $publications = SocialPublication::query()
             ->where('tenant_id', $tenant->id)
@@ -94,12 +108,14 @@ final class PublisherController extends Controller
                     )
                     : false,
                 'photo_ready' => $photoReady,
+                'reel_ready' => $reelReady,
+                'supported_ready' => $supportedReady,
                 'unsupported_ready' => $unsupportedReady,
                 'due_now' => (clone $ready)
                     ->where('planned_for', '<=', now())
                     ->count(),
                 'publications' => $publications,
-                'supported_content_types' => ['photo'],
+                'supported_content_types' => ['photo', 'reel'],
                 'publishing_active' =>
                     config('social.publish_enabled') === true
                     && $settings?->publishing_enabled === true
