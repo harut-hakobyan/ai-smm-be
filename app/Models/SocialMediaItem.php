@@ -64,4 +64,12 @@ final class SocialMediaItem extends Model
     {
         return $this->hasOne(SocialMediaVideoProfile::class);
     }
+
+    public function publication(): HasOne
+    {
+        return $this->hasOne(
+            SocialPublication::class,
+            'social_media_item_id',
+        );
+    }
 }
