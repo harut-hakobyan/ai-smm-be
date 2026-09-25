@@ -20,12 +20,20 @@ final class PlanTenantContentCalendar
         private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
     ) {}
 
-    public function plan(Tenant $tenant, bool $force = false): SocialContentCalendarPlan
-    {
+    public function plan(
+        Tenant $tenant,
+        bool $force = false,
+        ?int $directorRunId = null,
+        ?int $generationRunId = null,
+    ): SocialContentCalendarPlan {
         $directorRun = SmmDirectorRun::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'completed')
             ->whereNotNull('result')
+            ->when(
+                $directorRunId !== null,
+                fn ($query) => $query->whereKey($directorRunId),
+            )
             ->latest('id')
             ->first();
 
@@ -37,6 +45,10 @@ final class PlanTenantContentCalendar
             ->where('tenant_id', $tenant->id)
             ->where('smm_director_run_id', $directorRun->id)
             ->where('status', 'completed')
+            ->when(
+                $generationRunId !== null,
+                fn ($query) => $query->whereKey($generationRunId),
+            )
             ->latest('id')
             ->first();
 
