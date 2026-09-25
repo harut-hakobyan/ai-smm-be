@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SocialAutopilotRun;
 use App\Models\Tenant;
 use App\Services\Social\ResolveTenantSmmCapabilities;
+use App\Services\Social\ResumeTenantAutopilot;
 use App\Services\Social\StartTenantAutopilot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -67,6 +68,39 @@ final class AutopilotController extends Controller
         return response()->json([
             'data' => $this->runRow($run),
         ], in_array($run->status, ['queued', 'running'], true) ? 202 : 200);
+    }
+
+    public function resume(
+        Request $request,
+        Tenant $tenant,
+        int $run,
+        ResumeTenantAutopilot $autopilot,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $row = SocialAutopilotRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($run)
+            ->firstOrFail();
+
+        try {
+            $row = $autopilot->resume(
+                $tenant,
+                $row,
+                [
+                    'triggered_by_user_id' => $request->user()?->id,
+                    'requested_at' => now()->toIso8601String(),
+                ],
+            );
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'data' => $this->runRow($row),
+        ], 202);
     }
 
     /** @return array<string,mixed> */
