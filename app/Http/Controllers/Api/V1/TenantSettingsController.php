@@ -35,7 +35,7 @@ final class TenantSettingsController extends Controller
             'content_fatigue_enabled' => ['sometimes', 'boolean'],
             'fatigue_window_days' => ['sometimes', 'integer', 'min:7', 'max:120'],
             'fatigue_medium_threshold' => ['sometimes', 'integer', 'min:25', 'max:90'],
-            'fatigue_high_threshold' => ['sometimes', 'integer', 'min:40', 'max:100', 'gt:fatigue_medium_threshold'],
+            'fatigue_high_threshold' => ['sometimes', 'integer', 'min:40', 'max:100'],
             'audience_intelligence_enabled' => ['sometimes', 'boolean'],
             'audience_learning_window_days' => ['sometimes', 'integer', 'min:30', 'max:365'],
             'agent_health_enabled' => ['sometimes', 'boolean'],
