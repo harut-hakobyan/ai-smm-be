@@ -22,6 +22,7 @@ final class GenerateTenantContentDrafts
         private readonly OpenAiStructuredResponsesClient $openai,
         private readonly BuildTenantContentFatigue $fatigue,
         private readonly BuildTenantAudienceIntelligence $audience,
+        private readonly TenantSocialExperimentEngine $experiments,
     ) {
     }
 
@@ -145,6 +146,16 @@ final class GenerateTenantContentDrafts
 
         $audienceIntelligence = $this->audience->build($tenant, 120);
 
+        $experimentAssignments = $this->experiments->variantsForBatch(
+            $tenant,
+            collect(array_keys($directions))
+                ->map(fn (int $index): string =>
+                    'generation-'.$generationRun->id.'-direction-'.$index
+                )
+                ->values()
+                ->all(),
+        );
+
         $recentCaptions = SocialMediaItem::query()
             ->where('tenant_id', $tenant->id)
             ->where('platform', 'instagram')
@@ -175,6 +186,13 @@ final class GenerateTenantContentDrafts
                 ] : null,
                 'fatigue_assessments' => $fatigueAssessments,
                 'audience_intelligence' => $audienceIntelligence,
+                'experiment_assignments' => collect($experimentAssignments)
+                    ->map(static fn ($assignment, int $index): array => [
+                        'direction_index' => $index,
+                        'experiment' => $assignment,
+                    ])
+                    ->values()
+                    ->all(),
                 'recent_caption_samples_for_repetition_avoidance' => $recentCaptions,
                 'rules' => [
                     'draft_only' => true,
@@ -218,6 +236,7 @@ final class GenerateTenantContentDrafts
             $business,
             $fatigueAssessments,
             $audienceIntelligence,
+            $experimentAssignments,
             $recentCaptions,
             $byIndex,
         ): Collection {
@@ -295,11 +314,20 @@ final class GenerateTenantContentDrafts
                         'campaign_item_id' => $direction['campaign_item_id'] ?? null,
                         'fatigue_assessment' => $fatigueAssessments[$index] ?? null,
                         'audience_intelligence' => $audienceIntelligence,
+                        'experiment_assignment' => $experimentAssignments[$index] ?? null,
                         'recent_caption_samples' => $recentCaptions,
                         'generated_at' => now()->toIso8601String(),
                         'shadow_mode' => true,
                     ],
                 ]);
+
+                if (is_array($experimentAssignments[$index] ?? null)) {
+                    $this->experiments->attach(
+                        $tenant,
+                        $experimentAssignments[$index],
+                        $row,
+                    );
+                }
 
                 $created->push($row);
             }
@@ -391,7 +419,9 @@ Requirements:
 - visual_brief is a proposed creative concept only. Never claim the business already owns specific footage or photography.
 - Avoid repeating phrases and hooks visible in recent_caption_samples.
 - fatigue_assessments describe similarity to recent tenant content. If a recommendation has high fatigue, preserve its strategic goal but materially diversify the hook, angle expression, structure and creative treatment. Medium fatigue requires deliberate freshness.
-- audience_intelligence contains measured content-performance patterns only. Prefer reliable patterns when they fit the recommendation; provisional patterns are experiments, never proven truths.
+- audience_intelligence contains measured content-performance patterns only. Prefer reliable patterns when they fit the direction; provisional patterns are exploratory, never proven truths.
+- experiment_assignments may contain one controlled variant per direction. Apply ONLY the named variant instruction to that draft. Do not let the experiment instruction change unrelated variables such as factual claims, requested language, campaign role, content format or business facts.
+- If fatigue diversification conflicts with the variable currently being tested, preserve the experiment variable and diversify other creative dimensions instead.
 - Never infer demographic or sensitive attributes from audience intelligence.
 - This is DRAFT-ONLY shadow mode. Do not publish, schedule or claim execution.
 PROMPT;
