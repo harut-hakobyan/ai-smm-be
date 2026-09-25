@@ -66,6 +66,53 @@ final class ResolveTenantSmmCapabilities
             && $instagramSyncReady
             && $publishScopeGranted;
 
+        $stages = [
+                'instagram_sync' => $instagramSyncReady,
+                'learning' => true,
+                'director' => $openAiConfigured
+                    && config('social.openai.director.enabled') === true,
+                'campaign_planner' => $openAiConfigured
+                    && config('social.openai.campaign.enabled') === true,
+                'creator' => $openAiConfigured
+                    && config('social.openai.creator.enabled') === true,
+                'critic' => $openAiConfigured
+                    && config('social.openai.critic.enabled') === true,
+                'calendar' => true,
+                'visual_creator' => $openAiConfigured
+                    && config('social.openai.visual.enabled') === true,
+                'visual_critic' => $openAiConfigured
+                    && config('social.openai.visual.enabled') === true,
+                'trend_intelligence' => $openAiConfigured
+                    && config('social.openai.trends.enabled') === true,
+                'reel_intelligence' => $openAiConfigured
+                    && config('social.openai.reels.intelligence_enabled') === true,
+                'experiments' => $openAiConfigured
+                    && config('social.openai.experiments.enabled') === true,
+                'conversation_intelligence' =>
+                    $settings->conversation_intelligence_enabled === true,
+                'reply_drafts' => $settings->reply_drafts_enabled === true,
+                'reply_sending' => config('social.reply_send_enabled') === true
+                    && $settings->reply_sending_enabled === true,
+                'approval_gate' => in_array($mode, ['approval', 'autopilot'], true),
+                'publisher' => $approvedPublishingAllowed,
+        ];
+
+        $requiredAutopilotStages = [
+            'instagram_sync',
+            'director',
+            'creator',
+            'critic',
+            'visual_creator',
+            'visual_critic',
+        ];
+
+        $missingAutopilotStages = collect($requiredAutopilotStages)
+            ->reject(static fn (string $stage): bool =>
+                ($stages[$stage] ?? false) === true
+            )
+            ->values()
+            ->all();
+
         return [
             'mode' => $mode,
             'autopilot_enabled' => $autopilotEnabled,
@@ -95,36 +142,11 @@ final class ResolveTenantSmmCapabilities
                 'publish_scope_granted' => $publishScopeGranted,
                 'sync_ready' => $instagramSyncReady,
             ],
-            'stages' => [
-                'instagram_sync' => $instagramSyncReady,
-                'learning' => true,
-                'director' => $openAiConfigured
-                    && config('social.openai.director.enabled') === true,
-                'campaign_planner' => $openAiConfigured
-                    && config('social.openai.campaign.enabled') === true,
-                'creator' => $openAiConfigured
-                    && config('social.openai.creator.enabled') === true,
-                'critic' => $openAiConfigured
-                    && config('social.openai.critic.enabled') === true,
-                'calendar' => true,
-                'visual_creator' => $openAiConfigured
-                    && config('social.openai.visual.enabled') === true,
-                'visual_critic' => $openAiConfigured
-                    && config('social.openai.visual.enabled') === true,
-                'trend_intelligence' => $openAiConfigured
-                    && config('social.openai.trends.enabled') === true,
-                'reel_intelligence' => $openAiConfigured
-                    && config('social.openai.reels.intelligence_enabled') === true,
-                'experiments' => $openAiConfigured
-                    && config('social.openai.experiments.enabled') === true,
-                'conversation_intelligence' =>
-                    $settings->conversation_intelligence_enabled === true,
-                'reply_drafts' => $settings->reply_drafts_enabled === true,
-                'reply_sending' => config('social.reply_send_enabled') === true
-                    && $settings->reply_sending_enabled === true,
-                'approval_gate' => in_array($mode, ['approval', 'autopilot'], true),
-                'publisher' => $approvedPublishingAllowed,
-            ],
+            'stages' => $stages,
+            'autopilot_ready' => $autopilotEnabled
+                && $missingAutopilotStages === [],
+            'required_autopilot_stages' => $requiredAutopilotStages,
+            'missing_autopilot_stages' => $missingAutopilotStages,
             'stop_after' => match ($mode) {
                 'draft' => 'visual_review',
                 'approval' => 'human_approval',
