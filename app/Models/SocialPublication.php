@@ -21,6 +21,7 @@ final class SocialPublication extends Model
         'attempt_count',
         'next_attempt_at',
         'instagram_container_id',
+        'carousel_state',
         'instagram_media_id',
         'permalink',
         'last_error',
@@ -34,6 +35,7 @@ final class SocialPublication extends Model
             'scheduled_for' => 'immutable_datetime',
             'attempt_count' => 'integer',
             'next_attempt_at' => 'immutable_datetime',
+            'carousel_state' => 'array',
             'published_at' => 'immutable_datetime',
             'failed_at' => 'immutable_datetime',
         ];
