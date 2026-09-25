@@ -326,6 +326,20 @@ final class BuildTenantSmmBriefing
             ],
         ];
 
+        if (($operating['stages']['experiments'] ?? false) !== true) {
+            $experimentIntelligence = [
+                'enabled' => false,
+                'reason' => 'Experiment Agent is disabled for this tenant.',
+                'active' => null,
+                'recent_results' => [],
+                'rules' => [
+                    'medium_high_confidence_can_inform_strategy' => false,
+                    'low_confidence_is_exploratory' => false,
+                    'single_variable_experiments_only' => true,
+                ],
+            ];
+        }
+
         $conversationIntelligence = ($operating['stages']['conversation_intelligence'] ?? false) === true
             ? [
             'total_signals' => $conversationSignals->count(),
