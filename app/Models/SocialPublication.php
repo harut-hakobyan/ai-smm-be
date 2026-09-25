@@ -23,6 +23,7 @@ final class SocialPublication extends Model
         'instagram_container_id',
         'carousel_state',
         'instagram_media_id',
+        'social_media_item_id',
         'permalink',
         'last_error',
         'published_at',
@@ -64,6 +65,22 @@ final class SocialPublication extends Model
     public function lockedVisualAsset(): BelongsTo
     {
         return $this->belongsTo(SocialVisualAsset::class, 'locked_visual_asset_id');
+    }
+
+    public function mediaItem(): BelongsTo
+    {
+        return $this->belongsTo(
+            SocialMediaItem::class,
+            'social_media_item_id',
+        );
+    }
+
+    public function performanceSnapshots(): HasMany
+    {
+        return $this->hasMany(
+            SocialPublicationPerformanceSnapshot::class,
+            'social_publication_id',
+        )->orderBy('target_at');
     }
 
     public function events(): HasMany
