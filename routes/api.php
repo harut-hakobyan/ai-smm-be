@@ -1,5 +1,6 @@
 <?php
 use App\Http\Controllers\Api\V1\ApprovalQueueController;
+use App\Http\Controllers\Api\V1\AutopilotController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\BusinessKnowledgeController;
@@ -70,6 +71,8 @@ Route::prefix('v1')->group(function (): void {
             Route::get('settings', [TenantSettingsController::class, 'show']);
             Route::put('settings', [TenantSettingsController::class, 'update']);
 
+            Route::get('autopilot', [AutopilotController::class, 'show']);
+            Route::post('autopilot/run', [AutopilotController::class, 'run']);
             Route::get('director', [SmmDirectorController::class, 'show']);
             Route::get('intelligence', [SocialIntelligenceController::class, 'show']);
             Route::post('director/run', [SmmDirectorController::class, 'run']);
