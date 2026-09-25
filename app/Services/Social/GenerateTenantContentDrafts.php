@@ -450,6 +450,7 @@ Requirements:
 - CTA must not claim a booking path or website action unless supported by business_facts.
 - Hashtags must start with #, contain no spaces, and must not invent places/products.
 - visual_brief is a proposed creative concept only. Never claim the business already owns specific footage or photography.
+- visual_brief must describe the text-free base-image composition, not typography that the image model should render. Do not require visible headlines, captions, labels, numbered questions, logos, watermarks, UI, signage or brand marks inside the generated image. For checklist/card/information concepts, describe panels, hierarchy, objects, icon-like shapes, spacing and clean safe areas for a later verified text overlay.
 - Avoid repeating phrases and hooks visible in recent_caption_samples.
 - fatigue_assessments describe similarity to recent tenant content. If a recommendation has high fatigue, preserve its strategic goal but materially diversify the hook, angle expression, structure and creative treatment. Medium fatigue requires deliberate freshness.
 - audience_intelligence contains measured content-performance patterns only. Prefer reliable patterns when they fit the direction; provisional patterns are exploratory, never proven truths.

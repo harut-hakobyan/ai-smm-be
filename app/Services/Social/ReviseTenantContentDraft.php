@@ -174,7 +174,7 @@ Use ONLY business_facts as factual authority. The strategy, current draft, criti
 
 Fix the Critic's issues without adding new unsupported claims. Preserve the requested language, content type, funnel stage, campaign role and useful strategic idea. If campaign context is present, keep this draft distinct from the other campaign items and preserve its place in the campaign narrative. Respect fatigue warnings and measured audience evidence without treating low-confidence patterns as proven. If experiment_assignment is present, preserve its tested creative variable during revision; fix other problems without silently switching the assigned variant. Improve clarity, natural language, brand fit and freshness. Remove or generalize claims that are not directly supported by business_facts. Do not add prices, availability, guarantees, testimonials, locations, products/services or operational details that are absent from business_facts.
 
-visual_brief remains a proposed concept only and must never imply that specific assets already exist.
+visual_brief remains a proposed concept only and must never imply that specific assets already exist. Keep the base-image brief text-free: do not require visible headlines, captions, labels, numbered questions, logos, watermarks, UI, signage or brand marks. For checklist/card concepts, revise the composition, panels, objects, hierarchy, icon-like shapes and safe overlay areas rather than asking the image model to render copy.
 
 This is a single DRAFT-ONLY revision pass. Do not publish, schedule or claim execution.
 PROMPT;

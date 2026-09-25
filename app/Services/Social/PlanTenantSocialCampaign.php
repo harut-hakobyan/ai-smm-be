@@ -60,7 +60,7 @@ final class PlanTenantSocialCampaign
         )
             ->filter(static fn ($format): bool =>
                 is_string($format)
-                && in_array($format, ['photo', 'reel'], true)
+                && in_array($format, ['photo', 'carousel', 'reel'], true)
             )
             ->unique()
             ->values()
