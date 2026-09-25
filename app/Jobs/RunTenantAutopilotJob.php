@@ -664,7 +664,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 continue;
             }
 
-            if (! in_array($draft->content_type, ['photo', 'reel'], true)) {
+            if (! in_array($draft->content_type, ['photo', 'reel', 'carousel'], true)) {
                 $unsupported++;
                 continue;
             }
@@ -674,10 +674,17 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 continue;
             }
 
+            $representativePurpose = match ($draft->content_type) {
+                'reel' => 'reel',
+                'carousel' => 'carousel_cover',
+                default => 'post_image',
+            };
+
             /** @var SocialVisualAsset|null $visual */
             $visual = $item->visualAssets
                 ->where('social_content_draft_id', $draft->id)
                 ->where('status', 'approved')
+                ->where('purpose', $representativePurpose)
                 ->sortByDesc('version')
                 ->first();
 
@@ -739,7 +746,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
 
         $ready = $plan->items->filter(
             static fn ($item): bool => $item->isReadyToPublish()
-                && in_array($item->lockedDraft?->content_type, ['photo', 'reel'], true)
+                && in_array($item->lockedDraft?->content_type, ['photo', 'reel', 'carousel'], true)
         );
 
         return [
