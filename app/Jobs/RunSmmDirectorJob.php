@@ -15,7 +15,7 @@ final class RunSmmDirectorJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 2;
+    public int $tries = 1;
     public int $timeout = 240;
 
     public function __construct(
