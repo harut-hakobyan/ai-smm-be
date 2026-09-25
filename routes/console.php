@@ -36,3 +36,7 @@ Schedule::command('social:analyze-source-videos --limit=12')
 Schedule::command('social:import-instagram-media --limit=20')
     ->dailyAt('06:10')
     ->withoutOverlapping(240);
+
+Schedule::command('social:run-autopilot')
+    ->hourlyAt(35)
+    ->withoutOverlapping(50);
