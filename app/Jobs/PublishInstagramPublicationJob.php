@@ -7,6 +7,7 @@ use App\Exceptions\InstagramPublicationFatalException;
 use App\Exceptions\InstagramPublicationRetryableException;
 use App\Models\SocialPublication;
 use App\Models\SocialPublicationEvent;
+use App\Services\Social\PublishInstagramCarousel;
 use App\Services\Social\PublishInstagramPhoto;
 use App\Services\Social\PublishInstagramReel;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,7 +20,7 @@ final class PublishInstagramPublicationJob implements ShouldQueue
     use Queueable;
 
     public int $tries = 8;
-    public int $timeout = 360;
+    public int $timeout = 540;
 
     public function __construct(
         public readonly int $tenantId,
@@ -31,13 +32,14 @@ final class PublishInstagramPublicationJob implements ShouldQueue
     {
         return [
             (new WithoutOverlapping('instagram-publication-'.$this->publicationId))
-                ->expireAfter(240),
+                ->expireAfter(600),
         ];
     }
 
     public function handle(
         PublishInstagramPhoto $photoPublisher,
         PublishInstagramReel $reelPublisher,
+        PublishInstagramCarousel $carouselPublisher,
     ): void {
         $publication = SocialPublication::query()
             ->where('tenant_id', $this->tenantId)
@@ -58,6 +60,7 @@ final class PublishInstagramPublicationJob implements ShouldQueue
             match ($contentType) {
                 'photo' => $photoPublisher->publish($publication),
                 'reel' => $reelPublisher->publish($publication),
+                'carousel' => $carouselPublisher->publish($publication),
                 default => throw new InstagramPublicationFatalException(
                     'Publisher does not support content type: '.$contentType,
                 ),
