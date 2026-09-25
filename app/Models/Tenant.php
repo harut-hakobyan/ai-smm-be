@@ -25,6 +25,8 @@ final class Tenant extends Model
     public function directorRuns(): HasMany { return $this->hasMany(SmmDirectorRun::class); }
     public function contentGenerationRuns(): HasMany { return $this->hasMany(SocialContentGenerationRun::class); }
     public function contentDrafts(): HasMany { return $this->hasMany(SocialContentDraft::class); }
+    public function campaignPlans(): HasMany { return $this->hasMany(SocialCampaignPlan::class); }
+    public function campaignPlanRuns(): HasMany { return $this->hasMany(SocialCampaignPlanRun::class); }
     public function calendarPlans(): HasMany { return $this->hasMany(SocialContentCalendarPlan::class); }
     public function visualGenerationRuns(): HasMany { return $this->hasMany(SocialVisualGenerationRun::class); }
     public function visualAssets(): HasMany { return $this->hasMany(SocialVisualAsset::class); }
