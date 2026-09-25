@@ -17,7 +17,7 @@ final class RunCreatorCriticPipelineJob implements ShouldQueue
     use Queueable;
 
     public int $tries = 1;
-    public int $timeout = 420;
+    public int $timeout = 1100;
 
     public function __construct(
         public readonly int $tenantId,
@@ -29,7 +29,7 @@ final class RunCreatorCriticPipelineJob implements ShouldQueue
     {
         return [
             (new WithoutOverlapping('creator-critic-tenant-'.$this->tenantId))
-                ->expireAfter(480),
+                ->expireAfter(1160),
         ];
     }
 
