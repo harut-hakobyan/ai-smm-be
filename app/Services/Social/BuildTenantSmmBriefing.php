@@ -118,8 +118,13 @@ final class BuildTenantSmmBriefing
             ->filter(static function (SocialSourceAsset $asset): bool {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
+                $profile = is_array($metadata['video_profile'] ?? null)
+                    ? $metadata['video_profile']
+                    : null;
+
                 return (int) ($asset->duration_ms ?? 0) >= 5000
-                    && is_array($metadata['video_profile'] ?? null);
+                    && is_array($profile)
+                    && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION;
             })
             ->values();
 
@@ -135,7 +140,12 @@ final class BuildTenantSmmBriefing
                 ->filter(static function (SocialSourceAsset $asset): bool {
                     $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                    return is_array($metadata['video_profile'] ?? null);
+                    $profile = is_array($metadata['video_profile'] ?? null)
+                        ? $metadata['video_profile']
+                        : null;
+
+                    return is_array($profile)
+                        && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION;
                 })
                 ->count(),
             'analyzed_images' => $sourceAssets
@@ -143,7 +153,12 @@ final class BuildTenantSmmBriefing
                 ->filter(static function (SocialSourceAsset $asset): bool {
                     $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                    return is_array($metadata['image_profile'] ?? null);
+                    $profile = is_array($metadata['image_profile'] ?? null)
+                        ? $metadata['image_profile']
+                        : null;
+
+                    return is_array($profile)
+                        && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceImage::PROFILE_VERSION;
                 })
                 ->count(),
             'recent_image_examples' => $sourceAssets
@@ -151,7 +166,12 @@ final class BuildTenantSmmBriefing
                 ->filter(static function (SocialSourceAsset $asset): bool {
                     $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                    return is_array($metadata['image_profile'] ?? null);
+                    $profile = is_array($metadata['image_profile'] ?? null)
+                        ? $metadata['image_profile']
+                        : null;
+
+                    return is_array($profile)
+                        && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceImage::PROFILE_VERSION;
                 })
                 ->take(8)
                 ->map(static function (SocialSourceAsset $asset): array {
