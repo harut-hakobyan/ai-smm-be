@@ -41,3 +41,7 @@ Schedule::command('social:import-instagram-media --limit=20')
 Schedule::command('social:run-autopilot')
     ->hourlyAt(35)
     ->withoutOverlapping(50);
+
+Schedule::command('social:refresh-instagram-capabilities')
+    ->dailyAt('04:40')
+    ->withoutOverlapping(120);
