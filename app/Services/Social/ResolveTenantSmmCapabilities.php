@@ -26,9 +26,35 @@ final class ResolveTenantSmmCapabilities
             default => 'approval',
         };
 
+        $connection = $tenant->socialConnections()
+            ->where('platform', 'instagram')
+            ->where('status', 'active')
+            ->latest('id')
+            ->first();
+
+        $instagramConnected = $connection !== null;
+        $instagramTokenPresent = $connection !== null
+            && is_string($connection->access_token)
+            && trim((string) $connection->access_token) !== '';
+        $instagramTokenValid = $connection !== null
+            && (! $connection->token_expires_at
+                || $connection->token_expires_at->isFuture());
+        $publishScopeGranted = $connection !== null
+            && in_array(
+                'instagram_business_content_publish',
+                $connection->scopes ?? [],
+                true,
+            );
+        $instagramSyncReady = $instagramConnected
+            && $instagramTokenPresent
+            && $instagramTokenValid;
+
         $globalPublishing = config('social.publish_enabled') === true;
         $tenantPublishing = $settings->publishing_enabled === true;
-        $approvedPublishingAllowed = $globalPublishing && $tenantPublishing;
+        $approvedPublishingAllowed = $globalPublishing
+            && $tenantPublishing
+            && $instagramSyncReady
+            && $publishScopeGranted;
 
         return [
             'mode' => $mode,
@@ -42,8 +68,16 @@ final class ResolveTenantSmmCapabilities
             'global_publishing_enabled' => $globalPublishing,
             'tenant_publishing_enabled' => $tenantPublishing,
             'openai_configured' => $openAiConfigured,
+            'instagram' => [
+                'connected' => $instagramConnected,
+                'username' => $connection?->username,
+                'token_present' => $instagramTokenPresent,
+                'token_valid' => $instagramTokenValid,
+                'publish_scope_granted' => $publishScopeGranted,
+                'sync_ready' => $instagramSyncReady,
+            ],
             'stages' => [
-                'instagram_sync' => true,
+                'instagram_sync' => $instagramSyncReady,
                 'learning' => true,
                 'director' => $openAiConfigured
                     && config('social.openai.director.enabled') === true,
