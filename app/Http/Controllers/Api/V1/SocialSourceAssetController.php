@@ -8,6 +8,8 @@ use App\Jobs\AnalyzeTenantSourceImageJob;
 use App\Jobs\AnalyzeTenantSourceVideoJob;
 use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
+use App\Services\Social\AnalyzeTenantSourceImage;
+use App\Services\Social\AnalyzeTenantSourceVideo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -327,6 +329,11 @@ final class SocialSourceAssetController extends Controller
         $analysis = is_array($metadata[$profileKey] ?? null)
             ? $metadata[$profileKey]
             : null;
+        $requiredProfileVersion = $asset->asset_type === 'video'
+            ? AnalyzeTenantSourceVideo::PROFILE_VERSION
+            : AnalyzeTenantSourceImage::PROFILE_VERSION;
+        $analysisReady = is_array($analysis)
+            && (int) ($analysis['profile_version'] ?? 1) >= $requiredProfileVersion;
 
         return [
             'id' => $asset->id,
@@ -349,7 +356,7 @@ final class SocialSourceAssetController extends Controller
             'last_used_at' => $asset->last_used_at?->toIso8601String(),
             'analysis_status' => $asset->ai_enabled !== true
                 ? 'disabled'
-                : ($analysis !== null ? 'ready' : 'pending'),
+                : ($analysisReady ? 'ready' : 'pending'),
             'analysis' => $analysis,
             'file_url' => '/api/v1/tenants/'.
                 rawurlencode($tenant->getRouteKey()).
