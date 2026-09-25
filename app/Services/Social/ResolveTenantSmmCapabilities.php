@@ -81,51 +81,99 @@ final class ResolveTenantSmmCapabilities
 
         $globalPublishing = config('social.publish_enabled') === true;
         $tenantPublishing = $settings->publishing_enabled === true;
-        $approvedPublishingAllowed = $globalPublishing
+        $agentEnabled = static fn (string $agent, bool $available = true): bool =>
+            $settings->agentEnabled($agent, $available);
+
+        $stages = [
+            'instagram_sync' => $instagramSyncReady,
+            'instagram_insights' => $instagramInsightsReady,
+            'learning' => $agentEnabled('learning'),
+            'director' => $agentEnabled(
+                'director',
+                $openAiConfigured
+                    && config('social.openai.director.enabled') === true,
+            ),
+            'campaign_planner' => $agentEnabled(
+                'campaign_planner',
+                $openAiConfigured
+                    && config('social.openai.campaign.enabled') === true,
+            ),
+            'creator' => $agentEnabled(
+                'creator',
+                $openAiConfigured
+                    && config('social.openai.creator.enabled') === true,
+            ),
+            'critic' => $agentEnabled(
+                'critic',
+                $openAiConfigured
+                    && config('social.openai.critic.enabled') === true,
+            ),
+            'calendar' => $agentEnabled('calendar'),
+            'visual_creator' => $agentEnabled(
+                'visual_creator',
+                $openAiConfigured
+                    && config('social.openai.visual.enabled') === true,
+            ),
+            'visual_critic' => $agentEnabled(
+                'visual_critic',
+                $openAiConfigured
+                    && config('social.openai.visual.enabled') === true,
+            ),
+            'trend_intelligence' => $agentEnabled(
+                'trend_intelligence',
+                $openAiConfigured
+                    && config('social.openai.trends.enabled') === true,
+            ),
+            'reel_intelligence' => $agentEnabled(
+                'reel_intelligence',
+                $openAiConfigured
+                    && config('social.openai.reels.intelligence_enabled') === true,
+            ),
+            'experiments' => $agentEnabled(
+                'experiments',
+                $openAiConfigured
+                    && config('social.openai.experiments.enabled') === true,
+            ),
+            'conversation_intelligence' => $agentEnabled(
+                'conversation_intelligence',
+                $settings->conversation_intelligence_enabled === true,
+            ),
+            'reply_drafts' => $agentEnabled(
+                'reply_drafts',
+                $settings->reply_drafts_enabled === true
+                    && $settings->conversation_intelligence_enabled === true,
+            ),
+            'reply_sending' => config('social.reply_send_enabled') === true
+                && $settings->reply_sending_enabled === true,
+            'approval_gate' => $agentEnabled(
+                'approval_gate',
+                in_array($mode, ['approval', 'autopilot'], true),
+            ),
+            'publisher' => false,
+        ];
+
+        $publisherAvailable = $globalPublishing
             && $tenantPublishing
             && $instagramSyncReady
             && $publishScopeGranted;
+        $stages['publisher'] = $agentEnabled('publisher', $publisherAvailable);
 
-        $stages = [
-                'instagram_sync' => $instagramSyncReady,
-                'instagram_insights' => $instagramInsightsReady,
-                'learning' => true,
-                'director' => $openAiConfigured
-                    && config('social.openai.director.enabled') === true,
-                'campaign_planner' => $openAiConfigured
-                    && config('social.openai.campaign.enabled') === true,
-                'creator' => $openAiConfigured
-                    && config('social.openai.creator.enabled') === true,
-                'critic' => $openAiConfigured
-                    && config('social.openai.critic.enabled') === true,
-                'calendar' => true,
-                'visual_creator' => $openAiConfigured
-                    && config('social.openai.visual.enabled') === true,
-                'visual_critic' => $openAiConfigured
-                    && config('social.openai.visual.enabled') === true,
-                'trend_intelligence' => $openAiConfigured
-                    && config('social.openai.trends.enabled') === true,
-                'reel_intelligence' => $openAiConfigured
-                    && config('social.openai.reels.intelligence_enabled') === true,
-                'experiments' => $openAiConfigured
-                    && config('social.openai.experiments.enabled') === true,
-                'conversation_intelligence' =>
-                    $settings->conversation_intelligence_enabled === true,
-                'reply_drafts' => $settings->reply_drafts_enabled === true,
-                'reply_sending' => config('social.reply_send_enabled') === true
-                    && $settings->reply_sending_enabled === true,
-                'approval_gate' => in_array($mode, ['approval', 'autopilot'], true),
-                'publisher' => $approvedPublishingAllowed,
-        ];
+        $approvedPublishingAllowed = $publisherAvailable
+            && $stages['publisher'] === true;
 
         $requiredAutopilotStages = [
             'instagram_sync',
             'director',
             'creator',
             'critic',
+            'calendar',
             'visual_creator',
             'visual_critic',
         ];
+
+        if (in_array($mode, ['approval', 'autopilot'], true)) {
+            $requiredAutopilotStages[] = 'approval_gate';
+        }
 
         $missingAutopilotStages = collect($requiredAutopilotStages)
             ->reject(static fn (string $stage): bool =>
@@ -138,10 +186,13 @@ final class ResolveTenantSmmCapabilities
             'mode' => $mode,
             'autopilot_enabled' => $autopilotEnabled,
             'approval_mode' => $approvalMode,
-            'human_approval_required' => $mode === 'approval',
-            'automatic_approval_allowed' => $mode === 'autopilot',
+            'human_approval_required' => $mode === 'approval'
+                && ($stages['approval_gate'] ?? false) === true,
+            'automatic_approval_allowed' => $mode === 'autopilot'
+                && ($stages['approval_gate'] ?? false) === true,
             'approved_publishing_allowed' => $approvedPublishingAllowed,
             'automatic_publishing_allowed' => $mode === 'autopilot'
+                && ($stages['approval_gate'] ?? false) === true
                 && $approvedPublishingAllowed,
             'global_publishing_enabled' => $globalPublishing,
             'tenant_publishing_enabled' => $tenantPublishing,
@@ -166,6 +217,12 @@ final class ResolveTenantSmmCapabilities
                 'sync_ready' => $instagramSyncReady,
             ],
             'stages' => $stages,
+            'agent_controls' => [
+                'available' => \App\Models\TenantSetting::AGENT_KEYS,
+                'overrides' => is_array($settings->agent_overrides)
+                    ? $settings->agent_overrides
+                    : [],
+            ],
             'autopilot_ready' => $autopilotEnabled
                 && $missingAutopilotStages === [],
             'required_autopilot_stages' => $requiredAutopilotStages,
