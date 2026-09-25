@@ -1,0 +1,138 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Jobs;
+
+use App\Exceptions\InstagramPublicationFatalException;
+use App\Exceptions\InstagramPublicationRetryableException;
+use App\Models\SocialPublication;
+use App\Models\SocialPublicationEvent;
+use App\Services\Social\PublishInstagramPhoto;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Throwable;
+
+final class PublishInstagramPublicationJob implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 8;
+    public int $timeout = 180;
+
+    public function __construct(
+        public readonly int $tenantId,
+        public readonly int $publicationId,
+    ) {
+    }
+
+    public function middleware(): array
+    {
+        return [
+            (new WithoutOverlapping('instagram-publication-'.$this->publicationId))
+                ->expireAfter(240),
+        ];
+    }
+
+    public function handle(PublishInstagramPhoto $publisher): void
+    {
+        $publication = SocialPublication::query()
+            ->where('tenant_id', $this->tenantId)
+            ->whereKey($this->publicationId)
+            ->first();
+
+        if (! $publication || $publication->status === 'published') {
+            return;
+        }
+
+        $publication->increment('attempt_count');
+        $publication->refresh();
+
+        try {
+            $publisher->publish($publication);
+        } catch (InstagramPublicationRetryableException $exception) {
+            if ($publication->fresh()->attempt_count >= 7) {
+                $this->failPublication(
+                    $publication,
+                    'Retry limit reached: '.$exception->getMessage(),
+                );
+
+                return;
+            }
+
+            $fresh = $publication->fresh();
+            $status = $fresh->status === 'reconcile_required'
+                ? 'reconcile_required'
+                : 'retry_scheduled';
+
+            $fresh->forceFill([
+                'status' => $status,
+                'next_attempt_at' => now()->addSeconds($exception->retryAfterSeconds),
+                'last_error' => mb_substr($exception->getMessage(), 0, 4000),
+            ])->save();
+
+            $this->event(
+                $fresh,
+                'retry_scheduled',
+                $exception->getMessage(),
+                ['retry_after_seconds' => $exception->retryAfterSeconds],
+            );
+
+            $this->release($exception->retryAfterSeconds);
+        } catch (InstagramPublicationFatalException $exception) {
+            $this->failPublication($publication, $exception->getMessage());
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->failPublication(
+                $publication,
+                'Unexpected publisher failure: '.$exception->getMessage(),
+            );
+        }
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        $publication = SocialPublication::query()
+            ->where('tenant_id', $this->tenantId)
+            ->whereKey($this->publicationId)
+            ->first();
+
+        if ($publication && $publication->status !== 'published') {
+            $this->failPublication(
+                $publication,
+                $exception?->getMessage() ?? 'Publisher job failed.',
+            );
+        }
+    }
+
+    private function failPublication(
+        SocialPublication $publication,
+        string $message,
+    ): void {
+        $publication->forceFill([
+            'status' => 'failed',
+            'last_error' => mb_substr($message, 0, 4000),
+            'failed_at' => now(),
+            'next_attempt_at' => null,
+        ])->save();
+
+        $this->event($publication, 'failed', $message);
+    }
+
+    /** @param array<string,mixed> $metadata */
+    private function event(
+        SocialPublication $publication,
+        string $event,
+        string $message,
+        array $metadata = [],
+    ): void {
+        SocialPublicationEvent::query()->create([
+            'tenant_id' => $publication->tenant_id,
+            'social_publication_id' => $publication->id,
+            'event' => $event,
+            'status' => $publication->status,
+            'message' => mb_substr($message, 0, 2000),
+            'metadata' => $metadata,
+        ]);
+    }
+}
