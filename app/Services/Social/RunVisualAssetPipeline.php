@@ -15,6 +15,8 @@ final class RunVisualAssetPipeline
     public function __construct(
         private readonly GenerateTenantVisualAsset $creator,
         private readonly ReviewTenantVisualAsset $critic,
+        private readonly GenerateTenantReelAsset $reelCreator,
+        private readonly ReviewTenantReelAsset $reelCritic,
     ) {
     }
 
@@ -53,8 +55,13 @@ final class RunVisualAssetPipeline
                     continue;
                 }
 
-                $asset = $this->creator->generate($tenant, $item, $run);
-                $review = $this->critic->review($tenant, $asset);
+                if ($draft->content_type === 'reel') {
+                    $asset = $this->reelCreator->generate($tenant, $item, $run);
+                    $review = $this->reelCritic->review($tenant, $asset);
+                } else {
+                    $asset = $this->creator->generate($tenant, $item, $run);
+                    $review = $this->critic->review($tenant, $asset);
+                }
                 $latest = $asset->refresh();
 
                 if ($review->status === 'needs_revision') {
@@ -72,14 +79,25 @@ final class RunVisualAssetPipeline
                         ],
                     ];
 
-                    $latest = $this->creator->generate(
-                        $tenant,
-                        $item,
-                        $run,
-                        $asset,
-                        $feedback,
-                    );
-                    $this->critic->review($tenant, $latest);
+                    if ($draft->content_type === 'reel') {
+                        $latest = $this->reelCreator->generate(
+                            $tenant,
+                            $item,
+                            $run,
+                            $asset,
+                            $feedback,
+                        );
+                        $this->reelCritic->review($tenant, $latest);
+                    } else {
+                        $latest = $this->creator->generate(
+                            $tenant,
+                            $item,
+                            $run,
+                            $asset,
+                            $feedback,
+                        );
+                        $this->critic->review($tenant, $latest);
+                    }
                     $latest = $latest->refresh();
                 }
 
