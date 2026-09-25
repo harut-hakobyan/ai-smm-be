@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\SocialConnection;
+use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use App\Models\TenantSetting;
 use App\Services\Social\ResolveTenantSmmCapabilities;
@@ -111,6 +112,62 @@ final class AutopilotCapabilitiesTest extends TestCase
         $this->assertTrue($allowed['approved_publishing_allowed']);
         $this->assertTrue($allowed['automatic_publishing_allowed']);
         $this->assertSame('publish', $allowed['stop_after']);
+    }
+
+    public function test_reel_generation_requires_a_usable_source_video(): void
+    {
+        $tenant = $this->tenant('reel-ready');
+
+        TenantSetting::query()->create([
+            'tenant_id' => $tenant->id,
+            'autopilot_enabled' => false,
+            'publishing_enabled' => false,
+            'approval_mode' => 'approval_required',
+        ]);
+
+        $resolver = app(ResolveTenantSmmCapabilities::class);
+
+        $withoutVideo = $resolver->resolve($tenant);
+
+        $this->assertFalse(
+            $withoutVideo['content_generation']['reel_generation_available'],
+        );
+        $this->assertSame(
+            ['photo'],
+            $withoutVideo['content_generation']['generatable_content_types'],
+        );
+
+        SocialSourceAsset::query()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'active',
+            'asset_type' => 'video',
+            'source_type' => 'upload',
+            'disk' => 'local',
+            'path' => 'tests/reel-ready/source.mp4',
+            'original_name' => 'source.mp4',
+            'mime_type' => 'video/mp4',
+            'bytes' => 1024,
+            'width' => 1080,
+            'height' => 1920,
+            'duration_ms' => 8000,
+            'orientation' => 'vertical',
+            'tags' => [],
+            'metadata' => [],
+        ]);
+
+        $withVideo = $resolver->resolve($tenant);
+
+        $this->assertTrue(
+            $withVideo['content_generation']['reel_generation_available'],
+        );
+        $this->assertSame(
+            1,
+            $withVideo['content_generation']['usable_reel_sources'],
+        );
+        $this->assertSame(
+            ['photo', 'reel'],
+            $withVideo['content_generation']['generatable_content_types'],
+        );
     }
 
     private function connectInstagram(Tenant $tenant): void
