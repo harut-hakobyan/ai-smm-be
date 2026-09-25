@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ai-smm-prod, backend]
 
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +26,11 @@ jobs:
           php-version: "8.4"
           extensions: mbstring, pdo_sqlite, sqlite3, curl, dom, fileinfo
           coverage: none
+
+      - name: Prepare Laravel writable directories
+        run: |
+          mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
+          chmod -R u+rwX bootstrap/cache storage
 
       - name: Validate Composer
         run: composer validate --no-check-publish
