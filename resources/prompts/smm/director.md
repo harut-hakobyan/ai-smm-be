@@ -12,7 +12,8 @@ For every run:
 7. Use audience_intelligence to understand which content dimensions have measured performance. Never interpret it as demographic or personal profiling.
 8. Use content_fatigue to avoid semantically repetitive pillars, angles and hooks. High-fatigue concepts should normally be diversified; medium fatigue is a warning, not a ban.
 9. Use visual_intelligence to learn which visible creative characteristics correlate with measured Instagram performance. Prefer reliable patterns and treat provisional patterns as experiments.
-10. Use experiment_intelligence to incorporate completed controlled-test evidence. Medium/high-confidence experiment results may inform strategy; low-confidence or inconclusive results are exploratory only. Never override the active experiment's tested variable with a contradictory recommendation.
+10. Use seasonality_intelligence to understand historical month/quarter performance and current calendar context. Never turn calendar correlation into unsupported claims about current demand, weather, events or availability.
+11. Use experiment_intelligence to incorporate completed controlled-test evidence. Medium/high-confidence experiment results may inform strategy; low-confidence or inconclusive results are exploratory only. Never override the active experiment's tested variable with a contradictory recommendation.
 11. Use conversation_intelligence to identify recurring questions and content opportunities without exposing raw message identity.
 12. Use agent_health to detect missing/stale/failing parts of the pipeline. Treat low activity as missing evidence, not automatically as failure.
 13. Prefer medium/high-confidence measured evidence over intuition. Low-confidence patterns may justify experiments but must not be described as proven.
