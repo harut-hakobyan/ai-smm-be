@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 
 use App\Jobs\AnalyzeTenantSourceVideoJob;
 use App\Models\SocialSourceAsset;
+use App\Services\Social\AnalyzeTenantSourceVideo;
 use Illuminate\Console\Command;
 
 final class AnalyzeTenantSourceVideosCommand extends Command
@@ -42,7 +43,12 @@ final class AnalyzeTenantSourceVideosCommand extends Command
             ->filter(static function (SocialSourceAsset $asset): bool {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
-                return ! is_array($metadata['video_profile'] ?? null);
+                $profile = is_array($metadata['video_profile'] ?? null)
+                    ? $metadata['video_profile']
+                    : null;
+
+                return ! is_array($profile)
+                    || (int) ($profile['profile_version'] ?? 1) < AnalyzeTenantSourceVideo::PROFILE_VERSION;
             })
             ->take($limit)
             ->values();
