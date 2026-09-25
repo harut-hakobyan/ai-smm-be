@@ -19,7 +19,7 @@ final class BusinessProfileController extends Controller
         $validated = $request->validate([
             'business_name' => ['sometimes', 'required', 'string', 'max:160'],
             'industry' => ['nullable', 'string', 'max:120'],
-            'description' => ['nullable', 'string', 'max:5000'],
+            'description' => ['nullable', 'string', 'max:15000'],
             'website' => ['nullable', 'url:http,https', 'max:500'],
             'phone' => ['nullable', 'string', 'max:80'],
             'city' => ['nullable', 'string', 'max:120'],
@@ -27,7 +27,7 @@ final class BusinessProfileController extends Controller
             'languages.*' => ['string', 'max:12'],
             'goals' => ['nullable', 'array', 'max:20'],
             'goals.*' => ['string', 'max:100'],
-            'brand_tone' => ['nullable', 'string', 'max:1000'],
+            'brand_tone' => ['nullable', 'string', 'max:15000'],
         ]);
 
         $profile = $tenant->businessProfile()->updateOrCreate(['tenant_id' => $tenant->id], $validated);
