@@ -21,6 +21,7 @@ final class ResolveTenantSmmCapabilities
         $usableReelSources = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
+            ->where('ai_enabled', true)
             ->where('asset_type', 'video')
             ->whereNotNull('duration_ms')
             ->where('duration_ms', '>=', 5000)
