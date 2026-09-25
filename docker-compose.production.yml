@@ -23,7 +23,7 @@ services:
     build: {context: ., dockerfile: Dockerfile}
     restart: unless-stopped
     env_file: .env
-    command: php artisan queue:work redis --sleep=2 --tries=3 --timeout=600 --max-time=3600
+    command: php artisan queue:work redis --sleep=2 --tries=3 --timeout=1200 --max-time=3600
     depends_on:
       mysql: {condition: service_healthy}
       redis: {condition: service_healthy}
