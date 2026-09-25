@@ -30,6 +30,9 @@ final class Tenant extends Model
     public function contentFingerprints(): HasMany { return $this->hasMany(SocialContentFingerprint::class); }
     public function audienceSignals(): HasMany { return $this->hasMany(SocialAudienceSignal::class); }
     public function agentDecisions(): HasMany { return $this->hasMany(SocialAgentDecision::class); }
+    public function trendSignals(): HasMany { return $this->hasMany(SocialTrendSignal::class); }
+    public function campaignPlans(): HasMany { return $this->hasMany(SocialCampaignPlan::class); }
+    public function campaignItems(): HasMany { return $this->hasMany(SocialCampaignItem::class); }
     public function calendarPlans(): HasMany { return $this->hasMany(SocialContentCalendarPlan::class); }
     public function visualGenerationRuns(): HasMany { return $this->hasMany(SocialVisualGenerationRun::class); }
     public function visualAssets(): HasMany { return $this->hasMany(SocialVisualAsset::class); }
