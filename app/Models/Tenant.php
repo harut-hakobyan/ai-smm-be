@@ -12,10 +12,12 @@ final class Tenant extends Model
     protected $fillable = ['name', 'slug', 'status', 'timezone'];
 
     public function getRouteKeyName(): string { return 'slug'; }
+
     public function users(): BelongsToMany
     {
         return $this->belongsToMany(User::class)->withPivot('role')->withTimestamps();
     }
+
     public function businessProfile(): HasOne { return $this->hasOne(BusinessProfile::class); }
     public function businessKnowledgeItems(): HasMany { return $this->hasMany(BusinessKnowledgeItem::class); }
     public function settings(): HasOne { return $this->hasOne(TenantSetting::class); }
@@ -25,6 +27,9 @@ final class Tenant extends Model
     public function directorRuns(): HasMany { return $this->hasMany(SmmDirectorRun::class); }
     public function contentGenerationRuns(): HasMany { return $this->hasMany(SocialContentGenerationRun::class); }
     public function contentDrafts(): HasMany { return $this->hasMany(SocialContentDraft::class); }
+    public function contentFingerprints(): HasMany { return $this->hasMany(SocialContentFingerprint::class); }
+    public function audienceSignals(): HasMany { return $this->hasMany(SocialAudienceSignal::class); }
+    public function agentDecisions(): HasMany { return $this->hasMany(SocialAgentDecision::class); }
     public function calendarPlans(): HasMany { return $this->hasMany(SocialContentCalendarPlan::class); }
     public function visualGenerationRuns(): HasMany { return $this->hasMany(SocialVisualGenerationRun::class); }
     public function visualAssets(): HasMany { return $this->hasMany(SocialVisualAsset::class); }
