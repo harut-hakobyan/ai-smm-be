@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\ContentDraftController;
 use App\Http\Controllers\Api\V1\DataDeletionRequestController;
 use App\Http\Controllers\Api\V1\ConversationIntelligenceController;
+use App\Http\Controllers\Api\V1\ConversationReplyController;
 use App\Http\Controllers\Api\V1\ContentCalendarController;
 use App\Http\Controllers\Api\V1\VisualAssetController;
 use App\Http\Controllers\Api\V1\InstagramOAuthController;
@@ -74,6 +75,10 @@ Route::prefix('v1')->group(function (): void {
             Route::post('approval-queue/{calendarItem}/reject', [ApprovalQueueController::class, 'reject']);
             Route::get('publisher', [PublisherController::class, 'index']);
             Route::get('conversation-intelligence', [ConversationIntelligenceController::class, 'index']);
+            Route::post(
+                'conversation-intelligence/{inboundEvent}/reply/send',
+                [ConversationReplyController::class, 'send'],
+            )->middleware('throttle:20,1');
             Route::post('publisher/{publication}/retry', [PublisherController::class, 'retry']);
 
             Route::get('social-connections', [SocialConnectionController::class, 'index']);

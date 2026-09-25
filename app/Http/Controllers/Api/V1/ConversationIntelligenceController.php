@@ -30,7 +30,7 @@ final class ConversationIntelligenceController extends Controller
 
         $events = SocialInboundEvent::query()
             ->where('tenant_id', $tenant->id)
-            ->with(['signal', 'replyDraft'])
+            ->with(['signal', 'replyDraft', 'replySend.approvedBy'])
             ->latest('received_at')
             ->limit(30)
             ->get();
@@ -39,6 +39,12 @@ final class ConversationIntelligenceController extends Controller
             'data' => [
                 'enabled' => $settings?->conversation_intelligence_enabled === true,
                 'reply_drafts_enabled' => $settings?->reply_drafts_enabled === true,
+                'reply_sending' => [
+                    'global_enabled' => (bool) config('social.reply_send_enabled'),
+                    'tenant_enabled' => $settings?->reply_sending_enabled === true,
+                    'active' => (bool) config('social.reply_send_enabled')
+                        && $settings?->reply_sending_enabled === true,
+                ],
                 'auto_reply_enabled' => false,
                 'webhook' => [
                     'callback_url' => rtrim((string) config('app.url'), '/').
@@ -110,6 +116,20 @@ final class ConversationIntelligenceController extends Controller
                             'safety_flags' => $event->replyDraft->safety_flags ?? [],
                             'generated_at' => $event->replyDraft->generated_at?->toIso8601String(),
                         ] : null,
+                        'reply_send' => $event->replySend ? [
+                            'id' => $event->replySend->id,
+                            'status' => $event->replySend->status,
+                            'channel' => $event->replySend->channel,
+                            'body' => $event->replySend->body_snapshot,
+                            'attempt_count' => $event->replySend->attempt_count,
+                            'external_reply_id' => $event->replySend->external_reply_id,
+                            'last_error' => $event->replySend->last_error,
+                            'sent_at' => $event->replySend->sent_at?->toIso8601String(),
+                            'approved_by' => $event->replySend->approvedBy ? [
+                                'id' => $event->replySend->approvedBy->id,
+                                'name' => $event->replySend->approvedBy->name,
+                            ] : null,
+                        ] : null,
                     ])
                     ->values()
                     ->all(),
@@ -119,6 +139,8 @@ final class ConversationIntelligenceController extends Controller
                     'sender_identity_sent_to_ai' => false,
                     'raw_messages_used_by_director' => false,
                     'auto_reply' => false,
+                    'human_send_requires_click' => true,
+                    'uncertain_sends_auto_retry' => false,
                 ],
             ],
         ]);
