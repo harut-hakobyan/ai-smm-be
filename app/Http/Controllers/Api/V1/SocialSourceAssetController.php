@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\AnalyzeTenantSourceVideoJob;
 use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -108,6 +109,13 @@ final class SocialSourceAssetController extends Controller
                     'original_extension' => $file->getClientOriginalExtension(),
                 ],
             ]);
+
+            if ($asset->asset_type === 'video') {
+                AnalyzeTenantSourceVideoJob::dispatch(
+                    (int) $tenant->id,
+                    (int) $asset->id,
+                );
+            }
 
             return response()->json(['data' => $this->row($asset)], 201);
         } catch (\Throwable $exception) {
