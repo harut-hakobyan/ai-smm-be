@@ -56,6 +56,7 @@ final class PublishInstagramPublicationJob implements ShouldQueue
             if ($fresh->attempt_count >= 7) {
                 if ($fresh->status === 'reconcile_required') {
                     $fresh->forceFill([
+                        'status' => 'reconcile_manual',
                         'next_attempt_at' => null,
                         'last_error' => mb_substr(
                             'Automatic reconciliation limit reached: '.$exception->getMessage(),
