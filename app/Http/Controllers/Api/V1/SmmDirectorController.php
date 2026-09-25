@@ -13,7 +13,12 @@ use Illuminate\Http\Request;
 
 final class SmmDirectorController extends Controller
 {
-    public function show(Tenant $tenant): JsonResponse
+    public function show(
+        Tenant $tenant,
+        \App\Services\Social\BuildTenantAgentHealth $agentHealth,
+        \App\Services\Social\BuildTenantAudienceIntelligence $audience,
+        \App\Services\Social\TenantContentFatigue $fatigue,
+    ): JsonResponse
     {
         $latest = SmmDirectorRun::query()
             ->where('tenant_id', $tenant->id)
@@ -45,10 +50,17 @@ final class SmmDirectorController extends Controller
                         ->count(),
                     'last_refreshed_at' => (clone $patterns)->max('refreshed_at'),
                 ],
+                'intelligence' => [
+                    'audience' => $audience->forPlanner($tenant),
+                    'content_fatigue' => $fatigue->forPlanner($tenant),
+                    'agent_health' => $agentHealth->build($tenant),
+                ],
                 'agents' => [
                     ['name' => 'SMM Director', 'status' => 'installed', 'mode' => 'shadow'],
                     ['name' => 'Strategist', 'status' => 'installed', 'mode' => 'director_strategy'],
                     ['name' => 'Learning', 'status' => 'installed', 'mode' => 'performance_patterns'],
+                    ['name' => 'Audience Intelligence', 'status' => 'installed', 'mode' => 'content_performance_patterns'],
+                    ['name' => 'Content Fatigue', 'status' => 'installed', 'mode' => 'cross_language_semantic_memory'],
                     ['name' => 'Conversation Intelligence', 'status' => 'installed', 'mode' => 'inbound_analysis'],
                     ['name' => 'Creator', 'status' => 'installed', 'mode' => 'draft_only'],
                     ['name' => 'Critic', 'status' => 'installed', 'mode' => 'quality_gate'],
