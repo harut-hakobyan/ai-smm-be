@@ -10,6 +10,15 @@ return [
             'model' => env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             'timeout_seconds' => (int) env('SOCIAL_SMM_DIRECTOR_TIMEOUT_SECONDS', 180),
         ],
+        'reels' => [
+            'intelligence_enabled' => (bool) env('SOCIAL_REEL_INTELLIGENCE_ENABLED', true),
+            'intelligence_model' => env(
+                'SOCIAL_REEL_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'learning_window_days' => (int) env('SOCIAL_REEL_LEARNING_WINDOW_DAYS', 120),
+            'target_seconds' => (int) env('SOCIAL_REEL_TARGET_SECONDS', 15),
+        ],
         'trends' => [
             'enabled' => (bool) env('SOCIAL_TREND_INTELLIGENCE_ENABLED', false),
             'model' => env(
