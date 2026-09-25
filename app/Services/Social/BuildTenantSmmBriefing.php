@@ -20,6 +20,7 @@ final class BuildTenantSmmBriefing
         private readonly BuildTenantContentFatigue $fatigue,
         private readonly BuildTenantVisualIntelligence $visualIntelligence,
         private readonly BuildTenantSeasonalityIntelligence $seasonality,
+        private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
         private readonly BuildTenantAgentHealth $agentHealth,
     ) {}
 
@@ -86,6 +87,7 @@ final class BuildTenantSmmBriefing
         $contentFatigue = $this->fatigue->build($tenant, min(90, max(30, $days)));
         $visualIntelligence = $this->visualIntelligence->build($tenant, max(60, $days));
         $seasonalityIntelligence = $this->seasonality->build($tenant, 365, 3);
+        $scheduleIntelligence = $this->scheduleIntelligence->build($tenant, max(60, $days));
         $agentHealth = $this->agentHealth->build($tenant, 30);
 
         $activeExperiment = SocialExperiment::query()
@@ -264,6 +266,7 @@ final class BuildTenantSmmBriefing
             'content_fatigue' => $contentFatigue,
             'visual_intelligence' => $visualIntelligence,
             'seasonality_intelligence' => $seasonalityIntelligence,
+            'schedule_intelligence' => $scheduleIntelligence,
             'experiment_intelligence' => $experimentIntelligence,
             'agent_health' => $agentHealth,
             'recent_content' => $media->take(24)->map(
