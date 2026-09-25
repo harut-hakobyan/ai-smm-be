@@ -28,21 +28,11 @@ final class StartTenantAutopilot
             );
         }
 
-        $requiredStages = [
-            'instagram_sync',
-            'director',
-            'creator',
-            'critic',
-            'visual_creator',
-            'visual_critic',
-        ];
-
-        $missingStages = collect($requiredStages)
-            ->reject(static fn (string $stage): bool =>
-                ($resolved['stages'][$stage] ?? false) === true
-            )
-            ->values()
-            ->all();
+        $missingStages = array_values(array_filter(
+            $resolved['missing_autopilot_stages'] ?? [],
+            static fn (mixed $stage): bool =>
+                is_string($stage) && $stage !== '',
+        ));
 
         if ($missingStages !== []) {
             throw new RuntimeException(
