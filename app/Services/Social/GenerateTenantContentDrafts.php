@@ -9,6 +9,7 @@ use App\Models\SocialContentDraft;
 use App\Models\SocialCampaignPlan;
 use App\Models\SocialContentGenerationRun;
 use App\Models\SocialMediaItem;
+use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use App\Services\OpenAI\OpenAiStructuredResponsesClient;
 use Illuminate\Support\Collection;
@@ -101,6 +102,30 @@ final class GenerateTenantContentDrafts
         if (count($directions) < 3 || count($directions) > 7) {
             throw new RuntimeException('Creator requires between three and seven content directions.');
         }
+
+        $reelGenerationAvailable = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->where('asset_type', 'video')
+            ->whereNotNull('duration_ms')
+            ->where('duration_ms', '>=', 5000)
+            ->exists();
+
+        $allowedContentTypes = $reelGenerationAvailable
+            ? ['photo', 'reel']
+            : ['photo'];
+
+        foreach ($directions as $direction) {
+            $contentType = (string) ($direction['content_type'] ?? 'photo');
+
+            if (! in_array($contentType, $allowedContentTypes, true)) {
+                throw new RuntimeException(
+                    'Creator received a content type that the current execution pipeline cannot generate: '
+                    .$contentType.'. Allowed: '.implode(', ', $allowedContentTypes).'.',
+                );
+            }
+        }
+
         $profile = $tenant->businessProfile()->first();
 
         if (! $profile) {
@@ -194,6 +219,11 @@ final class GenerateTenantContentDrafts
                     ->values()
                     ->all(),
                 'recent_caption_samples_for_repetition_avoidance' => $recentCaptions,
+                'execution_constraints' => [
+                    'allowed_content_types' => $allowedContentTypes,
+                    'reel_generation_available' => $reelGenerationAvailable,
+                    'carousel_generation_available' => false,
+                ],
                 'rules' => [
                     'draft_only' => true,
                     'publishing_allowed' => false,
@@ -410,6 +440,9 @@ The supplied business_facts object is the ONLY factual authority. Campaign direc
 
 Requirements:
 - Respect each direction's requested content type, funnel stage, angle, audience, language, content role and hook direction.
+- The requested content type has already been validated against execution_constraints. Never change it to another format.
+- Reel drafts are only possible when execution_constraints.reel_generation_available is true.
+- Carousel generation is unavailable while execution_constraints.carousel_generation_available is false.
 - Never invent products, services, prices, discounts, dates, availability, locations, features, statistics, testimonials, reviews, awards, opening hours, guarantees, urgency or operational claims.
 - If a proposed strategy would require an unsupported fact, write around it conservatively.
 - Make the hook specific and scroll-stopping without clickbait.
