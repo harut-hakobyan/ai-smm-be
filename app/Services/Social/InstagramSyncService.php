@@ -6,6 +6,7 @@ namespace App\Services\Social;
 use App\Models\SocialConnection;
 use App\Models\SocialMediaInsightSnapshot;
 use App\Models\SocialMediaItem;
+use App\Models\SocialPublication;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -80,6 +81,23 @@ final class InstagramSyncService
                         'raw_payload' => $item,
                     ],
                 );
+
+                SocialPublication::query()
+                    ->where('tenant_id', $connection->tenant_id)
+                    ->where('social_connection_id', $connection->id)
+                    ->where('instagram_media_id', $media->external_id)
+                    ->where(function ($query) use ($media): void {
+                        $query
+                            ->whereNull('social_media_item_id')
+                            ->orWhere(
+                                'social_media_item_id',
+                                '!=',
+                                $media->id,
+                            );
+                    })
+                    ->update([
+                        'social_media_item_id' => $media->id,
+                    ]);
 
                 $syncedMedia++;
 
