@@ -198,7 +198,7 @@ final class AnalyzeTenantSourceVideo
                         ? $decoded['business_entities']
                         : [],
                 )
-                    ->filter('is_array')
+                    ->filter(static fn ($value): bool => is_array($value))
                     ->map(static fn (array $entity): array => [
                         'category' => Str::limit(trim((string) ($entity['category'] ?? 'other')), 60, ''),
                         'name' => Str::limit(trim((string) ($entity['name'] ?? '')), 120, ''),
@@ -223,7 +223,7 @@ final class AnalyzeTenantSourceVideo
                         ? $decoded['business_attributes']
                         : [],
                 )
-                    ->filter('is_array')
+                    ->filter(static fn ($value): bool => is_array($value))
                     ->map(static fn (array $attribute): array => [
                         'key' => Str::limit(trim((string) ($attribute['key'] ?? '')), 80, ''),
                         'value' => Str::limit(trim((string) ($attribute['value'] ?? '')), 180, ''),
