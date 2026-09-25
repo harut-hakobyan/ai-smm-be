@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\InstagramPublishAssetController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
+use App\Http\Controllers\Api\V1\SocialIntelligenceController;
 use App\Http\Controllers\Api\V1\PublisherController;
 use App\Http\Controllers\Api\V1\SmmDirectorController;
 use App\Http\Controllers\Api\V1\TenantController;
@@ -68,6 +69,7 @@ Route::prefix('v1')->group(function (): void {
             Route::put('settings', [TenantSettingsController::class, 'update']);
 
             Route::get('director', [SmmDirectorController::class, 'show']);
+            Route::get('intelligence', [SocialIntelligenceController::class, 'show']);
             Route::post('director/run', [SmmDirectorController::class, 'run']);
             Route::get('content-drafts', [ContentDraftController::class, 'index']);
             Route::post('content-drafts/generate', [ContentDraftController::class, 'generate']);
