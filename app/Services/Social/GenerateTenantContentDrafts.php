@@ -19,6 +19,8 @@ final class GenerateTenantContentDrafts
 {
     public function __construct(
         private readonly OpenAiStructuredResponsesClient $openai,
+        private readonly BuildTenantContentFatigue $fatigue,
+        private readonly BuildTenantAudienceIntelligence $audience,
     ) {
     }
 
@@ -85,6 +87,15 @@ final class GenerateTenantContentDrafts
             )->values()->all(),
         ];
 
+        $fatigueAssessments = collect($recommendations)
+            ->map(fn (array $recommendation): array =>
+                $this->fatigue->assessRecommendation($tenant, $recommendation)
+            )
+            ->values()
+            ->all();
+
+        $audienceIntelligence = $this->audience->build($tenant, 120);
+
         $recentCaptions = SocialMediaItem::query()
             ->where('tenant_id', $tenant->id)
             ->where('platform', 'instagram')
@@ -106,6 +117,8 @@ final class GenerateTenantContentDrafts
                 'director_summary' => $result['summary'] ?? null,
                 'director_priorities' => $result['priorities'] ?? [],
                 'recommendations' => $recommendations,
+                'fatigue_assessments' => $fatigueAssessments,
+                'audience_intelligence' => $audienceIntelligence,
                 'recent_caption_samples_for_repetition_avoidance' => $recentCaptions,
                 'rules' => [
                     'draft_only' => true,
@@ -144,6 +157,8 @@ final class GenerateTenantContentDrafts
             $generationRun,
             $recommendations,
             $business,
+            $fatigueAssessments,
+            $audienceIntelligence,
             $recentCaptions,
             $byIndex,
         ): Collection {
@@ -210,6 +225,8 @@ final class GenerateTenantContentDrafts
                         'director_run_id' => $directorRun->id,
                         'director_recommendation_index' => $index,
                         'director_recommendation' => $recommendation,
+                        'fatigue_assessment' => $fatigueAssessments[$index] ?? null,
+                        'audience_intelligence' => $audienceIntelligence,
                         'recent_caption_samples' => $recentCaptions,
                         'generated_at' => now()->toIso8601String(),
                         'shadow_mode' => true,
@@ -289,6 +306,9 @@ Requirements:
 - Hashtags must start with #, contain no spaces, and must not invent places/products.
 - visual_brief is a proposed creative concept only. Never claim the business already owns specific footage or photography.
 - Avoid repeating phrases and hooks visible in recent_caption_samples.
+- fatigue_assessments describe similarity to recent tenant content. If a recommendation has high fatigue, preserve its strategic goal but materially diversify the hook, angle expression, structure and creative treatment. Medium fatigue requires deliberate freshness.
+- audience_intelligence contains measured content-performance patterns only. Prefer reliable patterns when they fit the recommendation; provisional patterns are experiments, never proven truths.
+- Never infer demographic or sensitive attributes from audience intelligence.
 - This is DRAFT-ONLY shadow mode. Do not publish, schedule or claim execution.
 PROMPT;
     }
