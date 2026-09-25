@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 
 final class ResolveTenantSmmCapabilities
@@ -16,6 +17,15 @@ final class ResolveTenantSmmCapabilities
         );
 
         $openAiConfigured = filled(config('social.openai.api_key'));
+
+        $usableReelSources = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->where('asset_type', 'video')
+            ->whereNotNull('duration_ms')
+            ->where('duration_ms', '>=', 5000)
+            ->count();
+
         $autopilotEnabled = $settings->autopilot_enabled === true;
         $approvalMode = (string) ($settings->approval_mode ?: 'approval_required');
 
@@ -68,6 +78,15 @@ final class ResolveTenantSmmCapabilities
             'global_publishing_enabled' => $globalPublishing,
             'tenant_publishing_enabled' => $tenantPublishing,
             'openai_configured' => $openAiConfigured,
+            'content_generation' => [
+                'photo_generation_available' => true,
+                'reel_generation_available' => $usableReelSources > 0,
+                'usable_reel_sources' => $usableReelSources,
+                'carousel_generation_available' => false,
+                'generatable_content_types' => $usableReelSources > 0
+                    ? ['photo', 'reel']
+                    : ['photo'],
+            ],
             'instagram' => [
                 'connected' => $instagramConnected,
                 'username' => $connection?->username,
