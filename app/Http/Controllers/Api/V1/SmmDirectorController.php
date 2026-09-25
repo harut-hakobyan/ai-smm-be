@@ -1,0 +1,118 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Jobs\RunSmmDirectorJob;
+use App\Models\SmmDirectorRun;
+use App\Models\SocialLearningPattern;
+use App\Models\Tenant;
+use App\Services\Social\RefreshSocialLearningPatterns;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class SmmDirectorController extends Controller
+{
+    public function show(Tenant $tenant): JsonResponse
+    {
+        $latest = SmmDirectorRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->latest('id')
+            ->first();
+
+        $runs = SmmDirectorRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->latest('id')
+            ->limit(5)
+            ->get();
+
+        $patterns = SocialLearningPattern::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('platform', 'instagram');
+
+        return response()->json([
+            'data' => [
+                'shadow_mode' => true,
+                'configured' => filled(config('social.openai.api_key')),
+                'enabled' => config('social.openai.director.enabled') === true,
+                'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
+                'latest_run' => $latest,
+                'recent_runs' => $runs,
+                'learning' => [
+                    'patterns' => (clone $patterns)->count(),
+                    'reliable_patterns' => (clone $patterns)
+                        ->whereIn('confidence', ['medium', 'high'])
+                        ->count(),
+                    'last_refreshed_at' => (clone $patterns)->max('refreshed_at'),
+                ],
+                'agents' => [
+                    ['name' => 'SMM Director', 'status' => 'installed', 'mode' => 'shadow'],
+                    ['name' => 'Strategist', 'status' => 'installed', 'mode' => 'director_strategy'],
+                    ['name' => 'Learning', 'status' => 'installed', 'mode' => 'performance_patterns'],
+                    ['name' => 'Creator', 'status' => 'pending', 'mode' => null],
+                    ['name' => 'Critic', 'status' => 'pending', 'mode' => null],
+                    ['name' => 'Publisher', 'status' => 'disabled', 'mode' => 'safety_lock'],
+                ],
+            ],
+        ]);
+    }
+
+    public function run(
+        Request $request,
+        Tenant $tenant,
+        RefreshSocialLearningPatterns $learning,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        abort_unless(filled(config('social.openai.api_key')), 422, 'OpenAI API key is not configured.');
+        abort_unless(config('social.openai.director.enabled') === true, 422, 'SMM Director is disabled.');
+
+        $hasInstagram = $tenant->socialConnections()
+            ->where('platform', 'instagram')
+            ->where('status', 'active')
+            ->exists();
+
+        abort_unless($hasInstagram, 422, 'Connect Instagram before running the Director.');
+
+        $learning->refresh($tenant);
+
+        $running = SmmDirectorRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('status', ['queued', 'starting', 'running'])
+            ->latest('id')
+            ->first();
+
+        if ($running) {
+            return response()->json(['data' => $running], 202);
+        }
+
+        $run = SmmDirectorRun::query()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'queued',
+            'request' => [
+                'trigger' => 'dashboard',
+                'triggered_by_user_id' => $request->user()?->id,
+                'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
+                'shadow_mode' => true,
+            ],
+        ]);
+
+        RunSmmDirectorJob::dispatch((int) $tenant->id, (int) $run->id);
+
+        return response()->json(['data' => $run], 202);
+    }
+
+    private function ensureCanManage(Request $request, Tenant $tenant): void
+    {
+        $membership = $request->user()
+            ->tenants()
+            ->whereKey($tenant->id)
+            ->first();
+
+        abort_unless(
+            in_array($membership?->pivot?->role, ['owner', 'admin'], true),
+            403,
+        );
+    }
+}
