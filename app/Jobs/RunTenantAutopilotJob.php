@@ -6,6 +6,7 @@ namespace App\Jobs;
 use App\Models\SmmDirectorRun;
 use App\Models\SocialAutopilotRun;
 use App\Models\SocialAutopilotStep;
+use App\Models\SocialCampaignPlan;
 use App\Models\SocialConnection;
 use App\Models\SocialContentCalendarPlan;
 use App\Models\SocialContentGenerationRun;
@@ -359,7 +360,13 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'director_run_id',
         );
 
-        $plan = $planner->plan($tenant, $directorRunId);
+        $plan = SocialCampaignPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('smm_director_run_id', $directorRunId)
+            ->where('status', 'active')
+            ->latest('id')
+            ->first()
+            ?? $planner->plan($tenant, $directorRunId);
 
         if ((int) $plan->smm_director_run_id !== $directorRunId) {
             throw new RuntimeException(
@@ -470,12 +477,19 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'generation_run_id',
         );
 
-        $plan = $planner->plan(
-            $tenant,
-            true,
-            $expectedDirector,
-            $expectedGeneration,
-        );
+        $plan = SocialContentCalendarPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('smm_director_run_id', $expectedDirector)
+            ->where('generation_run_id', $expectedGeneration)
+            ->where('status', 'active')
+            ->latest('id')
+            ->first()
+            ?? $planner->plan(
+                $tenant,
+                true,
+                $expectedDirector,
+                $expectedGeneration,
+            );
 
         if ((int) $plan->smm_director_run_id !== $expectedDirector
             || (int) $plan->generation_run_id !== $expectedGeneration) {
