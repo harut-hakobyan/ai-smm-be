@@ -19,6 +19,7 @@ final class GenerateTenantContentDrafts
 {
     public function __construct(
         private readonly OpenAiStructuredResponsesClient $openai,
+        private readonly TenantContentFatigue $fatigue,
     ) {
     }
 
@@ -97,6 +98,8 @@ final class GenerateTenantContentDrafts
             ->values()
             ->all();
 
+        $fatigueContext = $this->fatigue->forPlanner($tenant);
+
         $decoded = $this->openai->generate(
             'tenant_social_drafts',
             $this->schema(),
@@ -107,6 +110,7 @@ final class GenerateTenantContentDrafts
                 'director_priorities' => $result['priorities'] ?? [],
                 'recommendations' => $recommendations,
                 'recent_caption_samples_for_repetition_avoidance' => $recentCaptions,
+                'content_fatigue' => $fatigueContext,
                 'rules' => [
                     'draft_only' => true,
                     'publishing_allowed' => false,
@@ -145,6 +149,7 @@ final class GenerateTenantContentDrafts
             $recommendations,
             $business,
             $recentCaptions,
+            $fatigueContext,
             $byIndex,
         ): Collection {
             $created = collect();
@@ -211,6 +216,19 @@ final class GenerateTenantContentDrafts
                         'director_recommendation_index' => $index,
                         'director_recommendation' => $recommendation,
                         'recent_caption_samples' => $recentCaptions,
+                        'content_fatigue_snapshot' => $fatigueContext,
+                        'semantic_fingerprint' => [
+                            'theme' => $this->nullableText(
+                                $draft['theme'] ?? $recommendation['content_pillar'] ?? null,
+                                191,
+                            ),
+                            'angle_family' => $this->nullableText($draft['angle_family'] ?? null, 191),
+                            'hook_family' => $this->nullableText($draft['hook_family'] ?? null, 64),
+                            'benefit_family' => $this->nullableText($draft['benefit_family'] ?? null, 191),
+                            'cta_family' => $this->nullableText($draft['cta_family'] ?? null, 64),
+                            'semantic_summary' => $this->nullableText($draft['semantic_summary'] ?? null, 600),
+                            'semantic_tags' => $this->semanticTags($draft['semantic_tags'] ?? []),
+                        ],
                         'generated_at' => now()->toIso8601String(),
                         'shadow_mode' => true,
                     ],
@@ -251,6 +269,23 @@ final class GenerateTenantContentDrafts
                                 'items' => ['type' => 'string'],
                             ],
                             'visual_brief' => ['type' => 'string'],
+                            'theme' => ['type' => 'string'],
+                            'angle_family' => ['type' => 'string'],
+                            'hook_family' => [
+                                'type' => 'string',
+                                'enum' => ['question', 'list', 'how_to', 'story', 'benefit', 'contrast', 'proof', 'aspiration', 'statement', 'other'],
+                            ],
+                            'benefit_family' => ['type' => 'string'],
+                            'cta_family' => [
+                                'type' => 'string',
+                                'enum' => ['book', 'contact', 'save', 'share', 'discover', 'none', 'other'],
+                            ],
+                            'semantic_summary' => ['type' => 'string'],
+                            'semantic_tags' => [
+                                'type' => 'array',
+                                'maxItems' => 10,
+                                'items' => ['type' => 'string'],
+                            ],
                         ],
                         'required' => [
                             'recommendation_index',
@@ -260,6 +295,13 @@ final class GenerateTenantContentDrafts
                             'cta',
                             'hashtags',
                             'visual_brief',
+                            'theme',
+                            'angle_family',
+                            'hook_family',
+                            'benefit_family',
+                            'cta_family',
+                            'semantic_summary',
+                            'semantic_tags',
                         ],
                         'additionalProperties' => false,
                     ],
@@ -289,6 +331,9 @@ Requirements:
 - Hashtags must start with #, contain no spaces, and must not invent places/products.
 - visual_brief is a proposed creative concept only. Never claim the business already owns specific footage or photography.
 - Avoid repeating phrases and hooks visible in recent_caption_samples.
+- Use content_fatigue as memory of recently approved concepts. High/repeated themes and angles must be diversified, not merely paraphrased.
+- Return a semantic fingerprint for each draft. theme, angle_family, benefit_family and semantic_tags must use short canonical ENGLISH concepts even when the customer-facing draft is another language. semantic_tags should describe meaning, not wording.
+- hook_family and cta_family must use the supplied enums and describe the mechanism of the actual draft.
 - This is DRAFT-ONLY shadow mode. Do not publish, schedule or claim execution.
 PROMPT;
     }
@@ -309,6 +354,22 @@ PROMPT;
         }
 
         return mb_substr(trim($value), 0, $limit);
+    }
+
+    /** @return list<string> */
+    private function semanticTags(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return collect($value)
+            ->filter(static fn ($tag): bool => is_string($tag) && trim($tag) !== '')
+            ->map(static fn (string $tag): string => mb_substr(mb_strtolower(trim($tag)), 0, 80))
+            ->unique()
+            ->take(10)
+            ->values()
+            ->all();
     }
 
     /** @return list<string> */
