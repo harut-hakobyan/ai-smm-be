@@ -130,7 +130,7 @@ final class CarouselPublishingTest extends TestCase
             )->pluck('container_id')->values()->all(),
         );
 
-        Http::assertSentCount(14);
+        Http::assertSentCount(12);
     }
 
     public function test_signed_publish_asset_allows_manifest_child_and_rejects_unrelated_visual(): void
