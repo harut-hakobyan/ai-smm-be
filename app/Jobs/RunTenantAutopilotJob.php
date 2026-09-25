@@ -198,7 +198,12 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $resolved,
                 $director,
             ),
-            'campaign' => $this->runCampaign($tenant, $resolved, $campaignPlanner),
+            'campaign' => $this->runCampaign(
+                $tenant,
+                $run,
+                $resolved,
+                $campaignPlanner,
+            ),
             'creator_critic' => $this->runCreatorCritic(
                 $tenant,
                 $run,
@@ -335,6 +340,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
     /** @param array<string,mixed> $resolved @return array<string,mixed> */
     private function runCampaign(
         Tenant $tenant,
+        SocialAutopilotRun $autopilotRun,
         array $resolved,
         PlanTenantSocialCampaign $planner,
     ): array {
