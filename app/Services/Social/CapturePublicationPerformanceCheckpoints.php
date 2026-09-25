@@ -185,7 +185,7 @@ final class CapturePublicationPerformanceCheckpoints
             ->get();
 
         return $snapshots
-            ->sortBy(static fn (SocialMediaInsightSnapshot $snapshot): int =>
+            ->sortBy(static fn (SocialMediaInsightSnapshot $snapshot): float =>
                 abs($snapshot->snapshot_hour->diffInSeconds($targetAt, false))
             )
             ->first();
