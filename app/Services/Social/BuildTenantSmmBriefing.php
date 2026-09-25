@@ -105,6 +105,7 @@ final class BuildTenantSmmBriefing
         $sourceAssets = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
+            ->where('ai_enabled', true)
             ->latest('id')
             ->limit(200)
             ->get();
@@ -134,6 +135,46 @@ final class BuildTenantSmmBriefing
                     return is_array($metadata['video_profile'] ?? null);
                 })
                 ->count(),
+            'analyzed_images' => $sourceAssets
+                ->where('asset_type', 'image')
+                ->filter(static function (SocialSourceAsset $asset): bool {
+                    $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+
+                    return is_array($metadata['image_profile'] ?? null);
+                })
+                ->count(),
+            'recent_image_examples' => $sourceAssets
+                ->where('asset_type', 'image')
+                ->filter(static function (SocialSourceAsset $asset): bool {
+                    $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+
+                    return is_array($metadata['image_profile'] ?? null);
+                })
+                ->take(8)
+                ->map(static function (SocialSourceAsset $asset): array {
+                    $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+                    $profile = is_array($metadata['image_profile'] ?? null)
+                        ? $metadata['image_profile']
+                        : [];
+
+                    return [
+                        'asset_id' => $asset->id,
+                        'title' => $asset->title,
+                        'alt_text' => $asset->alt_text,
+                        'orientation' => $asset->orientation,
+                        'subject_category' => $profile['subject_category'] ?? null,
+                        'composition' => $profile['composition'] ?? null,
+                        'summary' => $profile['summary'] ?? null,
+                        'tags' => $profile['tags'] ?? [],
+                        'content_opportunities' => $profile['content_opportunities'] ?? [],
+                        'suggested_formats' => $profile['suggested_formats'] ?? [],
+                        'usage_count' => (int) $asset->usage_count,
+                        'last_used_at' => $asset->last_used_at?->toIso8601String(),
+                        'profile_confidence' => $profile['confidence'] ?? null,
+                    ];
+                })
+                ->values()
+                ->all(),
             'recent_video_examples' => $usableReelSources
                 ->take(8)
                 ->map(static function (SocialSourceAsset $asset): array {
@@ -165,6 +206,8 @@ final class BuildTenantSmmBriefing
             'rules' => [
                 'reel_requires_usable_source_video' => true,
                 'source_metadata_is_descriptive_not_factual_authority' => true,
+                'prefer_relevant_real_media_before_generation' => true,
+                'avoid_recently_reused_source_media' => true,
             ],
         ];
 

@@ -16,7 +16,9 @@ final class AnalyzeTenantSourceVideo
     /** @return array<string,mixed> */
     public function analyze(SocialSourceAsset $asset, bool $force = false): array
     {
-        if ($asset->asset_type !== 'video' || $asset->status !== 'active') {
+        if ($asset->asset_type !== 'video'
+            || $asset->status !== 'active'
+            || $asset->ai_enabled !== true) {
             return ['status' => 'unsupported', 'asset_id' => $asset->id];
         }
 

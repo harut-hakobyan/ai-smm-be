@@ -30,6 +30,7 @@ final class AnalyzeTenantSourceVideosCommand extends Command
 
         $assets = SocialSourceAsset::query()
             ->where('status', 'active')
+            ->where('ai_enabled', true)
             ->where('asset_type', 'video')
             ->when(
                 $this->option('tenant'),

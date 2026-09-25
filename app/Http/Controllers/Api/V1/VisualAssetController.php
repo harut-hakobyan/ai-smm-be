@@ -159,6 +159,13 @@ final class VisualAssetController extends Controller
     /** @return array<string,mixed> */
     private function assetRow(Tenant $tenant, SocialVisualAsset $asset): array
     {
+        $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+        $sourceMediaAssetId = is_numeric($metadata['source_media_asset_id'] ?? null)
+            ? (int) $metadata['source_media_asset_id']
+            : null;
+        $realSourceMedia = ($metadata['real_source_media'] ?? false) === true
+            || $sourceMediaAssetId !== null;
+
         return [
             'id' => $asset->id,
             'tenant_id' => $asset->tenant_id,
@@ -176,6 +183,17 @@ final class VisualAssetController extends Controller
             'height' => $asset->height,
             'bytes' => $asset->bytes,
             'model' => $asset->model,
+            'origin' => $realSourceMedia ? 'source_media' : 'generated',
+            'source_media_asset_id' => $sourceMediaAssetId,
+            'source_selection_confidence' => is_string($metadata['selection_confidence'] ?? null)
+                ? $metadata['selection_confidence']
+                : null,
+            'source_selection_rationale' => is_string($metadata['selection_rationale'] ?? null)
+                ? $metadata['selection_rationale']
+                : (is_array($metadata['reel_blueprint'] ?? null)
+                    && is_string($metadata['reel_blueprint']['rationale'] ?? null)
+                        ? $metadata['reel_blueprint']['rationale']
+                        : null),
             'generated_at' => $asset->generated_at?->toIso8601String(),
             'approved_at' => $asset->approved_at?->toIso8601String(),
             'file_url' => '/api/v1/tenants/'.

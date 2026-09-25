@@ -38,6 +38,7 @@ final class AnalyzeTenantSourceVideoJob implements ShouldQueue
         $asset = SocialSourceAsset::query()
             ->where('tenant_id', $this->tenantId)
             ->where('status', 'active')
+            ->where('ai_enabled', true)
             ->where('asset_type', 'video')
             ->whereKey($this->assetId)
             ->first();

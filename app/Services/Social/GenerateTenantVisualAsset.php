@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services\Social;
 
 use App\Models\SocialContentCalendarItem;
+use App\Models\SocialSourceAsset;
 use App\Models\SocialVisualAsset;
 use App\Models\SocialVisualGenerationRun;
 use App\Models\Tenant;
@@ -12,9 +13,15 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\Process\Process;
+use Throwable;
 
 final class GenerateTenantVisualAsset
 {
+    public function __construct(
+        private readonly SelectTenantSourceImage $sourceSelector,
+    ) {}
+
     public function generate(
         Tenant $tenant,
         SocialContentCalendarItem $calendarItem,
@@ -31,6 +38,27 @@ final class GenerateTenantVisualAsset
 
         if ($draft->status !== 'approved') {
             throw new RuntimeException('Only Critic-approved drafts can produce visual assets.');
+        }
+
+        if ($supersedes === null && $draft->content_type === 'photo') {
+            $selection = $this->sourceSelector->select($tenant, $calendarItem);
+
+            if (is_array($selection)
+                && ($selection['asset'] ?? null) instanceof SocialSourceAsset) {
+                try {
+                    return $this->fromSourceImage(
+                        $tenant,
+                        $calendarItem,
+                        $generationRun,
+                        $selection['asset'],
+                        (string) ($selection['confidence'] ?? 'low'),
+                        (string) ($selection['rationale'] ?? ''),
+                    );
+                } catch (Throwable $exception) {
+                    report($exception);
+                    // Fall back to generated media rather than failing the whole visual cycle.
+                }
+            }
         }
 
         $model = (string) config('social.openai.visual.image_model', 'gpt-image-2.5-sunburst');
@@ -151,6 +179,166 @@ final class GenerateTenantVisualAsset
         } catch (\Throwable $exception) {
             $disk->delete($path);
             throw $exception;
+        }
+    }
+
+    private function fromSourceImage(
+        Tenant $tenant,
+        SocialContentCalendarItem $calendarItem,
+        SocialVisualGenerationRun $generationRun,
+        SocialSourceAsset $source,
+        string $selectionConfidence,
+        string $selectionRationale,
+    ): SocialVisualAsset {
+        $draft = $calendarItem->draft;
+        if (! $draft) {
+            throw new RuntimeException('Calendar item draft is unavailable for source-image selection.');
+        }
+
+        $sourcePath = tempnam(sys_get_temp_dir(), 'smm-source-image-');
+        $outputPath = tempnam(sys_get_temp_dir(), 'smm-source-image-out-');
+
+        if ($sourcePath === false || $outputPath === false) {
+            throw new RuntimeException('Unable to create temporary source-image files.');
+        }
+
+        @unlink($outputPath);
+        $outputPath .= '.jpg';
+
+        try {
+            $stream = Storage::disk($source->disk)->readStream($source->path);
+            if (! is_resource($stream)) {
+                throw new RuntimeException('Unable to read selected source image.');
+            }
+
+            $target = fopen($sourcePath, 'wb');
+            if (! is_resource($target)) {
+                fclose($stream);
+                throw new RuntimeException('Unable to create local source-image file.');
+            }
+
+            try {
+                stream_copy_to_stream($stream, $target);
+            } finally {
+                fclose($stream);
+                fclose($target);
+            }
+
+            [$outputWidth, $outputHeight] = match ($source->orientation) {
+                'vertical' => [1080, 1350],
+                'horizontal' => [1080, 566],
+                default => [1080, 1080],
+            };
+
+            $filter = sprintf(
+                'scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d',
+                $outputWidth,
+                $outputHeight,
+                $outputWidth,
+                $outputHeight,
+            );
+
+            $process = new Process([
+                'ffmpeg',
+                '-hide_banner',
+                '-loglevel', 'error',
+                '-i', $sourcePath,
+                '-frames:v', '1',
+                '-vf', $filter,
+                '-q:v', '2',
+                '-y',
+                $outputPath,
+            ]);
+            $process->setTimeout(60);
+            $process->run();
+
+            if (! $process->isSuccessful()
+                || ! is_file($outputPath)
+                || filesize($outputPath) < 1024) {
+                throw new RuntimeException('FFmpeg could not prepare the selected source image.');
+            }
+
+            $bytes = file_get_contents($outputPath);
+            if (! is_string($bytes) || $bytes === '') {
+                throw new RuntimeException('Prepared source image is empty.');
+            }
+
+            $imageInfo = @getimagesizefromstring($bytes);
+            if (! is_array($imageInfo)
+                || ($imageInfo[0] ?? 0) < 1
+                || ($imageInfo[1] ?? 0) < 1) {
+                throw new RuntimeException('Prepared source image is unreadable.');
+            }
+
+            $groupUuid = (string) Str::uuid();
+            $path = sprintf(
+                'tenants/%d/visuals/%s/v1.jpg',
+                $tenant->id,
+                $groupUuid,
+            );
+
+            $disk = Storage::disk('local');
+            if (! $disk->put($path, $bytes)) {
+                throw new RuntimeException('Unable to persist selected source image.');
+            }
+
+            try {
+                $visual = SocialVisualAsset::query()->create([
+                    'tenant_id' => $tenant->id,
+                    'visual_generation_run_id' => $generationRun->id,
+                    'calendar_item_id' => $calendarItem->id,
+                    'social_content_draft_id' => $draft->id,
+                    'asset_group_uuid' => $groupUuid,
+                    'supersedes_asset_id' => null,
+                    'version' => 1,
+                    'status' => 'generated',
+                    'asset_type' => 'image',
+                    'purpose' => 'post_image',
+                    'disk' => 'local',
+                    'path' => $path,
+                    'mime_type' => 'image/jpeg',
+                    'width' => (int) $imageInfo[0],
+                    'height' => (int) $imageInfo[1],
+                    'bytes' => strlen($bytes),
+                    'model' => 'tenant-source-media',
+                    'prompt_hash' => hash(
+                        'sha256',
+                        $source->uuid.'|'.$draft->id.'|'.$selectionRationale,
+                    ),
+                    'metadata' => [
+                        'content_type' => 'photo',
+                        'purpose' => 'post_image',
+                        'real_source_media' => true,
+                        'source_media_asset_id' => $source->id,
+                        'source_media_uuid' => $source->uuid,
+                        'selection_confidence' => $selectionConfidence,
+                        'selection_rationale' => mb_substr($selectionRationale, 0, 1200),
+                        'visual_brief' => $draft->visual_brief,
+                        'normalization' => [
+                            'strategy' => 'center_crop_instagram_safe_ratio',
+                            'output_width' => (int) $imageInfo[0],
+                            'output_height' => (int) $imageInfo[1],
+                        ],
+                        'shadow_mode' => true,
+                        'publishing_allowed' => false,
+                    ],
+                    'generated_at' => now(),
+                ]);
+
+                SocialSourceAsset::query()
+                    ->whereKey($source->id)
+                    ->increment('usage_count');
+
+                $source->forceFill(['last_used_at' => now()])->save();
+
+                return $visual;
+            } catch (Throwable $exception) {
+                $disk->delete($path);
+                throw $exception;
+            }
+        } finally {
+            @unlink($sourcePath);
+            @unlink($outputPath);
         }
     }
 

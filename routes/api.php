@@ -85,6 +85,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('content-calendar/plan', [ContentCalendarController::class, 'plan']);
             Route::get('source-assets', [SocialSourceAssetController::class, 'index']);
             Route::post('source-assets', [SocialSourceAssetController::class, 'store']);
+            Route::patch('source-assets/{sourceAsset}', [SocialSourceAssetController::class, 'update']);
+            Route::get('source-assets/{sourceAsset}/file', [SocialSourceAssetController::class, 'file']);
             Route::delete('source-assets/{sourceAsset}', [SocialSourceAssetController::class, 'destroy']);
             Route::get('visual-assets', [VisualAssetController::class, 'index']);
             Route::post('visual-assets/generate', [VisualAssetController::class, 'generate']);
