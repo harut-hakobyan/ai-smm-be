@@ -7,7 +7,7 @@ use App\Models\SocialContentCalendarItem;
 use App\Models\SocialVisualAsset;
 use App\Models\SocialVisualGenerationRun;
 use App\Models\Tenant;
-use App\Models\TenantMediaAsset;
+use App\Models\SocialSourceAsset;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -44,7 +44,7 @@ final class GenerateTenantReelAsset
             $revisionFeedback,
         );
 
-        $source = TenantMediaAsset::query()
+        $source = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
             ->where('kind', 'video')
@@ -220,7 +220,7 @@ final class GenerateTenantReelAsset
     }
 
     private function copyToLocal(
-        TenantMediaAsset $asset,
+        SocialSourceAsset $asset,
         string $targetPath,
     ): void {
         $stream = Storage::disk($asset->disk)->readStream($asset->path);
