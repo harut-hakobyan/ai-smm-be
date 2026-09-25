@@ -14,6 +14,10 @@ use RuntimeException;
 
 final class ManageContentApproval
 {
+    public function __construct(
+        private readonly ValidateTenantPublishableVisual $visualValidator,
+    ) {}
+
     public function approve(
         Tenant $tenant,
         SocialContentCalendarItem $calendarItem,
@@ -104,6 +108,7 @@ final class ManageContentApproval
                 $draft,
                 $visual,
                 $comment,
+                $visualBundle,
             );
 
             return $item->refresh();
@@ -229,6 +234,7 @@ final class ManageContentApproval
                         'purpose' => $visual->purpose,
                         'review_score' => $visual->review()->value('score'),
                     ],
+                    'visual_bundle' => $visualBundle,
                     'human_approval' => false,
                     'approval_mode' => 'auto_publish',
                     'autopilot' => true,
@@ -434,6 +440,7 @@ final class ManageContentApproval
         ?SocialContentDraft $draft,
         ?SocialVisualAsset $visual,
         ?string $comment,
+        array $visualBundle = [],
     ): SocialContentApprovalEvent {
         return SocialContentApprovalEvent::query()->create([
             'tenant_id' => $tenant->id,
@@ -466,6 +473,7 @@ final class ManageContentApproval
                     'purpose' => $visual->purpose,
                     'review_score' => $visual->review()->value('score'),
                 ] : null,
+                'visual_bundle' => $visualBundle,
                 'publishing_allowed' => false,
                 'human_approval' => true,
             ],
