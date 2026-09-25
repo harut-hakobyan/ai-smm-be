@@ -25,6 +25,12 @@ final class ResolveTenantSmmCapabilities
             ->where('asset_type', 'video')
             ->whereNotNull('duration_ms')
             ->where('duration_ms', '>=', 5000)
+            ->get()
+            ->filter(static function (SocialSourceAsset $asset): bool {
+                $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+
+                return is_array($metadata['video_profile'] ?? null);
+            })
             ->count();
 
         $autopilotEnabled = $settings->autopilot_enabled === true;
