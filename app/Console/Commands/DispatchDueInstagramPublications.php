@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 final class DispatchDueInstagramPublications extends Command
 {
     protected $signature = 'social:publish-due {--tenant=}';
-    protected $description = 'Dispatch due, approved Instagram photo and Reel publications when publishing switches allow it.';
+    protected $description = 'Dispatch due, approved Instagram photo, Reel and carousel publications when publishing switches allow it.';
 
     public function handle(): int
     {
@@ -64,6 +64,14 @@ final class DispatchDueInstagramPublications extends Command
                     'reel' => $visual->asset_type === 'video'
                         && $visual->purpose === 'reel'
                         && $visual->mime_type === 'video/mp4',
+                    'carousel' => $visual->asset_type === 'image'
+                        && $visual->purpose === 'carousel_cover'
+                        && $visual->mime_type === 'image/jpeg'
+                        && collect(
+                            is_array($visual->metadata)
+                                ? ($visual->metadata['carousel_asset_ids'] ?? [])
+                                : [],
+                        )->filter('is_numeric')->unique()->count() === 4,
                     default => false,
                 };
 
@@ -121,6 +129,7 @@ final class DispatchDueInstagramPublications extends Command
                         'attempt_count' => 0,
                         'next_attempt_at' => null,
                         'instagram_container_id' => null,
+                        'carousel_state' => null,
                         'instagram_media_id' => null,
                         'permalink' => null,
                         'last_error' => null,
