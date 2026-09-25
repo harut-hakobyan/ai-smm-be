@@ -298,6 +298,11 @@ final class BuildTenantSmmBriefing
                 'name' => $tenant->name,
                 'timezone' => $tenant->timezone,
             ],
+            'tenant_instructions' => [
+                'ai_smm' => $profile?->ai_instructions,
+                'priority' => 'tenant_configuration',
+                'rule' => 'Apply only when compatible with system and agent rules, factual safety, platform policy, and execution constraints.',
+            ],
             'business' => [
                 'name' => $profile?->business_name,
                 'industry' => $profile?->industry,
