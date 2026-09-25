@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services\Social;
 
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -99,6 +100,82 @@ final class InstagramOAuthService
             'expires_in' => max(1, (int) $longResponse->json('expires_in', 5184000)),
             'scopes' => config('social.instagram.scopes', []),
         ];
+    }
+
+    /** @return list<string> */
+    public function subscribeWebhooks(string $accountId, string $accessToken): array
+    {
+        $url = $this->graphUrl($accountId.'/subscribed_apps');
+        $fields = ['comments', 'messages'];
+
+        $response = $this->http()
+            ->withToken($accessToken)
+            ->asForm()
+            ->post($url, [
+                'subscribed_fields' => implode(',', $fields),
+            ]);
+
+        if (! $response->successful() || $response->json('success') !== true) {
+            throw new RuntimeException(
+                'Instagram webhook subscription failed'.$this->metaFailure($response).'.',
+            );
+        }
+
+        $verify = $this->http()
+            ->withToken($accessToken)
+            ->get($url);
+
+        if (! $verify->successful()) {
+            throw new RuntimeException(
+                'Instagram webhook subscription verification failed'.$this->metaFailure($verify).'.',
+            );
+        }
+
+        $subscribed = collect($verify->json('data', []))
+            ->flatMap(static fn ($row): array =>
+                is_array($row) && is_array($row['subscribed_fields'] ?? null)
+                    ? $row['subscribed_fields']
+                    : []
+            )
+            ->filter(static fn ($field): bool => is_string($field))
+            ->unique()
+            ->values()
+            ->all();
+
+        foreach ($fields as $field) {
+            if (! in_array($field, $subscribed, true)) {
+                throw new RuntimeException(
+                    'Instagram webhook subscription verification is missing '.$field.'.',
+                );
+            }
+        }
+
+        return $subscribed;
+    }
+
+    private function graphUrl(string $path): string
+    {
+        $base = rtrim(
+            (string) config('social.instagram.graph_base_url', 'https://graph.instagram.com'),
+            '/',
+        );
+        $version = trim((string) config('social.instagram.graph_version', ''));
+
+        return $base.'/'.($version !== '' ? trim($version, '/').'/' : '').ltrim($path, '/');
+    }
+
+    private function metaFailure(Response $response): string
+    {
+        $parts = array_values(array_filter([
+            $response->json('error.code'),
+            $response->json('error.error_subcode'),
+            is_string($response->json('error.message'))
+                ? mb_substr((string) $response->json('error.message'), 0, 300)
+                : null,
+        ], static fn ($value): bool => is_string($value) || is_int($value)));
+
+        return ' (HTTP '.$response->status().
+            ($parts !== [] ? ' / '.implode(' / ', array_map('strval', $parts)) : '').')';
     }
 
     private function http(): PendingRequest
