@@ -11,89 +11,87 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, ai-smm-prod, backend]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Upload application
-        uses: appleboy/scp-action@v1
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USERNAME }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
-          source: "app,bootstrap,config,database,docker,public,resources,routes,tests,artisan,composer.json,composer.lock,Dockerfile,docker-compose.production.yml,phpunit.xml,.dockerignore,.env.example"
-          target: "/srv/ai-smm/be"
-          overwrite: true
+      - name: Sync application to production path
+        run: |
+          set -euo pipefail
+          target=/srv/ai-smm/be
+          mkdir -p "$target"
+
+          for dir in app bootstrap config database docker public resources routes tests; do
+            mkdir -p "$target/$dir"
+            rsync -a --delete "$dir/" "$target/$dir/"
+          done
+
+          for file in artisan composer.json composer.lock Dockerfile docker-compose.production.yml phpunit.xml .dockerignore .env.example; do
+            install -m 0644 "$file" "$target/$file"
+          done
 
       - name: Deploy containers
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USERNAME }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
-          script_stop: true
-          script: |
-            set -euo pipefail
-            cd /srv/ai-smm/be
+        run: |
+          set -euo pipefail
+          cd /srv/ai-smm/be
 
-            if [ ! -f .env ]; then
-              umask 077
-              APP_KEY_VALUE="$(openssl rand -base64 32 | tr -d '\n')"
-              DB_PASSWORD_VALUE="$(openssl rand -hex 24)"
-              DB_ROOT_PASSWORD_VALUE="$(openssl rand -hex 32)"
+          if [ ! -f .env ]; then
+            umask 077
+            APP_KEY_VALUE="$(openssl rand -base64 32 | tr -d '\n')"
+            DB_PASSWORD_VALUE="$(openssl rand -hex 24)"
+            DB_ROOT_PASSWORD_VALUE="$(openssl rand -hex 32)"
 
-              {
-                echo 'APP_NAME="AI SMM"'
-                echo 'APP_ENV=production'
-                echo "APP_KEY=base64:${APP_KEY_VALUE}"
-                echo 'APP_DEBUG=false'
-                echo 'APP_URL=https://api.cardismantler.cc'
-                echo 'APP_TIMEZONE=Asia/Yerevan'
-                echo
-                echo 'FRONTEND_URL=https://app.cardismantler.cc'
-                echo 'SANCTUM_STATEFUL_DOMAINS=app.cardismantler.cc'
-                echo 'SESSION_DOMAIN=.cardismantler.cc'
-                echo 'SESSION_SECURE_COOKIE=true'
-                echo 'SESSION_SAME_SITE=lax'
-                echo 'SESSION_DRIVER=database'
-                echo
-                echo 'LOG_CHANNEL=stack'
-                echo 'LOG_STACK=stderr'
-                echo 'LOG_LEVEL=info'
-                echo
-                echo 'DB_CONNECTION=mysql'
-                echo 'DB_HOST=mysql'
-                echo 'DB_PORT=3306'
-                echo 'DB_DATABASE=ai_smm'
-                echo 'DB_USERNAME=ai_smm'
-                echo "DB_PASSWORD=${DB_PASSWORD_VALUE}"
-                echo "MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD_VALUE}"
-                echo
-                echo 'CACHE_STORE=redis'
-                echo 'QUEUE_CONNECTION=redis'
-                echo 'REDIS_CLIENT=phpredis'
-                echo 'REDIS_HOST=redis'
-                echo 'REDIS_PORT=6379'
-                echo
-                echo 'FILESYSTEM_DISK=local'
-                echo
-                echo 'SOCIAL_PUBLISH_ENABLED=false'
-                echo 'SOCIAL_REPLY_SEND_ENABLED=false'
-                echo 'OPENAI_API_KEY='
-              } > .env
+            {
+              echo 'APP_NAME="AI SMM"'
+              echo 'APP_ENV=production'
+              echo "APP_KEY=base64:${APP_KEY_VALUE}"
+              echo 'APP_DEBUG=false'
+              echo 'APP_URL=https://api.cardismantler.cc'
+              echo 'APP_TIMEZONE=Asia/Yerevan'
+              echo
+              echo 'FRONTEND_URL=https://app.cardismantler.cc'
+              echo 'SANCTUM_STATEFUL_DOMAINS=app.cardismantler.cc'
+              echo 'SESSION_DOMAIN=.cardismantler.cc'
+              echo 'SESSION_SECURE_COOKIE=true'
+              echo 'SESSION_SAME_SITE=lax'
+              echo 'SESSION_DRIVER=database'
+              echo
+              echo 'LOG_CHANNEL=stack'
+              echo 'LOG_STACK=stderr'
+              echo 'LOG_LEVEL=info'
+              echo
+              echo 'DB_CONNECTION=mysql'
+              echo 'DB_HOST=mysql'
+              echo 'DB_PORT=3306'
+              echo 'DB_DATABASE=ai_smm'
+              echo 'DB_USERNAME=ai_smm'
+              echo "DB_PASSWORD=${DB_PASSWORD_VALUE}"
+              echo "MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD_VALUE}"
+              echo
+              echo 'CACHE_STORE=redis'
+              echo 'QUEUE_CONNECTION=redis'
+              echo 'REDIS_CLIENT=phpredis'
+              echo 'REDIS_HOST=redis'
+              echo 'REDIS_PORT=6379'
+              echo
+              echo 'FILESYSTEM_DISK=local'
+              echo
+              echo 'SOCIAL_PUBLISH_ENABLED=false'
+              echo 'SOCIAL_REPLY_SEND_ENABLED=false'
+              echo 'OPENAI_API_KEY='
+            } > .env
 
-              chmod 600 .env
-              echo "Created initial production .env with generated secrets."
-            fi
+            chmod 600 .env
+            echo "Created initial production .env with generated secrets."
+          fi
 
-            docker compose -f docker-compose.production.yml build --pull
-            docker compose -f docker-compose.production.yml up -d --remove-orphans
-            docker compose -f docker-compose.production.yml up -d --force-recreate nginx
-            docker compose -f docker-compose.production.yml exec -T app php artisan migrate --force
-            docker compose -f docker-compose.production.yml exec -T app php artisan optimize:clear
-            docker compose -f docker-compose.production.yml exec -T app php artisan config:cache
-            docker compose -f docker-compose.production.yml exec -T app php artisan route:cache
-            docker compose -f docker-compose.production.yml ps
-            docker image prune -f
+          docker compose -f docker-compose.production.yml build --pull
+          docker compose -f docker-compose.production.yml up -d --remove-orphans
+          docker compose -f docker-compose.production.yml up -d --force-recreate nginx
+          docker compose -f docker-compose.production.yml exec -T app php artisan migrate --force
+          docker compose -f docker-compose.production.yml exec -T app php artisan optimize:clear
+          docker compose -f docker-compose.production.yml exec -T app php artisan config:cache
+          docker compose -f docker-compose.production.yml exec -T app php artisan route:cache
+          docker compose -f docker-compose.production.yml ps
+          docker image prune -f
