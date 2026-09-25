@@ -66,7 +66,7 @@ final class ResumeTenantAutopilot
 
         $activeOther = SocialAutopilotRun::query()
             ->where('tenant_id', $tenant->id)
-            ->whereKeyNot($run->id)
+            ->where('id', '!=', $run->id)
             ->whereIn('status', ['queued', 'running'])
             ->exists();
 
