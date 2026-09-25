@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Services\Social\PlanTenantContentCalendar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use RuntimeException;
 
 final class ContentCalendarController extends Controller
 {
@@ -53,7 +54,14 @@ final class ContentCalendarController extends Controller
         $this->ensureCanManage($request, $tenant);
 
         $force = filter_var($request->input('force', false), FILTER_VALIDATE_BOOL);
-        $plan = $planner->plan($tenant, $force);
+
+        try {
+            $plan = $planner->plan($tenant, $force);
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
 
         return response()->json([
             'data' => $this->planRow($plan),
