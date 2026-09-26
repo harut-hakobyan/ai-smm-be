@@ -21,13 +21,16 @@ final class SelectTenantCarouselSourceImages
      *   asset:SocialSourceAsset,
      *   confidence:string,
      *   rationale:string,
-     *   score:float
+     *   score:float,
+     *   mode:string,
+     *   reused:bool
      * }>
      */
     public function select(
         Tenant $tenant,
         SocialContentCalendarItem $calendarItem,
         array $plan,
+        bool $allowAiImages = true,
     ): array {
         $calendarItem->loadMissing('draft');
         $draft = $calendarItem->draft;
@@ -106,9 +109,11 @@ final class SelectTenantCarouselSourceImages
                 static fn (array $row): bool =>
                     ! in_array((int) $row['asset']->id, $usedIds, true),
             );
+            $reused = false;
 
-            if (! is_array($choice)) {
+            if (! is_array($choice) && $allowAiImages) {
                 $choice = $ranked->first();
+                $reused = is_array($choice);
             }
 
             if (! is_array($choice)
@@ -125,7 +130,14 @@ final class SelectTenantCarouselSourceImages
                 'asset' => $asset,
                 'confidence' => $score >= 48.0 ? 'high' : 'medium',
                 'score' => round($score, 3),
-                'rationale' => $this->rationale($asset, $score, $slideIndex),
+                'mode' => $reused ? 'ai_transform' : 'direct',
+                'reused' => $reused,
+                'rationale' => $this->rationale(
+                    $asset,
+                    $score,
+                    $slideIndex,
+                    $reused,
+                ),
             ];
         }
 
@@ -227,9 +239,12 @@ final class SelectTenantCarouselSourceImages
         SocialSourceAsset $asset,
         float $score,
         int $slideIndex,
+        bool $reused,
     ): string {
         return sprintf(
-            'Media Library image #%d selected as the real visual reference for carousel slide %d (relevance score %.1f). AI may reframe or redesign the scene, but should preserve the recognizable product/subject identity from this source.',
+            $reused
+                ? 'Media Library image #%d reused as the real visual reference for carousel slide %d (relevance score %.1f) because no additional unique relevant image was available. AI transformation is allowed only to make this repeated source visually distinct while preserving product/subject identity.'
+                : 'Media Library image #%d selected directly for carousel slide %d (relevance score %.1f). This unique relevant real image can be used without AI image generation or editing.',
             $asset->id,
             $slideIndex,
             $score,
