@@ -187,17 +187,18 @@ final class GenerateAiComposedStoryAsset
                 'prompt_hash' => hash('sha256', $prompt),
                 'metadata' => [
                     ...$metadata,
-                    'origin' => 'ai_full_creative',
+                    'origin' => 'ai_full_creative_design',
                     'story_rendering_mode' => 'ai_full_creative',
-                    'final_render_provider' => 'openai_image',
+                    'final_render_provider' => 'openai_image_plus_gd_text_pending',
                     'ai_full_creative' => true,
+                    'ai_design_skeleton' => true,
                     'ai_full_creative_quality' => $quality,
                     'ai_full_creative_base_asset_id' => $baseAsset->id,
                     'overlay_mode' => $overlayMode,
-                    'overlay_rendered' => true,
+                    'overlay_rendered' => false,
                     'overlay_plan' => $plan,
                     'story_style_preset' => $stylePreset,
-                    'text_policy' => 'ai_composed_overlay',
+                    'text_policy' => 'ai_design_base',
                     'publishing_allowed' => false,
                     'shadow_mode' => true,
                     'revised_prompt' =>
@@ -239,47 +240,41 @@ final class GenerateAiComposedStoryAsset
                 'Art direction: premium luxury florist Instagram Story.',
                 'Keep the real bouquet/product as the hero. Preserve the recognizable arrangement, flower types, dominant colors, wrapping and product identity from the supplied reference image.',
                 'Use warm natural window light, blush/cream/beige tones, soft editorial shadows, elegant negative space, refined depth and premium florist campaign styling.',
-                'Typography direction: elegant high-fashion/editorial serif headline with clean supporting typography. Avoid heavy gray caption boxes, meme styling, generic stickers, hard rectangles or clutter.',
-                'Use a subtle decorative divider/accent near the headline when it improves balance.',
-                'CTA direction: premium rounded blush/cream pill with a small tasteful message/paper-plane style icon, visually integrated into the design.',
-                'Handle direction: subtle and centered near the bottom safe area.',
+                'Reserve an elegant high-fashion/editorial headline zone in the upper safe area, with enough blank low-detail space for later serif typography. Do not draw any letters there.',
+                'Use a subtle decorative divider/accent near the blank headline zone when it improves balance.',
+                'Create a premium rounded blush/cream CTA pill in the lower safe area, visually integrated into the design. It may include a tasteful paper-plane/message icon, but the pill interior must remain blank and text-free.',
+                'Reserve a subtle clean handle zone centered near the bottom safe area, with no letters or username rendered.',
             ]
             : [
                 'Art direction: premium editorial Instagram Story.',
                 'Keep the real subject/product as the hero and preserve its identity from the supplied reference image.',
-                'Use refined negative space, elegant typography, restrained color accents and a polished premium campaign look.',
-                'CTA direction: integrated rounded premium pill rather than a generic caption box.',
+                'Use refined negative space, restrained color accents and a polished premium campaign look with clearly reserved blank typography zones.',
+                'Create an integrated rounded premium CTA pill rather than a generic caption box, but keep it completely blank and free of text.',
             ];
 
         $copyRules = [
-            'IMPORTANT: This image is the FINAL FINISHED STORY CREATIVE. Render the requested text directly into the image as part of the design.',
-            'Do not leave placeholder text. Do not invent additional public-facing claims, prices, discounts, urgency, links, awards or delivery promises.',
-            'Render each supplied text element exactly as written when it is non-empty. Do not translate, paraphrase, shorten, add words, change punctuation, or substitute pseudo-letters.',
-            'The visible text must be correctly spelled and legible. For Armenian, render real Armenian Unicode glyphs naturally and cleanly, not Latin lookalikes or invented characters.',
-            'If the exact text cannot fit at the initial size, adjust typography size, line breaks and whitespace while keeping every word intact.',
-            'Do not place important text over the bouquet/product focal area.',
+            'CRITICAL TYPOGRAPHY RULE: DO NOT render any letters, words, numbers, handles, logos, pseudo-text, fake glyphs, placeholder characters or readable signage anywhere in the image.',
+            'This stage creates the premium VISUAL DESIGN SKELETON only. Exact verified Unicode copy will be added later by a deterministic font renderer.',
+            'You may create purely decorative non-text elements such as a divider line, heart outline, blank rounded CTA pill, blank poll cards, icon shapes, borders, shadows and empty typography zones.',
+            'Do not invent public-facing claims, prices, discounts, urgency, links, awards or delivery promises.',
+            'Do not place decorative typography containers over the bouquet/product focal area.',
             'Respect Instagram Story top and bottom UI safe zones.',
         ];
 
         $copy = [
-            'Text language: '.$language,
-            'Eyebrow: '.($eyebrow !== '' ? '"'.$eyebrow.'"' : '[none]'),
-            'Headline: '.($headline !== '' ? '"'.$headline.'"' : '[none]'),
-            'Support line: '.($subheadline !== '' ? '"'.$subheadline.'"' : '[none]'),
-            'CTA: '.($cta !== '' ? '"'.$cta.'"' : '[none]'),
-            'Instagram handle: '.($handle !== '' ? '"'.$handle.'"' : '[none]'),
-            'Poll question: '.($pollQuestion !== '' ? '"'.$pollQuestion.'"' : '[none]'),
-            'Poll options: '.($pollOptions !== []
-                ? json_encode(
-                    $pollOptions,
-                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-                )
-                : '[none]'),
+            'Text script/language that will be added later: '.$language,
+            'Headline character count: '.mb_strlen($headline),
+            'Support-line character count: '.mb_strlen($subheadline),
+            'CTA character count: '.mb_strlen($cta),
+            'Handle character count: '.mb_strlen($handle),
+            'Poll-question character count: '.mb_strlen($pollQuestion),
+            'Poll option count: '.count($pollOptions),
+            'Reserve enough empty room for these lengths, but DO NOT render the actual text.',
         ];
 
         return implode("\n", [
-            'Transform the supplied 9:16 Story reference into a fully finished, professionally designed Instagram Story advertisement/creative.',
-            'Output: one vertical 1024x1824 image. The result must look like a finished designer-made Story, not a base image waiting for overlays.',
+            'Transform the supplied 9:16 Story reference into a professionally designed Instagram Story VISUAL SKELETON for final deterministic typography.',
+            'Output: one vertical 1024x1824 image. It should already look like a premium designer-made Story in composition, lighting, decorative treatment and layout, but every area intended for text must remain blank and free of glyphs.',
             ...$style,
             ...$copyRules,
             ...$copy,
@@ -295,7 +290,7 @@ final class GenerateAiComposedStoryAsset
                 1400,
             ),
             $revisionFeedback !== []
-                ? 'Visual Critic revision feedback from the previous attempt: '.
+                ? 'Visual Critic revision feedback from the previous attempt. Use it only to improve composition/layout/style. Never copy or render any quoted text from this feedback: '.
                     json_encode(
                         $revisionFeedback,
                         JSON_UNESCAPED_UNICODE
@@ -303,7 +298,7 @@ final class GenerateAiComposedStoryAsset
                     )
                 : '',
             'Preserve realism. Do not fabricate extra products, people, logos, brand marks, watermarks, prices or operational claims.',
-            'The final hierarchy should feel balanced: strong elegant headline, product as hero, concise CTA, subtle handle, generous breathing room.',
+            'The composition hierarchy should already reserve a strong elegant headline zone, product as hero, lower CTA zone, subtle handle zone and generous breathing room, while containing zero rendered text.',
         ]);
     }
 
