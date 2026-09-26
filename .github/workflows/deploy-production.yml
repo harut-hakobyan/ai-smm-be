@@ -104,15 +104,13 @@ jobs:
           set_env SOCIAL_PUBLISH_ENABLED true
           set_env SOCIAL_TREND_INTELLIGENCE_ENABLED true
           set_env SOCIAL_EXPERIMENTS_ENABLED true
-          docker compose -f docker-compose.production.yml build --pull
-          docker compose -f docker-compose.production.yml up -d --remove-orphans
-          docker compose -f docker-compose.production.yml up -d --force-recreate nginx
+          export DOCKER_BUILDKIT=1
+          docker compose -f docker-compose.production.yml build app
+          docker compose -f docker-compose.production.yml up -d --remove-orphans app queue scheduler nginx
           docker compose -f docker-compose.production.yml exec -T app php artisan migrate --force
           docker compose -f docker-compose.production.yml exec -T app php artisan optimize:clear
           docker compose -f docker-compose.production.yml exec -T app php artisan config:cache
           docker compose -f docker-compose.production.yml exec -T app php artisan route:cache
 
-          docker compose -f docker-compose.production.yml exec -T app php artisan social:analyze-source-images --limit=60
-          docker compose -f docker-compose.production.yml exec -T app php artisan social:analyze-source-videos --limit=40
+          docker compose -f docker-compose.production.yml exec -T nginx nginx -s reload
           docker compose -f docker-compose.production.yml ps
-          docker image prune -f
