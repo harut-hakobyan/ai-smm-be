@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services\Social;
 
 use App\Models\SocialContentCalendarItem;
+use App\Models\SocialSourceAsset;
 use App\Models\SocialVisualAsset;
 use App\Models\SocialVisualGenerationRun;
 use App\Models\Tenant;
@@ -19,6 +20,7 @@ final class GenerateTenantCarouselAssets
 {
     public function __construct(
         private readonly PlanTenantCarouselAsset $planner,
+        private readonly SelectTenantCarouselSourceImages $sourceSelector,
         private readonly GenerateVisualImage $imageGenerator,
     ) {}
 
@@ -54,6 +56,12 @@ final class GenerateTenantCarouselAssets
             $revisionFeedback,
         );
 
+        $sourceSelections = $this->sourceSelector->select(
+            $tenant,
+            $calendarItem,
+            $plan,
+        );
+
         $previous = $supersedes ?? collect();
         $carouselSetUuid = (string) (
             $previous
@@ -79,6 +87,11 @@ final class GenerateTenantCarouselAssets
                         (int) (($asset->metadata['slide_index'] ?? 0)) === $slideIndex
                     );
 
+                $sourceSelection = $this->preservedSourceSelection(
+                    $tenant,
+                    $superseded,
+                ) ?? ($sourceSelections[$slideIndex] ?? null);
+
                 $created->push(
                     $this->generateSlide(
                         $tenant,
@@ -89,6 +102,9 @@ final class GenerateTenantCarouselAssets
                         $carouselSetUuid,
                         $superseded,
                         $revisionFeedback,
+                        is_array($sourceSelection)
+                            ? $sourceSelection
+                            : null,
                     ),
                 );
             }
@@ -102,6 +118,18 @@ final class GenerateTenantCarouselAssets
                 ->values()
                 ->all();
 
+            $sourceAssetIds = $created
+                ->map(static fn (SocialVisualAsset $asset): mixed =>
+                    is_array($asset->metadata)
+                        ? ($asset->metadata['source_media_asset_id'] ?? null)
+                        : null
+                )
+                ->filter('is_numeric')
+                ->map('intval')
+                ->unique()
+                ->values()
+                ->all();
+
             foreach ($created as $asset) {
                 $metadata = is_array($asset->metadata)
                     ? $asset->metadata
@@ -111,8 +139,21 @@ final class GenerateTenantCarouselAssets
                     'metadata' => [
                         ...$metadata,
                         'carousel_asset_ids' => $assetIds,
+                        'carousel_source_media_asset_ids' => $sourceAssetIds,
                     ],
                 ])->save();
+            }
+
+            foreach ($sourceAssetIds as $sourceAssetId) {
+                $sourceAsset = SocialSourceAsset::query()
+                    ->where('tenant_id', $tenant->id)
+                    ->whereKey($sourceAssetId)
+                    ->first();
+
+                if ($sourceAsset) {
+                    $sourceAsset->increment('usage_count');
+                    $sourceAsset->forceFill(['last_used_at' => now()])->save();
+                }
             }
 
             return $created
@@ -143,6 +184,7 @@ final class GenerateTenantCarouselAssets
         string $carouselSetUuid,
         ?SocialVisualAsset $supersedes,
         array $revisionFeedback,
+        ?array $sourceSelection = null,
     ): SocialVisualAsset {
         $draft = $calendarItem->draft;
 
@@ -159,6 +201,11 @@ final class GenerateTenantCarouselAssets
             ? $source['business_facts']
             : [];
 
+        $referenceImages = $this->referenceImages($sourceSelection);
+        if ($sourceSelection !== null && $referenceImages === []) {
+            $sourceSelection = null;
+        }
+
         $prompt = $this->prompt(
             $draft->visual_brief,
             $draft->angle,
@@ -167,6 +214,7 @@ final class GenerateTenantCarouselAssets
             $plan,
             $slide,
             $revisionFeedback,
+            $sourceSelection,
         );
 
         $generated = $this->imageGenerator->generate(
@@ -176,6 +224,7 @@ final class GenerateTenantCarouselAssets
             $size,
             $quality,
             (int) $tenant->id,
+            $referenceImages,
         );
 
         $bytes = $generated['bytes'];
@@ -260,6 +309,26 @@ final class GenerateTenantCarouselAssets
                     'revision_feedback' => $revisionFeedback,
                     'revised_prompt' => $generated['revised_prompt'] ?? null,
                     'visual_brief' => $draft->visual_brief,
+                    'source_media_based' => $sourceSelection !== null,
+                    'source_transform' => $sourceSelection !== null,
+                    'source_media_asset_id' => $sourceSelection !== null
+                        ? (int) $sourceSelection['asset']->id
+                        : null,
+                    'source_media_uuid' => $sourceSelection !== null
+                        ? $sourceSelection['asset']->uuid
+                        : null,
+                    'source_selection_confidence' => $sourceSelection['confidence'] ?? null,
+                    'source_selection_score' => $sourceSelection['score'] ?? null,
+                    'source_selection_rationale' => $sourceSelection !== null
+                        ? mb_substr(
+                            (string) ($sourceSelection['rationale'] ?? ''),
+                            0,
+                            1200,
+                        )
+                        : null,
+                    'source_reference_mode' => $sourceSelection !== null
+                        ? 'ai_reference_transform'
+                        : 'none',
                 ],
                 'generated_at' => now(),
             ]);
@@ -268,6 +337,92 @@ final class GenerateTenantCarouselAssets
 
             throw $exception;
         }
+    }
+
+
+    /**
+     * Keep the original real product reference during carousel revisions.
+     *
+     * @return array{asset:SocialSourceAsset,confidence:string,rationale:string,score:float}|null
+     */
+    private function preservedSourceSelection(
+        Tenant $tenant,
+        ?SocialVisualAsset $supersedes,
+    ): ?array {
+        if (! $supersedes || ! is_array($supersedes->metadata)) {
+            return null;
+        }
+
+        $sourceId = $supersedes->metadata['source_media_asset_id'] ?? null;
+        if (! is_numeric($sourceId)) {
+            return null;
+        }
+
+        $asset = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey((int) $sourceId)
+            ->where('status', 'active')
+            ->where('ai_enabled', true)
+            ->where('asset_type', 'image')
+            ->first();
+
+        if (! $asset) {
+            return null;
+        }
+
+        return [
+            'asset' => $asset,
+            'confidence' => (string) (
+                $supersedes->metadata['source_selection_confidence']
+                ?? 'medium'
+            ),
+            'score' => (float) (
+                $supersedes->metadata['source_selection_score']
+                ?? 0
+            ),
+            'rationale' => (string) (
+                $supersedes->metadata['source_selection_rationale']
+                ?? 'Preserved the original carousel Media Library source during revision.'
+            ),
+        ];
+    }
+
+    /**
+     * @param array<string,mixed>|null $sourceSelection
+     * @return array<int,array{bytes:string,mime_type:string,filename?:string}>
+     */
+    private function referenceImages(?array $sourceSelection): array
+    {
+        if ($sourceSelection === null
+            || ! ($sourceSelection['asset'] ?? null) instanceof SocialSourceAsset) {
+            return [];
+        }
+
+        /** @var SocialSourceAsset $asset */
+        $asset = $sourceSelection['asset'];
+        $mimeType = (string) ($asset->mime_type ?: 'image/jpeg');
+
+        if (! in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            return [];
+        }
+
+        try {
+            $bytes = Storage::disk($asset->disk)->get($asset->path);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return [];
+        }
+
+        if (! is_string($bytes) || strlen($bytes) < 1024) {
+            return [];
+        }
+
+        return [[
+            'bytes' => $bytes,
+            'mime_type' => $mimeType,
+            'filename' => $asset->original_name ?: 'carousel-source-'.$asset->id.'.jpg',
+        ]];
     }
 
     /**
@@ -283,6 +438,7 @@ final class GenerateTenantCarouselAssets
         array $plan,
         array $slide,
         array $revisionFeedback,
+        ?array $sourceSelection = null,
     ): string {
         $businessName = trim(
             (string) ($businessFacts['business_name'] ?? ''),
@@ -308,6 +464,39 @@ final class GenerateTenantCarouselAssets
                 JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
             )
             : null;
+
+        $sourceReference = null;
+        if ($sourceSelection !== null
+            && ($sourceSelection['asset'] ?? null) instanceof SocialSourceAsset) {
+            /** @var SocialSourceAsset $sourceAsset */
+            $sourceAsset = $sourceSelection['asset'];
+            $metadata = is_array($sourceAsset->metadata)
+                ? $sourceAsset->metadata
+                : [];
+            $profile = is_array($metadata['image_profile'] ?? null)
+                ? $metadata['image_profile']
+                : [];
+
+            $sourceReference = implode("\n", [
+                'REAL MEDIA LIBRARY REFERENCE IS ATTACHED.',
+                'Use the attached client-owned image as the factual visual base for this slide.',
+                'Preserve the recognizable product/subject identity, visible flower or product types, dominant colors, wrapping/packaging, proportions and important distinctive details.',
+                'You may improve framing, background, lighting, styling and composition, and may create a new scene around the real subject, but DO NOT replace it with a different random product, bouquet, flower mix or unrelated subject.',
+                'The result should be a newly designed carousel slide based on this real source, not merely the unchanged uploaded photo.',
+                'Source analysis: '.json_encode(
+                    [
+                        'title' => $sourceAsset->title,
+                        'alt_text' => $sourceAsset->alt_text,
+                        'tags' => $sourceAsset->tags,
+                        'summary' => $profile['summary'] ?? null,
+                        'domain_summary' => $profile['domain_summary'] ?? null,
+                        'business_entities' => $profile['business_entities'] ?? [],
+                        'business_attributes' => $profile['business_attributes'] ?? [],
+                    ],
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+                ),
+            ]);
+        }
 
         return implode("\n", array_filter([
             'Create one polished 4:5 organic Instagram carousel slide for a real business.',
@@ -352,6 +541,7 @@ final class GenerateTenantCarouselAssets
                 0,
                 1400,
             ),
+            $sourceReference,
             'Style: premium, realistic, editorial social-media photography; natural believable materials and proportions; modern composition.',
             'Do not render visible words, captions, logos, watermarks, QR codes, UI, price tags, labels, signs created for the image, or brand marks.',
             'Do not fabricate recognizable landmarks, products, uniforms, awards, testimonials, celebrities, or official affiliations.',
