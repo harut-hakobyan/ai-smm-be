@@ -79,6 +79,10 @@ final class ManualContentController extends Controller
                 'sometimes',
                 Rule::in(['auto', 'poll', 'cta', 'minimal', 'none']),
             ],
+            'story_rendering_mode' => [
+                'sometimes',
+                Rule::in(['system', 'ai_full_creative']),
+            ],
             'generation_mode' => [
                 'sometimes',
                 Rule::in(['quick', 'autopilot_like']),
@@ -166,6 +170,9 @@ final class ManualContentController extends Controller
                 'story_overlay_mode' => $validated['content_type'] === 'story'
                     ? (string) ($validated['story_overlay_mode'] ?? 'auto')
                     : 'none',
+                'story_rendering_mode' => $validated['content_type'] === 'story'
+                    ? (string) ($validated['story_rendering_mode'] ?? 'system')
+                    : 'system',
                 'manual_direction' => [
                     'source' => 'manual',
                     'content_type' => $validated['content_type'],
@@ -222,6 +229,7 @@ final class ManualContentController extends Controller
                 (bool) ($request['use_latest_director_context'] ?? true),
             'post_generation_action' => $request['post_generation_action'] ?? 'draft',
             'story_overlay_mode' => $request['story_overlay_mode'] ?? 'auto',
+            'story_rendering_mode' => $request['story_rendering_mode'] ?? 'system',
             'scheduled_for' => $request['scheduled_for'] ?? null,
             'manual_content' => is_array($result['manual_content'] ?? null)
                 ? $result['manual_content']

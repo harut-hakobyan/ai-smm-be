@@ -35,6 +35,7 @@ final class ManualContentCreateTest extends TestCase
                 'funnel_stage' => 'consideration',
                 'cta' => 'Send us a message',
                 'story_overlay_mode' => 'poll',
+                'story_rendering_mode' => 'ai_full_creative',
                 'generation_mode' => 'autopilot_like',
                 'use_latest_director_context' => true,
                 'post_generation_action' => 'approval',
@@ -47,6 +48,7 @@ final class ManualContentCreateTest extends TestCase
             ->assertJsonPath('data.content_type', 'story')
             ->assertJsonPath('data.generation_mode', 'autopilot_like')
             ->assertJsonPath('data.story_overlay_mode', 'poll')
+            ->assertJsonPath('data.story_rendering_mode', 'ai_full_creative')
             ->assertJsonPath('data.post_generation_action', 'approval');
 
         $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
@@ -55,6 +57,10 @@ final class ManualContentCreateTest extends TestCase
         $this->assertSame($director->id, $run->smm_director_run_id);
         $this->assertSame('manual_create', $run->request['trigger'] ?? null);
         $this->assertSame('poll', $run->request['story_overlay_mode'] ?? null);
+        $this->assertSame(
+            'ai_full_creative',
+            $run->request['story_rendering_mode'] ?? null,
+        );
         $this->assertSame('story', $run->request['manual_direction']['content_type'] ?? null);
         $this->assertSame(
             'Show today\'s flower arrangement in an elegant way',
@@ -67,6 +73,25 @@ final class ManualContentCreateTest extends TestCase
                 $job->tenantId === $tenant->id
                 && $job->generationRunId === $run->id,
         );
+    }
+
+    public function test_invalid_story_rendering_mode_is_rejected(): void
+    {
+        Bus::fake();
+        [$user, $tenant] = $this->fixture('manual-invalid-rendering');
+        $this->enableGeneration();
+
+        $this->actingAs($user)
+            ->postJson('/api/v1/tenants/'.$tenant->slug.'/manual-content', [
+                'content_type' => 'story',
+                'topic' => 'Create a bouquet Story',
+                'language' => 'en',
+                'story_rendering_mode' => 'magic-renderer',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['story_rendering_mode']);
+
+        Bus::assertNotDispatched(RunManualContentCreationJob::class);
     }
 
     public function test_invalid_story_overlay_mode_is_rejected(): void

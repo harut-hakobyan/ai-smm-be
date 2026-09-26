@@ -91,6 +91,10 @@ return [
             ),
             'image_model' => env('SOCIAL_VISUAL_IMAGE_MODEL', 'gpt-image-2.5-sunburst'),
             'quality' => env('SOCIAL_VISUAL_QUALITY', 'medium'),
+            'ai_full_creative_quality' => env(
+                'SOCIAL_AI_FULL_CREATIVE_QUALITY',
+                env('SOCIAL_VISUAL_QUALITY', 'medium'),
+            ),
             'max_revisions' => max(0, min(3, (int) env('SOCIAL_VISUAL_MAX_REVISIONS', 2))),
             'critic_model' => env(
                 'SOCIAL_VISUAL_CRITIC_MODEL',

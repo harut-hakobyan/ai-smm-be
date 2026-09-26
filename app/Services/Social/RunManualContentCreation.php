@@ -109,6 +109,9 @@ final class RunManualContentCreation
                 'story_overlay_mode' => $draft->content_type === 'story'
                     ? (string) ($request['story_overlay_mode'] ?? 'auto')
                     : 'none',
+                'story_rendering_mode' => $draft->content_type === 'story'
+                    ? (string) ($request['story_rendering_mode'] ?? 'system')
+                    : 'system',
             ],
         ]);
 
@@ -164,6 +167,11 @@ final class RunManualContentCreation
             'story_overlay_mode' => $draft->content_type === 'story'
                 ? (string) ($request['story_overlay_mode'] ?? 'auto')
                 : 'none',
+            'story_rendering_mode' => $draft->content_type === 'story'
+                ? (string) ($request['story_rendering_mode'] ?? 'system')
+                : 'system',
+            'final_render_provider' =>
+                $visual->metadata['final_render_provider'] ?? 'local_renderer',
             'overlay_rendered' => (bool) (($visual->metadata['overlay_rendered'] ?? false)),
             'overlay_template' => is_array($visual->metadata['overlay_plan'] ?? null)
                 ? ($visual->metadata['overlay_plan']['template'] ?? null)
