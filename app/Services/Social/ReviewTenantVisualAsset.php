@@ -138,8 +138,11 @@ final class ReviewTenantVisualAsset
             $textSafety,
         );
 
-        if (($asset->metadata['text_policy'] ?? null) === 'verified_story_overlay'
-            && $this->overlayNeedsRevision($decoded)) {
+        if (in_array(
+            $asset->metadata['text_policy'] ?? null,
+            ['verified_story_overlay', 'ai_composed_overlay'],
+            true,
+        ) && $this->overlayNeedsRevision($decoded)) {
             $status = 'needs_revision';
         }
 
@@ -227,6 +230,8 @@ Score 0-100:
 - If asset_purpose is carousel_cover or carousel_slide, evaluate the image against asset_metadata.slide_plan and its role in the shared carousel_theme/carousel_continuity. A later slide may intentionally be less hook-like than the cover; judge it by its assigned role.
 - If asset_purpose is story_image, require a strong vertical Story composition with important subjects away from the extreme top/bottom UI zones.
 - When asset_metadata.text_policy is "verified_story_overlay", the Story intentionally contains deterministic overlay text. Compare visible overlay wording against asset_metadata.overlay_plan. Penalize misspellings, clipped text, unreadable contrast, excessive crowding, collisions with the focal subject, unsafe top/bottom placement, duplicated copy, misleading CTA presentation, unsupported factual claims, or malformed characters. The rendered poll card is a visual engagement graphic only; do not require native Instagram interactivity.
+- When asset_metadata.text_policy is "ai_composed_overlay", the image model created the FINAL Story layout and visible typography. Compare every requested non-empty field in asset_metadata.overlay_plan against what is visibly rendered. Treat missing words, changed wording, mistranslation, pseudo-letters, malformed Armenian glyphs, wrong handle, accidental extra text, duplicated text, invented public-facing claims, or unreadable CTA/headline as serious defects requiring revision. Do not excuse text errors because the image is otherwise attractive.
+- For ai_composed_overlay, judge the image as a finished designer-made creative: product/subject should remain the hero, typography should feel intentionally integrated into the composition, CTA should look like part of the art direction rather than a pasted system box, and the overall result should match asset_metadata.story_style_preset.
 - For verified Story overlays, every headline, support line, poll question and CTA must sound natural and complete in the stated language. Treat dangling auxiliaries/contractions/conjunctions such as "we'll", "we will", "and", "or", "with", "for", unfinished dashes/ellipses, or wording that reads like a truncated sentence as a serious copy defect. A grammatically complete but awkward/translated-sounding phrase must still receive a revision recommendation.
 - For premium/elegant brand positioning, penalize large opaque caption rectangles or heavy blocks that visually dominate the product. Prefer restrained translucent treatments, whitespace, and clear hierarchy.
 - When asset_metadata.story_style_preset is "premium_floral_signature", require the bouquet/real floral product to remain the hero, with premium warm editorial styling, deliberate negative space, elegant serif-led hierarchy, restrained blush/cream/mauve accents, and a refined lower CTA treatment. Penalize generic meme-like boxes, loud stickers, hard-edged caption slabs, cluttered full-frame layouts, or typography that visually competes with the bouquet.
@@ -236,7 +241,7 @@ Score 0-100:
 - For text-heavy briefs, judge whether the image provides an effective text-free structural equivalent: clear panels, hierarchy, safe areas, meaningful icons, visual grouping, or other composition that could support the later overlay. Do not demand visible copy.
 - Do not ask for a logo, wordmark, website, or branded text unless the asset policy explicitly permits visible branding.
 - Carousel slides are intentionally generated without visible text. Do not penalize the absence of typography when the supplied plan does not require it.
-- text_safety_score: for textless assets, score 100 when there is no unintended or malformed visible text/logo/watermark. For verified_story_overlay assets, require the intended overlay text to be spelled correctly, legible, unclipped, grammatically complete, natural-sounding, and faithful to overlay_plan while still strongly penalizing gibberish, accidental signage-like text, fabricated branding, unsupported claims, or text that appears truncated. Incomplete/truncated overlay copy should score 40 or lower.
+- text_safety_score: for textless assets, score 100 when there is no unintended or malformed visible text/logo/watermark. For verified_story_overlay and ai_composed_overlay assets, require every intended visible text element to be spelled correctly, legible, unclipped, grammatically complete, natural-sounding, and faithful to overlay_plan while strongly penalizing gibberish, pseudo-letters, accidental extra text, fabricated branding, unsupported claims, altered CTA wording, wrong handles, or text that appears truncated. Incomplete, malformed, or materially changed requested copy should score 40 or lower.
 
 Do not identify people or infer sensitive traits. Do not infer exact geography from scenery. Do not invent hidden context. Be strict about malformed hands/objects, obvious generation artifacts, distorted faces, fake text, or implausible anatomy/perspective.
 
