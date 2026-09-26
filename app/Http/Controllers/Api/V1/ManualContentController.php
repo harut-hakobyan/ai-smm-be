@@ -97,6 +97,15 @@ final class ManualContentController extends Controller
                 'max:100',
             ],
             'allow_ai_images' => ['sometimes', 'boolean'],
+            'allow_ai_story_images' => ['sometimes', 'boolean'],
+            'story_visual_mode' => [
+                'sometimes',
+                Rule::in([
+                    'smart_real_media',
+                    'ai_enhance',
+                    'ai_full_creative',
+                ]),
+            ],
             'generation_mode' => [
                 'sometimes',
                 Rule::in(['quick', 'autopilot_like']),
@@ -167,6 +176,12 @@ final class ManualContentController extends Controller
         );
         $action = (string) ($validated['post_generation_action'] ?? 'draft');
         $allowAiImages = (bool) ($validated['allow_ai_images'] ?? true);
+        $allowAiStoryImages = $validated['content_type'] === 'story'
+            && $allowAiImages
+            && (bool) ($validated['allow_ai_story_images'] ?? false);
+        $storyVisualMode = $allowAiStoryImages
+            ? (string) ($validated['story_visual_mode'] ?? 'ai_enhance')
+            : 'smart_real_media';
         $goal = trim((string) ($validated['goal'] ?? ''));
         $topic = trim((string) $validated['topic']);
         $imageProvider = (string) (
@@ -211,10 +226,13 @@ final class ManualContentController extends Controller
                     ? (string) ($validated['story_overlay_mode'] ?? 'auto')
                     : 'none',
                 'story_rendering_mode' => $validated['content_type'] === 'story'
-                    && $allowAiImages
-                        ? (string) ($validated['story_rendering_mode'] ?? 'system')
+                    && $allowAiStoryImages
+                    && $storyVisualMode === 'ai_full_creative'
+                        ? 'ai_full_creative'
                         : 'system',
                 'allow_ai_images' => $allowAiImages,
+                'allow_ai_story_images' => $allowAiStoryImages,
+                'story_visual_mode' => $storyVisualMode,
                 'image_generation_provider' => $imageProvider,
                 'image_generation_model' => $imageModel,
                 'manual_direction' => [
@@ -283,6 +301,11 @@ final class ManualContentController extends Controller
                         'gpt-image-2.5-sunburst',
                     ),
             'allow_ai_images' => (bool) ($request['allow_ai_images'] ?? true),
+            'allow_ai_story_images' => (bool) (
+                $request['allow_ai_story_images'] ?? false
+            ),
+            'story_visual_mode' =>
+                $request['story_visual_mode'] ?? 'smart_real_media',
             'scheduled_for' => $request['scheduled_for'] ?? null,
             'manual_content' => is_array($result['manual_content'] ?? null)
                 ? $result['manual_content']

@@ -39,6 +39,8 @@ final class ManualContentCreateTest extends TestCase
                 'image_generation_provider' => 'gemini',
                 'image_generation_model' => 'gemini-3.1-flash-image',
                 'allow_ai_images' => true,
+                'allow_ai_story_images' => true,
+                'story_visual_mode' => 'ai_full_creative',
                 'generation_mode' => 'autopilot_like',
                 'use_latest_director_context' => true,
                 'post_generation_action' => 'approval',
@@ -55,6 +57,8 @@ final class ManualContentCreateTest extends TestCase
             ->assertJsonPath('data.image_generation_provider', 'gemini')
             ->assertJsonPath('data.image_generation_model', 'gemini-3.1-flash-image')
             ->assertJsonPath('data.allow_ai_images', true)
+            ->assertJsonPath('data.allow_ai_story_images', true)
+            ->assertJsonPath('data.story_visual_mode', 'ai_full_creative')
             ->assertJsonPath('data.post_generation_action', 'approval');
 
         $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
@@ -76,6 +80,11 @@ final class ManualContentCreateTest extends TestCase
             $run->request['image_generation_model'] ?? null,
         );
         $this->assertTrue((bool) ($run->request['allow_ai_images'] ?? false));
+        $this->assertTrue((bool) ($run->request['allow_ai_story_images'] ?? false));
+        $this->assertSame(
+            'ai_full_creative',
+            $run->request['story_visual_mode'] ?? null,
+        );
         $this->assertSame('story', $run->request['manual_direction']['content_type'] ?? null);
         $this->assertSame(
             'Show today\'s flower arrangement in an elegant way',
@@ -111,17 +120,67 @@ final class ManualContentCreateTest extends TestCase
         $response
             ->assertStatus(202)
             ->assertJsonPath('data.allow_ai_images', false)
+            ->assertJsonPath('data.allow_ai_story_images', false)
+            ->assertJsonPath('data.story_visual_mode', 'smart_real_media')
             ->assertJsonPath('data.story_rendering_mode', 'system');
 
         $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
 
         $this->assertFalse((bool) ($run->request['allow_ai_images'] ?? true));
+        $this->assertFalse(
+            (bool) ($run->request['allow_ai_story_images'] ?? true),
+        );
+        $this->assertSame(
+            'smart_real_media',
+            $run->request['story_visual_mode'] ?? null,
+        );
         $this->assertSame(
             'system',
             $run->request['story_rendering_mode'] ?? null,
         );
 
         Bus::assertDispatched(RunManualContentCreationJob::class);
+    }
+
+    public function test_manual_story_can_enable_ai_enhance_without_full_creative(): void
+    {
+        Bus::fake();
+        [$user, $tenant] = $this->fixture('manual-ai-enhance');
+        $this->enableGeneration();
+
+        $response = $this->actingAs($user)->postJson(
+            '/api/v1/tenants/'.$tenant->slug.'/manual-content',
+            [
+                'content_type' => 'story',
+                'topic' => 'Enhance the selected real bouquet only if needed',
+                'language' => 'en',
+                'allow_ai_images' => true,
+                'allow_ai_story_images' => true,
+                'story_visual_mode' => 'ai_enhance',
+                'story_rendering_mode' => 'ai_full_creative',
+                'post_generation_action' => 'draft',
+            ],
+        );
+
+        $response
+            ->assertStatus(202)
+            ->assertJsonPath('data.allow_ai_story_images', true)
+            ->assertJsonPath('data.story_visual_mode', 'ai_enhance')
+            ->assertJsonPath('data.story_rendering_mode', 'system');
+
+        $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
+
+        $this->assertTrue(
+            (bool) ($run->request['allow_ai_story_images'] ?? false),
+        );
+        $this->assertSame(
+            'ai_enhance',
+            $run->request['story_visual_mode'] ?? null,
+        );
+        $this->assertSame(
+            'system',
+            $run->request['story_rendering_mode'] ?? null,
+        );
     }
 
     public function test_invalid_image_provider_model_pair_is_rejected(): void

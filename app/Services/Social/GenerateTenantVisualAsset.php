@@ -45,6 +45,8 @@ final class GenerateTenantVisualAsset
         }
 
         $allowAiImages = $this->allowAiImages($generationRun);
+        $allowAiStoryImages = $this->allowAiStoryImages($generationRun);
+        $storyVisualMode = $this->storyVisualMode($generationRun);
 
         if (in_array($draft->content_type, ['photo', 'story'], true)) {
             $selection = null;
@@ -89,7 +91,13 @@ final class GenerateTenantVisualAsset
             }
 
             try {
-                if ($draft->content_type === 'story' && $allowAiImages) {
+                $shouldEnhanceStory = $draft->content_type === 'story'
+                    && $allowAiImages
+                    && $allowAiStoryImages
+                    && $storyVisualMode === 'ai_enhance'
+                    && ! $this->storySourceGoodEnough($selection['asset']);
+
+                if ($shouldEnhanceStory) {
                     return $this->transformStoryFromSourceImage(
                         $tenant,
                         $calendarItem,
@@ -110,6 +118,7 @@ final class GenerateTenantVisualAsset
                     (string) ($selection['confidence'] ?? 'low'),
                     (string) ($selection['rationale'] ?? ''),
                     $supersedes,
+                    $revisionFeedback,
                 );
             } catch (Throwable $exception) {
                 throw new RuntimeException(
@@ -426,6 +435,7 @@ final class GenerateTenantVisualAsset
                     'ai_generated' => false,
                     'ai_modified' => true,
                     'critic_required' => true,
+                    'story_visual_mode' => 'ai_enhance',
                     'real_source_media' => true,
                     'inventory_grounding_required' => true,
                     'inventory_grounding_mode' => 'reference_locked_transform',
@@ -626,6 +636,7 @@ final class GenerateTenantVisualAsset
         string $selectionConfidence,
         string $selectionRationale,
         ?SocialVisualAsset $supersedes = null,
+        array $revisionFeedback = [],
     ): SocialVisualAsset {
         $draft = $calendarItem->draft;
         if (! $draft) {
@@ -709,6 +720,83 @@ final class GenerateTenantVisualAsset
                 throw new RuntimeException('Prepared source image is unreadable.');
             }
 
+            $storyContext = [];
+            if ($draft->content_type === 'story') {
+                $sourceSnapshot = is_array($draft->source_snapshot)
+                    ? $draft->source_snapshot
+                    : [];
+                $businessFacts = is_array(
+                    $sourceSnapshot['business_facts'] ?? null
+                )
+                    ? $sourceSnapshot['business_facts']
+                    : [];
+                $sourceMetadata = is_array($source->metadata)
+                    ? $source->metadata
+                    : [];
+                $imageProfile = is_array(
+                    $sourceMetadata['image_profile'] ?? null
+                )
+                    ? $sourceMetadata['image_profile']
+                    : [];
+                $storyStylePreset = $this->storyStylePreset(
+                    $businessFacts,
+                    $imageProfile,
+                );
+                $settings = $tenant->settings()->first();
+                $trendEnabled =
+                    $settings?->agentEnabled('trend_intelligence', true)
+                    ?? true;
+                $trend = $trendEnabled
+                    ? $this->trendIntelligence->build($tenant)
+                    : [
+                        'active_count' => 0,
+                        'reliable_trends' => [],
+                        'provisional_trends' => [],
+                    ];
+                $seasonality = $this->seasonality->build(
+                    $tenant,
+                    365,
+                    3,
+                );
+                $creativeDirection = $this->creativeDirection->choose(
+                    $tenant,
+                    $draft,
+                    $businessFacts,
+                    $imageProfile,
+                    $trend,
+                    $seasonality,
+                    $supersedes,
+                );
+
+                $storyContext = [
+                    'story_style_preset' => $storyStylePreset,
+                    'creative_direction' => $creativeDirection,
+                    'story_visual_mode' =>
+                        $this->storyVisualMode($generationRun),
+                    'trend_context' => [
+                        'reliable_count' => count(
+                            $trend['reliable_trends'] ?? []
+                        ),
+                        'topics' => collect(
+                            $trend['reliable_trends'] ?? []
+                        )
+                            ->pluck('topic')
+                            ->filter()
+                            ->take(5)
+                            ->values()
+                            ->all(),
+                    ],
+                    'seasonality_context' => [
+                        'current_month' =>
+                            $seasonality['calendar']['current_month_name']
+                            ?? null,
+                        'current_quarter' =>
+                            $seasonality['calendar']['current_quarter']
+                            ?? null,
+                    ],
+                ];
+            }
+
             $groupUuid = $supersedes?->asset_group_uuid ?? (string) Str::uuid();
             $version = $supersedes
                 ? (int) SocialVisualAsset::query()
@@ -762,6 +850,7 @@ final class GenerateTenantVisualAsset
                         'ai_generated' => false,
                         'ai_modified' => false,
                         'critic_required' => false,
+                        ...$storyContext,
                         'real_source_media' => true,
                         'inventory_grounding_required' => true,
                         'inventory_grounding_mode' => 'exact_real_source',
@@ -770,6 +859,8 @@ final class GenerateTenantVisualAsset
                         'source_media_uuid' => $source->uuid,
                         'selection_confidence' => $selectionConfidence,
                         'selection_rationale' => mb_substr($selectionRationale, 0, 1200),
+                        'revision' => $supersedes !== null,
+                        'revision_feedback' => $revisionFeedback,
                         'visual_brief' => $draft->visual_brief,
                         'normalization' => [
                             'strategy' => 'center_crop_instagram_safe_ratio',
@@ -807,6 +898,65 @@ final class GenerateTenantVisualAsset
             : [];
 
         return (bool) ($request['allow_ai_images'] ?? true);
+    }
+
+    private function allowAiStoryImages(
+        SocialVisualGenerationRun $generationRun,
+    ): bool {
+        $request = is_array($generationRun->request)
+            ? $generationRun->request
+            : [];
+
+        if (array_key_exists('allow_ai_story_images', $request)) {
+            return (bool) $request['allow_ai_story_images'];
+        }
+
+        return ($request['story_rendering_mode'] ?? null)
+            === 'ai_full_creative'
+            && $this->allowAiImages($generationRun);
+    }
+
+    private function storyVisualMode(
+        SocialVisualGenerationRun $generationRun,
+    ): string {
+        $request = is_array($generationRun->request)
+            ? $generationRun->request
+            : [];
+        $mode = $request['story_visual_mode'] ?? null;
+
+        if (in_array(
+            $mode,
+            ['smart_real_media', 'ai_enhance', 'ai_full_creative'],
+            true,
+        )) {
+            return (string) $mode;
+        }
+
+        return ($request['story_rendering_mode'] ?? null)
+            === 'ai_full_creative'
+                ? 'ai_full_creative'
+                : 'smart_real_media';
+    }
+
+    private function storySourceGoodEnough(
+        SocialSourceAsset $source,
+    ): bool {
+        $metadata = is_array($source->metadata)
+            ? $source->metadata
+            : [];
+        $profile = is_array($metadata['image_profile'] ?? null)
+            ? $metadata['image_profile']
+            : [];
+        $confidence = (string) ($profile['confidence'] ?? 'medium');
+
+        return (int) ($source->width ?? 0) >= 900
+            && (int) ($source->height ?? 0) >= 1200
+            && in_array(
+                (string) ($source->orientation ?? ''),
+                ['vertical', 'square'],
+                true,
+            )
+            && $confidence !== 'low';
     }
 
     /** @param array<string,mixed> $businessFacts */

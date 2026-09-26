@@ -96,6 +96,10 @@ return [
                 env('SOCIAL_VISUAL_QUALITY', 'medium'),
             ),
             'max_revisions' => max(0, min(3, (int) env('SOCIAL_VISUAL_MAX_REVISIONS', 2))),
+            'story_max_ai_revisions' => max(
+                0,
+                min(1, (int) env('SOCIAL_STORY_MAX_AI_REVISIONS', 1)),
+            ),
             'critic_model' => env(
                 'SOCIAL_VISUAL_CRITIC_MODEL',
                 env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),

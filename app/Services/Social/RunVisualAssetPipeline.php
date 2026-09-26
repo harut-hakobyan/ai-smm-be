@@ -39,7 +39,8 @@ final class RunVisualAssetPipeline
             $plan->loadMissing(['items.draft.review']);
             $latestAssets = collect();
             $storyOverlayMode = $this->storyOverlayMode($run);
-            $storyRenderingMode = $this->storyRenderingMode($run);
+            $storyVisualMode = $this->storyVisualMode($run);
+            $allowAiStoryImages = $this->allowAiStoryImages($run);
             $requestedItemIds = collect(
                 is_array($run->request)
                     ? ($run->request['calendar_item_ids'] ?? [])
@@ -150,7 +151,8 @@ final class RunVisualAssetPipeline
                     $asset = $this->creator->generate($tenant, $item, $run);
 
                     if ($draft->content_type === 'story') {
-                        if ($storyRenderingMode === 'ai_full_creative') {
+                        if ($allowAiStoryImages
+                            && $storyVisualMode === 'ai_full_creative') {
                             $asset = $this->aiStoryCompositor->generate(
                                 $tenant,
                                 $asset,
@@ -161,6 +163,8 @@ final class RunVisualAssetPipeline
                                 $tenant,
                                 $asset,
                                 $storyOverlayMode,
+                                false,
+                                false,
                             );
                         }
                     }
@@ -174,13 +178,27 @@ final class RunVisualAssetPipeline
                 }
                 $latest = $asset->refresh();
 
-                $maxRevisions = max(
-                    0,
-                    min(
-                        3,
-                        (int) config('social.openai.visual.max_revisions', 2),
-                    ),
-                );
+                $maxRevisions = $draft->content_type === 'story'
+                    ? max(
+                        0,
+                        min(
+                            1,
+                            (int) config(
+                                'social.openai.visual.story_max_ai_revisions',
+                                1,
+                            ),
+                        ),
+                    )
+                    : max(
+                        0,
+                        min(
+                            3,
+                            (int) config(
+                                'social.openai.visual.max_revisions',
+                                2,
+                            ),
+                        ),
+                    );
                 $revisionAttempt = 0;
 
                 while ($review !== null
@@ -226,7 +244,8 @@ final class RunVisualAssetPipeline
                         );
 
                         if ($draft->content_type === 'story') {
-                            if ($storyRenderingMode === 'ai_full_creative') {
+                            if ($allowAiStoryImages
+                                && $storyVisualMode === 'ai_full_creative') {
                                 $latest = $this->aiStoryCompositor->generate(
                                     $tenant,
                                     $latest,
@@ -237,6 +256,8 @@ final class RunVisualAssetPipeline
                                     $tenant,
                                     $latest,
                                     $storyOverlayMode,
+                                    false,
+                                    false,
                                 );
                             }
                         }
@@ -278,19 +299,38 @@ final class RunVisualAssetPipeline
         }
     }
 
-    private function storyRenderingMode(
+    private function storyVisualMode(
         SocialVisualGenerationRun $run,
     ): string {
         $request = is_array($run->request) ? $run->request : [];
-        $mode = $request['story_rendering_mode'] ?? 'system';
+        $mode = $request['story_visual_mode'] ?? null;
 
-        return in_array(
+        if (in_array(
             $mode,
-            ['system', 'ai_full_creative'],
+            ['smart_real_media', 'ai_enhance', 'ai_full_creative'],
             true,
-        )
-            ? (string) $mode
-            : 'system';
+        )) {
+            return (string) $mode;
+        }
+
+        return ($request['story_rendering_mode'] ?? null)
+            === 'ai_full_creative'
+                ? 'ai_full_creative'
+                : 'smart_real_media';
+    }
+
+    private function allowAiStoryImages(
+        SocialVisualGenerationRun $run,
+    ): bool {
+        $request = is_array($run->request) ? $run->request : [];
+
+        if (array_key_exists('allow_ai_story_images', $request)) {
+            return (bool) $request['allow_ai_story_images'];
+        }
+
+        return ($request['story_rendering_mode'] ?? null)
+            === 'ai_full_creative'
+            && (bool) ($request['allow_ai_images'] ?? true);
     }
 
     private function storyOverlayMode(SocialVisualGenerationRun $run): string

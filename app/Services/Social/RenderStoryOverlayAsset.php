@@ -23,6 +23,8 @@ final class RenderStoryOverlayAsset
         Tenant $tenant,
         SocialVisualAsset $asset,
         string $mode = 'auto',
+        bool $useAiPlacement = true,
+        bool $allowPlannerRetry = true,
     ): SocialVisualAsset {
         if ($asset->tenant_id !== $tenant->id
             || $asset->asset_type !== 'image'
@@ -60,10 +62,20 @@ final class RenderStoryOverlayAsset
             ? $metadata['overlay_plan']
             : null;
         $plan = $this->shouldRegeneratePlan($asset)
-            ? $this->planner->build($tenant, $asset, $mode)
+            ? $this->planner->build(
+                $tenant,
+                $asset,
+                $mode,
+                $allowPlannerRetry,
+            )
             : ($currentPlan
                 ?? $this->existingPlan($asset)
-                ?? $this->planner->build($tenant, $asset, $mode));
+                ?? $this->planner->build(
+                    $tenant,
+                    $asset,
+                    $mode,
+                    $allowPlannerRetry,
+                ));
 
         if (($plan['template'] ?? 'none') === 'none'
             || ! $this->hasRenderableCopy($plan)) {
@@ -82,11 +94,13 @@ final class RenderStoryOverlayAsset
 
         $placement = $aiDesignBackground && $aiStoryDesignPlan
             ? []
-            : $this->placementAnalyzer->analyze(
-                $tenant,
-                $asset,
-                $plan,
-            );
+            : ($useAiPlacement
+                ? $this->placementAnalyzer->analyze(
+                    $tenant,
+                    $asset,
+                    $plan,
+                )
+                : $this->placementAnalyzer->deterministic($asset));
 
         $disk = Storage::disk($asset->disk);
         if (! $disk->exists($asset->path)) {
@@ -193,6 +207,10 @@ final class RenderStoryOverlayAsset
                             : 'gd_signature_v3'),
                     'overlay_plan' => $plan,
                     'overlay_placement' => $placement,
+                    'overlay_placement_mode' =>
+                        $useAiPlacement ? 'ai' : 'deterministic',
+                    'overlay_planner_retry_allowed' =>
+                        $allowPlannerRetry,
                     'story_style_preset' =>
                         ($aiDesignBackground
                             ? ($aiStoryDesignPlan['style_preset'] ?? null)

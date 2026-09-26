@@ -62,6 +62,7 @@ final class GenerateAiComposedStoryAsset
             $tenant,
             $baseAsset,
             $overlayMode,
+            false,
         );
         $stylePreset = (string) (
             $metadata['story_style_preset']
@@ -171,6 +172,10 @@ final class GenerateAiComposedStoryAsset
                 'metadata' => [
                     ...$metadata,
                     'origin' => 'ai_full_creative',
+                    'ai_generated' => true,
+                    'ai_modified' => true,
+                    'critic_required' => true,
+                    'story_visual_mode' => 'ai_full_creative',
                     'story_rendering_mode' => 'ai_full_creative',
                     'final_render_provider' =>
                         $generated['provider'].'_ai_full_creative',

@@ -305,6 +305,13 @@ PROMPT;
         ];
     }
 
+    /** @return array<string,mixed> */
+    public function deterministic(
+        SocialVisualAsset $asset,
+    ): array {
+        return $this->fallback($asset);
+    }
+
     /** @return array<string,int> */
     private function region(mixed $value): array
     {
