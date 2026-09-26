@@ -124,7 +124,7 @@ final class GenerateTenantCarouselAssets
                         ? ($asset->metadata['source_media_asset_id'] ?? null)
                         : null
                 )
-                ->filter('is_numeric')
+                ->filter(static fn ($value): bool => is_numeric($value))
                 ->map('intval')
                 ->unique()
                 ->values()
