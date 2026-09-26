@@ -27,7 +27,7 @@ final class SelectTenantSourceImage
 
         if (! $draft
             || $draft->tenant_id !== $tenant->id
-            || $draft->content_type !== 'photo'
+            || ! in_array($draft->content_type, ['photo', 'story'], true)
             || $draft->status !== 'approved') {
             return null;
         }
@@ -281,10 +281,11 @@ final class SelectTenantSourceImage
         return <<<'PROMPT'
 Act as a senior organic Instagram visual planner for one isolated business tenant.
 
-Decide whether one of the supplied REAL client-owned source images should be used for this approved photo post instead of generating a new image.
+Decide whether one of the supplied REAL client-owned source images should be used for this approved photo or Story creative instead of generating a new image.
 
 Rules:
 - Prefer real source media when it genuinely fits the approved draft and visual brief.
+- For Story content, the selected source must tolerate a vertical 9:16 center crop without losing the important subject.
 - Select only from source_image_candidates.
 - If none is a strong, credible fit, set use_source=false and source_asset_id=0.
 - Do not stretch a weak match merely to use existing media.
