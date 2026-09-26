@@ -51,6 +51,10 @@ final class GenerateTenantContentDrafts
         )
             ? max(1, min(7, (int) $generationRequest['requested_draft_count']))
             : null;
+        $manualDirection = is_array($generationRequest['manual_direction'] ?? null)
+            ? $generationRequest['manual_direction']
+            : null;
+        $manualMode = is_array($manualDirection);
 
         $result = is_array($directorRun->result) ? $directorRun->result : [];
         $directorRecommendations = array_values(array_filter(
@@ -58,11 +62,13 @@ final class GenerateTenantContentDrafts
             'is_array',
         ));
 
-        if (count($directorRecommendations) < 3) {
+        if (! $manualMode && count($directorRecommendations) < 3) {
             throw new RuntimeException('The latest Director run does not contain three recommendations.');
         }
 
-        $campaign = SocialCampaignPlan::query()
+        $campaign = $manualMode
+            ? null
+            : SocialCampaignPlan::query()
             ->where('tenant_id', $tenant->id)
             ->where('smm_director_run_id', $directorRun->id)
             ->where('status', 'active')
@@ -70,7 +76,12 @@ final class GenerateTenantContentDrafts
             ->latest('id')
             ->first();
 
-        $directions = $campaign
+        $directions = $manualMode
+            ? [[
+                ...$manualDirection,
+                'source' => 'manual',
+            ]]
+            : ($campaign
             ? $campaign->items
                 ->sortBy('sequence')
                 ->values()
@@ -106,7 +117,7 @@ final class GenerateTenantContentDrafts
                     'source' => 'director',
                 ],
                 array_slice($directorRecommendations, 0, 3),
-            );
+            ));
 
         if ($requestedDraftCount !== null) {
             $directions = array_slice($directions, 0, $requestedDraftCount);
@@ -184,15 +195,17 @@ final class GenerateTenantContentDrafts
 
         $audienceIntelligence = $this->audience->build($tenant, 120);
 
-        $experimentAssignments = $this->experiments->variantsForBatch(
-            $tenant,
-            collect(array_keys($directions))
-                ->map(fn (int $index): string =>
-                    'generation-'.$generationRun->id.'-direction-'.$index
-                )
-                ->values()
-                ->all(),
-        );
+        $experimentAssignments = $manualMode
+            ? []
+            : $this->experiments->variantsForBatch(
+                $tenant,
+                collect(array_keys($directions))
+                    ->map(fn (int $index): string =>
+                        'generation-'.$generationRun->id.'-direction-'.$index
+                    )
+                    ->values()
+                    ->all(),
+            );
 
         $recentCaptions = SocialMediaItem::query()
             ->where('tenant_id', $tenant->id)
@@ -459,6 +472,7 @@ The supplied business_facts object is the ONLY factual authority. Campaign direc
 Requirements:
 - Apply tenant_instructions.ai_smm as strategic, creative and tone guidance when present. It must never override factual authority, safety constraints, requested language/content type, approval boundaries or execution restrictions.
 - Respect each direction's requested content type, funnel stage, angle, audience, language, content role and hook direction.
+- A direction with source=manual represents an explicit owner/admin request. Preserve its requested topic, goal and format while still enforcing factual safety, brand fit, repetition avoidance and platform constraints. If requested_cta is present, use it only when it is supported by business_facts; otherwise generalize it safely.
 - The requested content type has already been validated against execution_constraints. Never change it to another format.
 - Reel drafts are only possible when execution_constraints.reel_generation_available is true.
 - Carousel drafts are allowed when execution_constraints.carousel_generation_available is true and must preserve the requested carousel format.
