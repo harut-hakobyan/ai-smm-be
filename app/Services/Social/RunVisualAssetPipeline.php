@@ -36,8 +36,20 @@ final class RunVisualAssetPipeline
         try {
             $plan->loadMissing(['items.draft.review']);
             $latestAssets = collect();
+            $requestedItemIds = collect(
+                is_array($run->request)
+                    ? ($run->request['calendar_item_ids'] ?? [])
+                    : [],
+            )
+                ->filter(static fn ($value): bool => is_numeric($value))
+                ->map('intval')
+                ->unique()
+                ->values();
+            $items = $requestedItemIds->isEmpty()
+                ? $plan->items
+                : $plan->items->whereIn('id', $requestedItemIds->all())->values();
 
-            foreach ($plan->items as $item) {
+            foreach ($items as $item) {
                 $draft = $item->draft;
 
                 if (! $draft || $draft->status !== 'approved') {
