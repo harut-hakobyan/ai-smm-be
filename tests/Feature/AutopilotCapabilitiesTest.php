@@ -184,6 +184,9 @@ final class AutopilotCapabilitiesTest extends TestCase
         $this->assertTrue(
             $withoutVideo['content_generation']['story_generation_available'],
         );
+        $this->assertFalse(
+            $withoutVideo['content_generation']['story_video_generation_available'],
+        );
         $this->assertSame(
             ['photo', 'carousel', 'story'],
             $withoutVideo['content_generation']['generatable_content_types'],
@@ -217,12 +220,15 @@ final class AutopilotCapabilitiesTest extends TestCase
         $this->assertTrue(
             $withVideo['content_generation']['reel_generation_available'],
         );
+        $this->assertTrue(
+            $withVideo['content_generation']['story_video_generation_available'],
+        );
         $this->assertSame(
             1,
             $withVideo['content_generation']['usable_reel_sources'],
         );
         $this->assertSame(
-            ['photo', 'carousel', 'story', 'reel'],
+            ['photo', 'carousel', 'story', 'story_video', 'reel'],
             $withVideo['content_generation']['generatable_content_types'],
         );
     }
