@@ -22,6 +22,7 @@ final class BuildStoryOverlayPlan
         Tenant $tenant,
         SocialVisualAsset $asset,
         string $mode = 'auto',
+        bool $allowRetry = true,
     ): array {
         $mode = in_array($mode, self::MODES, true) ? $mode : 'auto';
 
@@ -90,7 +91,7 @@ final class BuildStoryOverlayPlan
             $plan = $this->sanitize($result, $mode, $handle, $draft);
             $issues = $this->copyQualityIssues($plan, (string) $draft->language);
 
-            if ($issues !== []) {
+            if ($issues !== [] && $allowRetry) {
                 $retry = $this->openai->generate(
                     'story_overlay_plan_retry',
                     $this->schema(),
@@ -123,7 +124,9 @@ final class BuildStoryOverlayPlan
                 return $this->fallback($asset, $mode, $handle);
             }
 
-            return $plan;
+            return $issues === []
+                ? $plan
+                : $this->fallback($asset, $mode, $handle);
         } catch (Throwable $exception) {
             report($exception);
 
