@@ -11,12 +11,9 @@ use Symfony\Component\Process\Process;
 
 final class RenderStoryOverlayAsset
 {
-    private const SERIF_BOLD = '/usr/share/fonts/dejavu/DejaVuSerif-Bold.ttf';
-    private const SANS = '/usr/share/fonts/dejavu/DejaVuSans.ttf';
-    private const SANS_BOLD = '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf';
-
     public function __construct(
         private readonly BuildStoryOverlayPlan $planner,
+        private readonly AnalyzeStoryOverlayPlacement $placementAnalyzer,
     ) {}
 
     public function render(
@@ -56,101 +53,115 @@ final class RenderStoryOverlayAsset
             return $asset->refresh();
         }
 
-        foreach ([self::SERIF_BOLD, self::SANS, self::SANS_BOLD] as $font) {
-            if (! is_file($font)) {
-                throw new RuntimeException('Story overlay font is unavailable: '.$font);
-            }
-        }
+        $placement = $this->placementAnalyzer->analyze(
+            $tenant,
+            $asset,
+            $plan,
+        );
 
         $disk = Storage::disk($asset->disk);
         if (! $disk->exists($asset->path)) {
-            throw new RuntimeException('Story base image is missing before overlay rendering.');
+            throw new RuntimeException(
+                'Story base image is missing before overlay rendering.',
+            );
         }
 
         $input = tempnam(sys_get_temp_dir(), 'smm-story-overlay-in-');
+        $svgBase = tempnam(sys_get_temp_dir(), 'smm-story-overlay-svg-');
+        $overlayBase = tempnam(sys_get_temp_dir(), 'smm-story-overlay-png-');
         $outputBase = tempnam(sys_get_temp_dir(), 'smm-story-overlay-out-');
 
-        if ($input === false || $outputBase === false) {
-            throw new RuntimeException('Unable to allocate Story overlay temporary files.');
+        if ($input === false
+            || $svgBase === false
+            || $overlayBase === false
+            || $outputBase === false) {
+            throw new RuntimeException(
+                'Unable to allocate Story overlay temporary files.',
+            );
         }
 
+        @unlink($svgBase);
+        @unlink($overlayBase);
         @unlink($outputBase);
-        $output = $outputBase.'.jpg';
-        $textFiles = [];
+
+        $svgPath = $svgBase.'.svg';
+        $overlayPath = $overlayBase.'.png';
+        $outputPath = $outputBase.'.jpg';
 
         try {
             $bytes = $disk->get($asset->path);
             if (! is_string($bytes) || strlen($bytes) < 1024) {
-                throw new RuntimeException('Story base image is unreadable before overlay rendering.');
-            }
-
-            if (file_put_contents($input, $bytes) === false) {
-                throw new RuntimeException('Unable to stage Story base image for overlay rendering.');
-            }
-
-            $filters = $this->filters($plan, $textFiles);
-
-            if ($filters === []) {
-                return $asset;
-            }
-
-            $process = new Process([
-                'ffmpeg',
-                '-hide_banner',
-                '-loglevel', 'error',
-                '-i', $input,
-                '-vf', implode(',', $filters),
-                '-frames:v', '1',
-                '-q:v', '2',
-                '-y',
-                $output,
-            ]);
-            $process->setTimeout(90);
-            $process->run();
-
-            if (! $process->isSuccessful()
-                || ! is_file($output)
-                || filesize($output) < 1024) {
                 throw new RuntimeException(
-                    'FFmpeg Story overlay rendering failed: '.
-                    mb_substr(trim($process->getErrorOutput()), 0, 1200),
+                    'Story base image is unreadable before overlay rendering.',
                 );
             }
 
-            $rendered = file_get_contents($output);
+            if (file_put_contents($input, $bytes) === false) {
+                throw new RuntimeException(
+                    'Unable to stage Story base image for overlay rendering.',
+                );
+            }
+
+            $svg = $this->buildSvg(
+                $plan,
+                $placement,
+                (string) ($asset->draft?->language ?? 'en'),
+            );
+
+            if (file_put_contents($svgPath, $svg) === false) {
+                throw new RuntimeException(
+                    'Unable to stage Story signature SVG.',
+                );
+            }
+
+            $this->renderSvg($svgPath, $overlayPath);
+            $this->composite($input, $overlayPath, $outputPath);
+
+            $rendered = file_get_contents($outputPath);
             if (! is_string($rendered) || strlen($rendered) < 1024) {
-                throw new RuntimeException('Rendered Story overlay image is empty.');
+                throw new RuntimeException(
+                    'Rendered Story signature image is empty.',
+                );
             }
 
             $imageInfo = @getimagesizefromstring($rendered);
             if (! is_array($imageInfo)
-                || ($imageInfo[0] ?? 0) < 1
-                || ($imageInfo[1] ?? 0) < 1) {
-                throw new RuntimeException('Rendered Story overlay image is unreadable.');
+                || ($imageInfo[0] ?? 0) !== 1024
+                || ($imageInfo[1] ?? 0) !== 1824) {
+                throw new RuntimeException(
+                    'Rendered Story signature image has invalid dimensions.',
+                );
             }
 
             if (! $disk->put($asset->path, $rendered)) {
-                throw new RuntimeException('Unable to persist rendered Story overlay image.');
+                throw new RuntimeException(
+                    'Unable to persist rendered Story signature image.',
+                );
             }
 
             $asset->forceFill([
-                'width' => (int) $imageInfo[0],
-                'height' => (int) $imageInfo[1],
+                'width' => 1024,
+                'height' => 1824,
                 'bytes' => strlen($rendered),
                 'prompt_hash' => hash(
                     'sha256',
                     (string) $asset->prompt_hash.'|'.
-                    json_encode(
-                        $plan,
-                        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-                    ),
+                    json_encode([
+                        'overlay_plan' => $plan,
+                        'overlay_placement' => $placement,
+                    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ),
                 'metadata' => [
                     ...$metadata,
                     'overlay_mode' => $mode,
                     'overlay_rendered' => true,
-                    'overlay_renderer' => 'ffmpeg_drawtext_v2',
+                    'overlay_renderer' => 'ffmpeg_svg_signature_v3',
                     'overlay_plan' => $plan,
+                    'overlay_placement' => $placement,
+                    'story_style_preset' =>
+                        $placement['style_preset']
+                        ?? ($metadata['story_style_preset']
+                            ?? 'premium_editorial_signature'),
                     'text_policy' => 'verified_story_overlay',
                     'story_safe_zones' => [
                         'top_reserved_px' => 105,
@@ -162,10 +173,9 @@ final class RenderStoryOverlayAsset
             return $asset->refresh();
         } finally {
             @unlink($input);
-            @unlink($output);
-            foreach ($textFiles as $textFile) {
-                @unlink($textFile);
-            }
+            @unlink($svgPath);
+            @unlink($overlayPath);
+            @unlink($outputPath);
         }
     }
 
@@ -210,6 +220,9 @@ final class RenderStoryOverlayAsset
             'readability',
             'misspell',
             'incomplete',
+            'placement',
+            'busy',
+            'crowd',
         ] as $needle) {
             if (str_contains($text, $needle)) {
                 return true;
@@ -241,217 +254,415 @@ final class RenderStoryOverlayAsset
 
     /**
      * @param array<string,mixed> $plan
-     * @param list<string> $textFiles
-     * @return list<string>
+     * @param array<string,mixed> $placement
      */
-    private function filters(array $plan, array &$textFiles): array
-    {
-        $template = (string) ($plan['template'] ?? 'headline_cta');
-        $filters = [];
+    private function buildSvg(
+        array $plan,
+        array $placement,
+        string $language,
+    ): string {
+        $style = (string) (
+            $placement['style_preset']
+            ?? 'premium_editorial_signature'
+        );
+        $anchor = (string) (
+            $placement['headline_anchor']
+            ?? ($style === 'premium_floral_signature'
+                ? 'top_left'
+                : 'top_center')
+        );
+        $tone = (string) ($placement['text_tone'] ?? 'dark');
+        $scale = (string) ($placement['headline_scale'] ?? 'compact');
+        $supportVisible = ($placement['support_position'] ?? 'under_headline')
+            === 'under_headline';
 
-        $eyebrowFit = $this->fitText((string) ($plan['eyebrow'] ?? ''), 24, 1, 25, 21);
-        $headlineFit = $this->fitText((string) ($plan['headline'] ?? ''), 24, 2, 58, 46);
-        $subheadlineFit = $this->fitText((string) ($plan['subheadline'] ?? ''), 38, 3, 28, 22);
-        $ctaFit = $this->fitText((string) ($plan['cta'] ?? ''), 36, 2, 29, 23);
-        $handleFit = $this->fitText((string) ($plan['handle'] ?? ''), 40, 1, 23, 19);
+        $isArmenian = preg_match('/[\x{0530}-\x{058F}]/u', implode(' ', [
+            (string) ($plan['headline'] ?? ''),
+            (string) ($plan['subheadline'] ?? ''),
+            (string) ($plan['cta'] ?? ''),
+        ])) === 1;
 
-        $eyebrow = $eyebrowFit['text'];
-        $headline = $headlineFit['text'];
-        $subheadline = $subheadlineFit['text'];
-        $cta = $ctaFit['text'];
-        $handle = $handleFit['text'];
+        $headlinePreferred = $scale === 'compact' ? 48 : 52;
+        if ($isArmenian) {
+            $headlinePreferred -= 4;
+        }
 
-        if ($eyebrow !== '') {
-            $filters[] = $this->drawText(
-                $eyebrow,
-                self::SANS_BOLD,
+        [$x, $textAnchor, $headlineWidth] = match ($anchor) {
+            'top_right' => [944, 'end', 25],
+            'top_center' => [512, 'middle', 30],
+            default => [76, 'start', 25],
+        };
+
+        $headlineFit = $this->fitText(
+            (string) ($plan['headline'] ?? ''),
+            $headlineWidth,
+            3,
+            $headlinePreferred,
+            38,
+        );
+        $headlineLines = explode("\n", $headlineFit['text']);
+        $headlineLineHeight = $headlineFit['font_size'] + 10;
+
+        $eyebrowFit = $this->fitText(
+            (string) ($plan['eyebrow'] ?? ''),
+            28,
+            1,
+            23,
+            19,
+        );
+        $supportFit = $this->fitText(
+            (string) ($plan['subheadline'] ?? ''),
+            $anchor === 'top_center' ? 36 : 31,
+            2,
+            $isArmenian ? 26 : 28,
+            21,
+        );
+        $ctaFit = $this->fitText(
+            (string) ($plan['cta'] ?? ''),
+            34,
+            2,
+            $isArmenian ? 26 : 28,
+            21,
+        );
+        $handleFit = $this->fitText(
+            (string) ($plan['handle'] ?? ''),
+            42,
+            1,
+            22,
+            18,
+        );
+
+        $headlineY = 165;
+        $eyebrowY = 122;
+        $headlineBottom = $headlineY
+            + max(1, count($headlineLines)) * $headlineLineHeight;
+        $supportY = $headlineBottom + 34;
+
+        $headlineColor = $tone === 'light' ? '#FFF8F5' : '#5A3E46';
+        $supportColor = $tone === 'light' ? '#FFF9F6' : '#4F4749';
+        $accent = $style === 'premium_floral_signature'
+            ? '#D99A9B'
+            : '#C8A78C';
+
+        $elements = [];
+        $elements[] = '<defs>'
+            .'<filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">'
+            .'<feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000000" flood-opacity="0.22"/>'
+            .'</filter>'
+            .'</defs>';
+
+        if ($eyebrowFit['text'] !== '') {
+            $elements[] = $this->svgTextBlock(
+                $eyebrowFit['text'],
+                $x,
+                $eyebrowY,
+                $textAnchor,
+                'DejaVu Sans',
                 $eyebrowFit['font_size'],
-                '0x2D2322',
-                '(w-text_w)/2',
-                '125',
-                $textFiles,
-                [
-                    'box' => '1',
-                    'boxcolor' => '0xFFF7F1@0.74',
-                    'boxborderw' => '12',
-                ],
+                $headlineColor,
+                600,
+                $eyebrowFit['font_size'] + 7,
+                $tone === 'light',
             );
         }
 
-        if ($headline !== '') {
-            $filters[] = $this->drawText(
-                $headline,
-                self::SERIF_BOLD,
-                $template === 'minimal_premium'
-                    ? max(44, $headlineFit['font_size'] - 2)
-                    : $headlineFit['font_size'],
-                'white',
-                '(w-text_w)/2',
-                $eyebrow !== '' ? '220' : '160',
-                $textFiles,
-                [
-                    'line_spacing' => '8',
-                    'box' => '1',
-                    'boxcolor' => '0x2B2020@0.16',
-                    'boxborderw' => '12',
-                    'shadowcolor' => 'black@0.65',
-                    'shadowx' => '2',
-                    'shadowy' => '2',
-                ],
+        if ($headlineFit['text'] !== '') {
+            $elements[] = $this->svgTextBlock(
+                $headlineFit['text'],
+                $x,
+                $headlineY,
+                $textAnchor,
+                'DejaVu Serif',
+                $headlineFit['font_size'],
+                $headlineColor,
+                700,
+                $headlineLineHeight,
+                $tone === 'light',
             );
-        }
 
-        if ($subheadline !== '' && $template !== 'minimal_premium') {
-            $filters[] = $this->drawText(
-                $subheadline,
-                self::SANS,
-                $subheadlineFit['font_size'],
-                'white',
-                '(w-text_w)/2',
-                '455',
-                $textFiles,
-                [
-                    'line_spacing' => '7',
-                    'box' => '1',
-                    'boxcolor' => '0x2B2020@0.12',
-                    'boxborderw' => '10',
-                    'shadowcolor' => 'black@0.55',
-                    'shadowx' => '2',
-                    'shadowy' => '2',
-                ],
-            );
-        }
-
-        if ($template === 'poll_cta') {
-            $pollQuestionFit = $this->fitText(
-                (string) ($plan['poll_question'] ?? ''),
-                34,
-                2,
-                28,
-                22,
-            );
-            $pollQuestion = $pollQuestionFit['text'];
-            $options = collect(is_array($plan['poll_options'] ?? null)
-                ? $plan['poll_options']
-                : [])
-                ->filter(static fn ($value): bool => is_string($value) && trim($value) !== '')
-                ->values();
-
-            if ($pollQuestion !== '' && $options->count() >= 2) {
-                $filters[] = 'drawbox=x=120:y=1248:w=784:h=286:color=0xFFF7F1@0.74:t=fill';
-                $filters[] = $this->drawText(
-                    $pollQuestion,
-                    self::SERIF_BOLD,
-                    $pollQuestionFit['font_size'],
-                    '0x2D2322',
-                    '(w-text_w)/2',
-                    '1280',
-                    $textFiles,
-                    ['line_spacing' => '5'],
+            if ($style === 'premium_floral_signature'
+                && $anchor === 'top_left') {
+                $accentY = $headlineBottom + 8;
+                $elements[] = sprintf(
+                    '<line x1="76" y1="%d" x2="180" y2="%d" stroke="%s" stroke-width="3" stroke-linecap="round" opacity="0.85"/>',
+                    $accentY,
+                    $accentY,
+                    $accent,
                 );
-                $filters[] = 'drawbox=x=158:y=1392:w=322:h=96:color=0xEFB8C8@0.76:t=fill';
-                $filters[] = 'drawbox=x=544:y=1392:w=322:h=96:color=white@0.78:t=fill';
-                $filters[] = $this->drawText(
-                    $this->fitText((string) $options[0], 16, 1, 26, 21)['text'],
-                    self::SANS_BOLD,
-                    $this->fitText((string) $options[0], 16, 1, 26, 21)['font_size'],
-                    '0x5A2B32',
-                    '315-text_w/2',
-                    '1426',
-                    $textFiles,
-                );
-                $filters[] = $this->drawText(
-                    $this->fitText((string) $options[1], 16, 1, 26, 21)['text'],
-                    self::SANS_BOLD,
-                    $this->fitText((string) $options[1], 16, 1, 26, 21)['font_size'],
-                    '0x3A3032',
-                    '709-text_w/2',
-                    '1426',
-                    $textFiles,
+                $elements[] = sprintf(
+                    '<path d="M212 %d C238 %d 244 %d 258 %d C274 %d 298 %d 312 %d C332 %d 321 %d 305 %d" fill="none" stroke="%s" stroke-width="3" stroke-linecap="round" opacity="0.72"/>',
+                    $accentY - 8,
+                    $accentY - 28,
+                    $accentY - 42,
+                    $accentY - 26,
+                    $accentY - 7,
+                    $accentY + 2,
+                    $accentY - 16,
+                    $accentY - 38,
+                    $accentY - 56,
+                    $accentY - 40,
+                    $accent,
                 );
             }
         }
 
-        if ($cta !== '') {
-            $ctaY = $template === 'poll_cta' ? 1580 : 1510;
-            $filters[] = sprintf(
-                'drawbox=x=172:y=%d:w=680:h=112:color=0x6A3F48@0.70:t=fill',
+        if ($supportVisible
+            && $supportFit['text'] !== ''
+            && $supportY < 620) {
+            $elements[] = $this->svgTextBlock(
+                $supportFit['text'],
+                $x,
+                $supportY,
+                $textAnchor,
+                'DejaVu Sans',
+                $supportFit['font_size'],
+                $supportColor,
+                400,
+                $supportFit['font_size'] + 9,
+                $tone === 'light',
+            );
+        }
+
+        if (($plan['template'] ?? null) === 'poll_cta') {
+            $elements[] = $this->pollCard(
+                $plan,
+                $isArmenian,
+            );
+        }
+
+        if ($ctaFit['text'] !== '') {
+            $ctaY = ($plan['template'] ?? null) === 'poll_cta'
+                ? 1570
+                : 1490;
+            $elements[] = $this->ctaPill(
+                $ctaFit,
                 $ctaY,
             );
-            $filters[] = $this->drawText(
-                $cta,
-                self::SERIF_BOLD,
-                $ctaFit['font_size'],
-                'white',
-                '(w-text_w)/2',
-                (string) ($ctaY + 34),
-                $textFiles,
-                [
-                    'line_spacing' => '4',
-                    'shadowcolor' => 'black@0.28',
-                    'shadowx' => '1',
-                    'shadowy' => '1',
-                ],
-            );
         }
 
-        if ($handle !== '') {
-            $filters[] = $this->drawText(
-                $handle,
-                self::SANS,
+        if ($handleFit['text'] !== '') {
+            $elements[] = $this->svgTextBlock(
+                $handleFit['text'],
+                512,
+                1718,
+                'middle',
+                'DejaVu Sans',
                 $handleFit['font_size'],
-                'white',
-                '(w-text_w)/2',
-                '1715',
-                $textFiles,
-                [
-                    'box' => '1',
-                    'boxcolor' => 'black@0.18',
-                    'boxborderw' => '8',
-                    'shadowcolor' => 'black@0.5',
-                    'shadowx' => '1',
-                    'shadowy' => '1',
-                ],
+                '#FFF9F6',
+                400,
+                $handleFit['font_size'] + 4,
+                true,
+                'letter-spacing="2"',
             );
         }
 
-        return $filters;
+        return '<?xml version="1.0" encoding="UTF-8"?>'
+            .'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1824" viewBox="0 0 1024 1824">'
+            .implode('', $elements)
+            .'</svg>';
     }
 
-    /**
-     * @param list<string> $textFiles
-     * @param array<string,string> $options
-     */
-    private function drawText(
+    /** @param array{text:string,font_size:int} $ctaFit */
+    private function ctaPill(array $ctaFit, int $y): string
+    {
+        $textY = $y + 73;
+
+        return '<g>'
+            .sprintf(
+                '<rect x="132" y="%d" width="760" height="128" rx="64" ry="64" fill="#F2D4CD" fill-opacity="0.94"/>',
+                $y,
+            )
+            .sprintf(
+                '<circle cx="202" cy="%d" r="47" fill="#B8756C"/>',
+                $y + 64,
+            )
+            .sprintf(
+                '<path d="M181 %d L227 %d L213 %d L201 %d L194 %d Z" fill="none" stroke="#FFF9F6" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>',
+                $y + 57,
+                $y + 43,
+                $y + 84,
+                $y + 68,
+                $y + 77,
+            )
+            .$this->svgTextBlock(
+                $ctaFit['text'],
+                270,
+                $textY,
+                'start',
+                'DejaVu Sans',
+                $ctaFit['font_size'],
+                '#5A3E46',
+                500,
+                $ctaFit['font_size'] + 7,
+                false,
+            )
+            .'</g>';
+    }
+
+    /** @param array<string,mixed> $plan */
+    private function pollCard(array $plan, bool $isArmenian): string
+    {
+        $questionFit = $this->fitText(
+            (string) ($plan['poll_question'] ?? ''),
+            34,
+            2,
+            $isArmenian ? 24 : 26,
+            20,
+        );
+        $options = array_values(array_filter(
+            is_array($plan['poll_options'] ?? null)
+                ? $plan['poll_options']
+                : [],
+            static fn ($value): bool =>
+                is_string($value) && trim($value) !== '',
+        ));
+
+        if ($questionFit['text'] === '' || count($options) < 2) {
+            return '';
+        }
+
+        $left = $this->fitText((string) $options[0], 16, 1, 23, 18);
+        $right = $this->fitText((string) $options[1], 16, 1, 23, 18);
+
+        return '<g>'
+            .'<rect x="132" y="1205" width="760" height="255" rx="34" ry="34" fill="#FFF8F3" fill-opacity="0.91"/>'
+            .$this->svgTextBlock(
+                $questionFit['text'],
+                512,
+                1260,
+                'middle',
+                'DejaVu Serif',
+                $questionFit['font_size'],
+                '#5A3E46',
+                600,
+                $questionFit['font_size'] + 7,
+                false,
+            )
+            .'<rect x="170" y="1352" width="315" height="72" rx="36" ry="36" fill="#EAB9BC" fill-opacity="0.92"/>'
+            .'<rect x="539" y="1352" width="315" height="72" rx="36" ry="36" fill="#F3E4DE" fill-opacity="0.96"/>'
+            .$this->svgTextBlock(
+                $left['text'],
+                327,
+                1398,
+                'middle',
+                'DejaVu Sans',
+                $left['font_size'],
+                '#5A3E46',
+                600,
+                $left['font_size'] + 4,
+                false,
+            )
+            .$this->svgTextBlock(
+                $right['text'],
+                697,
+                1398,
+                'middle',
+                'DejaVu Sans',
+                $right['font_size'],
+                '#5A3E46',
+                600,
+                $right['font_size'] + 4,
+                false,
+            )
+            .'</g>';
+    }
+
+    private function svgTextBlock(
         string $text,
-        string $font,
+        int $x,
+        int $y,
+        string $anchor,
+        string $fontFamily,
         int $fontSize,
-        string $fontColor,
-        string $x,
-        string $y,
-        array &$textFiles,
-        array $options = [],
+        string $fill,
+        int $fontWeight,
+        int $lineHeight,
+        bool $shadow,
+        string $extra = '',
     ): string {
-        $file = tempnam(sys_get_temp_dir(), 'smm-story-text-');
-        if ($file === false || file_put_contents($file, $text) === false) {
-            throw new RuntimeException('Unable to stage Story overlay text.');
+        $lines = explode("\n", $text);
+        $attrs = $shadow
+            ? ' paint-order="stroke" stroke="#000000" stroke-opacity="0.22" stroke-width="1.2"'
+            : '';
+
+        $parts = [];
+        foreach ($lines as $index => $line) {
+            if ($line === '') {
+                continue;
+            }
+
+            $parts[] = sprintf(
+                '<text x="%d" y="%d" text-anchor="%s" font-family="%s" font-size="%d" font-weight="%d" fill="%s"%s %s>%s</text>',
+                $x,
+                $y + ($index * $lineHeight),
+                $anchor,
+                $this->xml($fontFamily),
+                $fontSize,
+                $fontWeight,
+                $fill,
+                $attrs,
+                $extra,
+                $this->xml($line),
+            );
         }
-        $textFiles[] = $file;
 
-        $parts = [
-            'drawtext=fontfile='.$font,
-            'textfile='.$file,
-            'fontcolor='.$fontColor,
-            'fontsize='.$fontSize,
-            'x='.$x,
-            'y='.$y,
-        ];
+        return implode('', $parts);
+    }
 
-        foreach ($options as $key => $value) {
-            $parts[] = $key.'='.$value;
+    private function renderSvg(string $svgPath, string $overlayPath): void
+    {
+        $process = new Process([
+            'ffmpeg',
+            '-hide_banner',
+            '-loglevel', 'error',
+            '-i', $svgPath,
+            '-frames:v', '1',
+            '-pix_fmt', 'rgba',
+            '-y',
+            $overlayPath,
+        ]);
+        $process->setTimeout(60);
+        $process->run();
+
+        if (! $process->isSuccessful()
+            || ! is_file($overlayPath)
+            || filesize($overlayPath) < 1024) {
+            throw new RuntimeException(
+                'Story SVG rasterization failed: '.
+                mb_substr(trim($process->getErrorOutput()), 0, 1200),
+            );
         }
+    }
 
-        return implode(':', $parts);
+    private function composite(
+        string $input,
+        string $overlay,
+        string $output,
+    ): void {
+        $process = new Process([
+            'ffmpeg',
+            '-hide_banner',
+            '-loglevel', 'error',
+            '-i', $input,
+            '-i', $overlay,
+            '-filter_complex',
+            '[0:v][1:v]overlay=0:0:format=auto',
+            '-frames:v', '1',
+            '-q:v', '2',
+            '-y',
+            $output,
+        ]);
+        $process->setTimeout(90);
+        $process->run();
+
+        if (! $process->isSuccessful()
+            || ! is_file($output)
+            || filesize($output) < 1024) {
+            throw new RuntimeException(
+                'Story signature compositing failed: '.
+                mb_substr(trim($process->getErrorOutput()), 0, 1200),
+            );
+        }
     }
 
     /** @return array{text:string,font_size:int} */
@@ -537,5 +748,14 @@ final class RenderStoryOverlayAsset
             implode("\n", array_slice($lines, 0, $maxLines)),
             count($lines) > $maxLines,
         ];
+    }
+
+    private function xml(string $value): string
+    {
+        return htmlspecialchars(
+            $value,
+            ENT_QUOTES | ENT_XML1,
+            'UTF-8',
+        );
     }
 }
