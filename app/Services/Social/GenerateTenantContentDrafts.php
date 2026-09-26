@@ -228,8 +228,12 @@ final class GenerateTenantContentDrafts
                     'ai_smm' => $profile->ai_instructions,
                 ],
                 'business_facts' => $business,
-                'director_summary' => $result['summary'] ?? null,
-                'director_priorities' => $result['priorities'] ?? [],
+                'director_summary' => ($generationRequest['use_latest_director_context'] ?? true)
+                    ? ($result['summary'] ?? null)
+                    : null,
+                'director_priorities' => ($generationRequest['use_latest_director_context'] ?? true)
+                    ? ($result['priorities'] ?? [])
+                    : [],
                 'directions' => $directions,
                 'campaign' => $campaign ? [
                     'id' => $campaign->id,
