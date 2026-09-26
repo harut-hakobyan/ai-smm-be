@@ -22,6 +22,7 @@ final class GenerateTenantVisualAsset
         private readonly SelectTenantSourceImage $sourceSelector,
         private readonly BuildTenantTrendIntelligence $trendIntelligence,
         private readonly BuildTenantSeasonalityIntelligence $seasonality,
+        private readonly GenerateVisualImage $imageGenerator,
     ) {}
 
     public function generate(
@@ -101,7 +102,9 @@ final class GenerateTenantVisualAsset
             }
         }
 
-        $model = (string) config('social.openai.visual.image_model', 'gpt-image-2.5-sunburst');
+        $selection = $this->imageGenerator->selection($generationRun);
+        $provider = $selection['provider'];
+        $model = $selection['model'];
         $quality = (string) config('social.openai.visual.quality', 'medium');
         $size = in_array($draft->content_type, ['reel', 'story'], true)
             ? '1024x1824'
@@ -127,37 +130,16 @@ final class GenerateTenantVisualAsset
             $revisionFeedback,
         );
 
-        $response = Http::withToken($this->apiKey())
-            ->acceptJson()
-            ->connectTimeout(10)
-            ->timeout(180)
-            ->post('https://api.openai.com/v1/images/generations', [
-                'model' => $model,
-                'prompt' => $prompt,
-                'size' => $size,
-                'quality' => $quality,
-                'background' => 'opaque',
-                'output_format' => 'jpeg',
-                'output_compression' => 90,
-                'user' => 'tenant-'.$tenant->id,
-            ]);
+        $generated = $this->imageGenerator->generate(
+            $provider,
+            $model,
+            $prompt,
+            $size,
+            $quality,
+            (int) $tenant->id,
+        );
 
-        if (! $response->successful()) {
-            throw new RuntimeException($this->failure(
-                'Visual Creator image generation failed',
-                $response,
-            ));
-        }
-
-        $encoded = $response->json('data.0.b64_json');
-        if (! is_string($encoded) || $encoded === '') {
-            throw new RuntimeException('Visual Creator returned no image bytes.');
-        }
-
-        $bytes = base64_decode($encoded, true);
-        if (! is_string($bytes) || strlen($bytes) < 1024) {
-            throw new RuntimeException('Visual Creator returned invalid image bytes.');
-        }
+        $bytes = $generated['bytes'];
 
         $imageInfo = @getimagesizefromstring($bytes);
         if (! is_array($imageInfo) || ($imageInfo[0] ?? 0) < 1 || ($imageInfo[1] ?? 0) < 1) {
@@ -202,16 +184,20 @@ final class GenerateTenantVisualAsset
                 'width' => (int) $imageInfo[0],
                 'height' => (int) $imageInfo[1],
                 'bytes' => strlen($bytes),
-                'model' => mb_substr($model, 0, 100),
+                'model' => mb_substr((string) $generated['model'], 0, 100),
                 'prompt_hash' => hash('sha256', $prompt),
                 'metadata' => [
                     'quality' => $quality,
                     'requested_size' => $size,
+                    'image_generation_provider' => $generated['provider'],
+                    'image_generation_model' => $generated['model'],
+                    'image_generation_metadata' =>
+                        $generated['provider_metadata'] ?? [],
                     'content_type' => $draft->content_type,
                     'purpose' => $purpose,
                     'revision' => $supersedes !== null,
                     'revision_feedback' => $revisionFeedback,
-                    'revised_prompt' => $response->json('data.0.revised_prompt'),
+                    'revised_prompt' => $generated['revised_prompt'] ?? null,
                     'visual_brief' => $draft->visual_brief,
                     'shadow_mode' => true,
                     'text_policy' => 'textless_base_image',
@@ -288,10 +274,9 @@ final class GenerateTenantVisualAsset
             $storyStylePreset,
         );
 
-        $model = (string) config(
-            'social.openai.visual.image_model',
-            'gpt-image-2.5-sunburst',
-        );
+        $selection = $this->imageGenerator->selection($generationRun);
+        $provider = $selection['provider'];
+        $model = $selection['model'];
         $quality = (string) config('social.openai.visual.quality', 'medium');
         $filename = 'source.'.match ($source->mime_type) {
             'image/png' => 'png',
@@ -299,38 +284,21 @@ final class GenerateTenantVisualAsset
             default => 'jpg',
         };
 
-        $response = Http::withToken($this->apiKey())
-            ->acceptJson()
-            ->connectTimeout(10)
-            ->timeout(240)
-            ->attach('image[]', $sourceBytes, $filename)
-            ->post('https://api.openai.com/v1/images/edits', [
-                'model' => $model,
-                'prompt' => $prompt,
-                'size' => '1024x1824',
-                'quality' => $quality,
-                'background' => 'opaque',
-                'output_format' => 'jpeg',
-                'output_compression' => 90,
-                'user' => 'tenant-'.$tenant->id,
-            ]);
+        $generated = $this->imageGenerator->generate(
+            $provider,
+            $model,
+            $prompt,
+            '1024x1824',
+            $quality,
+            (int) $tenant->id,
+            [[
+                'bytes' => $sourceBytes,
+                'mime_type' => $source->mime_type,
+                'filename' => $filename,
+            ]],
+        );
 
-        if (! $response->successful()) {
-            throw new RuntimeException($this->failure(
-                'Story source-image transformation failed',
-                $response,
-            ));
-        }
-
-        $encoded = $response->json('data.0.b64_json');
-        if (! is_string($encoded) || $encoded === '') {
-            throw new RuntimeException('Story source-image transformation returned no image bytes.');
-        }
-
-        $bytes = base64_decode($encoded, true);
-        if (! is_string($bytes) || strlen($bytes) < 1024) {
-            throw new RuntimeException('Story source-image transformation returned invalid image bytes.');
-        }
+        $bytes = $generated['bytes'];
 
         $imageInfo = @getimagesizefromstring($bytes);
         if (! is_array($imageInfo)
@@ -376,7 +344,7 @@ final class GenerateTenantVisualAsset
                 'width' => (int) $imageInfo[0],
                 'height' => (int) $imageInfo[1],
                 'bytes' => strlen($bytes),
-                'model' => mb_substr($model, 0, 100),
+                'model' => mb_substr((string) $generated['model'], 0, 100),
                 'prompt_hash' => hash('sha256', $prompt),
                 'metadata' => [
                     'content_type' => 'story',
@@ -386,7 +354,12 @@ final class GenerateTenantVisualAsset
                     'source_media_asset_id' => $source->id,
                     'source_media_uuid' => $source->uuid,
                     'source_transform' => true,
-                    'source_transform_strategy' => 'gpt_image_reference_edit',
+                    'source_transform_strategy' =>
+                        $generated['provider'].'_image_reference_edit',
+                    'image_generation_provider' => $generated['provider'],
+                    'image_generation_model' => $generated['model'],
+                    'image_generation_metadata' =>
+                        $generated['provider_metadata'] ?? [],
                     'story_style_preset' => $storyStylePreset,
                     'revision' => $supersedes !== null,
                     'revision_feedback' => $revisionFeedback,
@@ -395,6 +368,8 @@ final class GenerateTenantVisualAsset
                     'visual_brief' => $draft->visual_brief,
                     'quality' => $quality,
                     'requested_size' => '1024x1824',
+                    'revised_prompt' =>
+                        $generated['revised_prompt'] ?? null,
                     'trend_context' => [
                         'reliable_count' => count($trend['reliable_trends'] ?? []),
                         'topics' => collect($trend['reliable_trends'] ?? [])

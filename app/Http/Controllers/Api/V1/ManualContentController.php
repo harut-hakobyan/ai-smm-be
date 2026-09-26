@@ -8,6 +8,7 @@ use App\Jobs\RunManualContentCreationJob;
 use App\Models\SmmDirectorRun;
 use App\Models\SocialContentGenerationRun;
 use App\Models\Tenant;
+use App\Services\Social\GenerateVisualImage;
 use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -83,6 +84,18 @@ final class ManualContentController extends Controller
                 'sometimes',
                 Rule::in(['system', 'ai_full_creative']),
             ],
+            'image_generation_provider' => [
+                'sometimes',
+                Rule::in([
+                    GenerateVisualImage::PROVIDER_OPENAI,
+                    GenerateVisualImage::PROVIDER_GEMINI,
+                ]),
+            ],
+            'image_generation_model' => [
+                'sometimes',
+                'string',
+                'max:100',
+            ],
             'generation_mode' => [
                 'sometimes',
                 Rule::in(['quick', 'autopilot_like']),
@@ -154,6 +167,31 @@ final class ManualContentController extends Controller
         $action = (string) ($validated['post_generation_action'] ?? 'draft');
         $goal = trim((string) ($validated['goal'] ?? ''));
         $topic = trim((string) $validated['topic']);
+        $imageProvider = (string) (
+            $validated['image_generation_provider']
+            ?? config('social.image_generation.default_provider', 'openai')
+        );
+        $imageModel = (string) (
+            $validated['image_generation_model']
+            ?? ($imageProvider === GenerateVisualImage::PROVIDER_GEMINI
+                ? config(
+                    'social.image_generation.gemini.default_model',
+                    'gemini-3.1-flash-image',
+                )
+                : config(
+                    'social.openai.visual.image_model',
+                    'gpt-image-2.5-sunburst',
+                ))
+        );
+
+        abort_unless(
+            GenerateVisualImage::supports(
+                $imageProvider,
+                $imageModel,
+            ),
+            422,
+            'Unsupported image generation provider/model combination.',
+        );
 
         $run = SocialContentGenerationRun::query()->create([
             'tenant_id' => $tenant->id,
@@ -173,6 +211,8 @@ final class ManualContentController extends Controller
                 'story_rendering_mode' => $validated['content_type'] === 'story'
                     ? (string) ($validated['story_rendering_mode'] ?? 'system')
                     : 'system',
+                'image_generation_provider' => $imageProvider,
+                'image_generation_model' => $imageModel,
                 'manual_direction' => [
                     'source' => 'manual',
                     'content_type' => $validated['content_type'],
@@ -230,6 +270,14 @@ final class ManualContentController extends Controller
             'post_generation_action' => $request['post_generation_action'] ?? 'draft',
             'story_overlay_mode' => $request['story_overlay_mode'] ?? 'auto',
             'story_rendering_mode' => $request['story_rendering_mode'] ?? 'system',
+            'image_generation_provider' =>
+                $request['image_generation_provider'] ?? 'openai',
+            'image_generation_model' =>
+                $request['image_generation_model']
+                    ?? config(
+                        'social.openai.visual.image_model',
+                        'gpt-image-2.5-sunburst',
+                    ),
             'scheduled_for' => $request['scheduled_for'] ?? null,
             'manual_content' => is_array($result['manual_content'] ?? null)
                 ? $result['manual_content']

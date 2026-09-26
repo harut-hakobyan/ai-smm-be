@@ -36,6 +36,8 @@ final class ManualContentCreateTest extends TestCase
                 'cta' => 'Send us a message',
                 'story_overlay_mode' => 'poll',
                 'story_rendering_mode' => 'ai_full_creative',
+                'image_generation_provider' => 'gemini',
+                'image_generation_model' => 'gemini-3.1-flash-image',
                 'generation_mode' => 'autopilot_like',
                 'use_latest_director_context' => true,
                 'post_generation_action' => 'approval',
@@ -49,6 +51,8 @@ final class ManualContentCreateTest extends TestCase
             ->assertJsonPath('data.generation_mode', 'autopilot_like')
             ->assertJsonPath('data.story_overlay_mode', 'poll')
             ->assertJsonPath('data.story_rendering_mode', 'ai_full_creative')
+            ->assertJsonPath('data.image_generation_provider', 'gemini')
+            ->assertJsonPath('data.image_generation_model', 'gemini-3.1-flash-image')
             ->assertJsonPath('data.post_generation_action', 'approval');
 
         $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
@@ -60,6 +64,14 @@ final class ManualContentCreateTest extends TestCase
         $this->assertSame(
             'ai_full_creative',
             $run->request['story_rendering_mode'] ?? null,
+        );
+        $this->assertSame(
+            'gemini',
+            $run->request['image_generation_provider'] ?? null,
+        );
+        $this->assertSame(
+            'gemini-3.1-flash-image',
+            $run->request['image_generation_model'] ?? null,
         );
         $this->assertSame('story', $run->request['manual_direction']['content_type'] ?? null);
         $this->assertSame(
@@ -73,6 +85,29 @@ final class ManualContentCreateTest extends TestCase
                 $job->tenantId === $tenant->id
                 && $job->generationRunId === $run->id,
         );
+    }
+
+    public function test_invalid_image_provider_model_pair_is_rejected(): void
+    {
+        Bus::fake();
+        [$user, $tenant] = $this->fixture('manual-invalid-image-model');
+        $this->enableGeneration();
+
+        $this->actingAs($user)
+            ->postJson('/api/v1/tenants/'.$tenant->slug.'/manual-content', [
+                'content_type' => 'story',
+                'topic' => 'Create a bouquet Story',
+                'language' => 'en',
+                'image_generation_provider' => 'gemini',
+                'image_generation_model' => 'gpt-image-2.5-sunburst',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath(
+                'message',
+                'Unsupported image generation provider/model combination.',
+            );
+
+        Bus::assertNotDispatched(RunManualContentCreationJob::class);
     }
 
     public function test_invalid_story_rendering_mode_is_rejected(): void

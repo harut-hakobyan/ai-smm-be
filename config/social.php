@@ -107,6 +107,23 @@ return [
             ),
         ],
     ],
+    'image_generation' => [
+        'default_provider' => env('SOCIAL_IMAGE_GENERATION_PROVIDER', 'openai'),
+        'gemini' => [
+            'api_key' => env(
+                'GOOGLE_AI_STUDIO_API_KEY',
+                env('GEMINI_API_KEY'),
+            ),
+            'default_model' => env(
+                'SOCIAL_GEMINI_IMAGE_MODEL',
+                'gemini-3.1-flash-image',
+            ),
+            'image_size' => env(
+                'SOCIAL_GEMINI_IMAGE_SIZE',
+                '1K',
+            ),
+        ],
+    ],
     'instagram' => [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),
         'client_secret' => env('INSTAGRAM_CLIENT_SECRET'),

@@ -19,6 +19,7 @@ final class GenerateTenantCarouselAssets
 {
     public function __construct(
         private readonly PlanTenantCarouselAsset $planner,
+        private readonly GenerateVisualImage $imageGenerator,
     ) {}
 
     /**
@@ -145,10 +146,9 @@ final class GenerateTenantCarouselAssets
     ): SocialVisualAsset {
         $draft = $calendarItem->draft;
 
-        $model = (string) config(
-            'social.openai.visual.image_model',
-            'gpt-image-2.5-sunburst',
-        );
+        $selection = $this->imageGenerator->selection($generationRun);
+        $provider = $selection['provider'];
+        $model = $selection['model'];
         $quality = (string) config('social.openai.visual.quality', 'medium');
         $size = '1024x1280';
 
@@ -169,45 +169,16 @@ final class GenerateTenantCarouselAssets
             $revisionFeedback,
         );
 
-        $response = Http::withToken($this->apiKey())
-            ->acceptJson()
-            ->connectTimeout(10)
-            ->timeout(180)
-            ->post('https://api.openai.com/v1/images/generations', [
-                'model' => $model,
-                'prompt' => $prompt,
-                'size' => $size,
-                'quality' => $quality,
-                'background' => 'opaque',
-                'output_format' => 'jpeg',
-                'output_compression' => 90,
-                'user' => 'tenant-'.$tenant->id,
-            ]);
+        $generated = $this->imageGenerator->generate(
+            $provider,
+            $model,
+            $prompt,
+            $size,
+            $quality,
+            (int) $tenant->id,
+        );
 
-        if (! $response->successful()) {
-            throw new RuntimeException(
-                $this->failure(
-                    'Carousel Visual Creator image generation failed',
-                    $response,
-                ),
-            );
-        }
-
-        $encoded = $response->json('data.0.b64_json');
-
-        if (! is_string($encoded) || $encoded === '') {
-            throw new RuntimeException(
-                'Carousel Visual Creator returned no image bytes.',
-            );
-        }
-
-        $bytes = base64_decode($encoded, true);
-
-        if (! is_string($bytes) || strlen($bytes) < 1024) {
-            throw new RuntimeException(
-                'Carousel Visual Creator returned invalid image bytes.',
-            );
-        }
+        $bytes = $generated['bytes'];
 
         $imageInfo = @getimagesizefromstring($bytes);
 
@@ -265,7 +236,7 @@ final class GenerateTenantCarouselAssets
                 'width' => (int) $imageInfo[0],
                 'height' => (int) $imageInfo[1],
                 'bytes' => strlen($bytes),
-                'model' => mb_substr($model, 0, 100),
+                'model' => mb_substr((string) $generated['model'], 0, 100),
                 'prompt_hash' => hash('sha256', $prompt),
                 'metadata' => [
                     'content_type' => 'carousel',
@@ -281,9 +252,13 @@ final class GenerateTenantCarouselAssets
                     'carousel_evidence' => $plan['evidence'],
                     'quality' => $quality,
                     'requested_size' => $size,
+                    'image_generation_provider' => $generated['provider'],
+                    'image_generation_model' => $generated['model'],
+                    'image_generation_metadata' =>
+                        $generated['provider_metadata'] ?? [],
                     'revision' => $supersedes !== null,
                     'revision_feedback' => $revisionFeedback,
-                    'revised_prompt' => $response->json('data.0.revised_prompt'),
+                    'revised_prompt' => $generated['revised_prompt'] ?? null,
                     'visual_brief' => $draft->visual_brief,
                 ],
                 'generated_at' => now(),

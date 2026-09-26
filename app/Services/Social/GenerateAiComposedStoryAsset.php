@@ -17,6 +17,7 @@ final class GenerateAiComposedStoryAsset
     public function __construct(
         private readonly BuildStoryOverlayPlan $overlayPlanner,
         private readonly BuildAiStoryDesignPlan $designPlanner,
+        private readonly GenerateVisualImage $imageGenerator,
     ) {}
 
     public function generate(
@@ -32,7 +33,7 @@ final class GenerateAiComposedStoryAsset
             );
         }
 
-        $baseAsset->loadMissing('draft');
+        $baseAsset->loadMissing(['draft', 'generationRun']);
         $draft = $baseAsset->draft;
 
         if (! $draft || $draft->content_type !== 'story') {
@@ -79,59 +80,35 @@ final class GenerateAiComposedStoryAsset
                 : [],
         );
 
-        $model = (string) config(
-            'social.openai.visual.image_model',
-            'gpt-image-2.5-sunburst',
+        $selection = $this->imageGenerator->selection(
+            $baseAsset->generationRun,
         );
+        $provider = $selection['provider'];
+        $model = $selection['model'];
         $quality = (string) config(
             'social.openai.visual.ai_full_creative_quality',
             config('social.openai.visual.quality', 'medium'),
         );
 
-        $response = Http::withToken($this->apiKey())
-            ->acceptJson()
-            ->connectTimeout(10)
-            ->timeout(300)
-            ->attach(
-                'image[]',
-                $bytes,
-                'story-base.'.match ($baseAsset->mime_type) {
+        $generated = $this->imageGenerator->generate(
+            $provider,
+            $model,
+            $prompt,
+            '1024x1824',
+            $quality,
+            (int) $tenant->id,
+            [[
+                'bytes' => $bytes,
+                'mime_type' => $baseAsset->mime_type,
+                'filename' => 'story-base.'.match ($baseAsset->mime_type) {
                     'image/png' => 'png',
                     'image/webp' => 'webp',
                     default => 'jpg',
                 },
-            )
-            ->post('https://api.openai.com/v1/images/edits', [
-                'model' => $model,
-                'prompt' => $prompt,
-                'size' => '1024x1824',
-                'quality' => $quality,
-                'background' => 'opaque',
-                'output_format' => 'jpeg',
-                'output_compression' => 92,
-                'user' => 'tenant-'.$tenant->id,
-            ]);
+            ]],
+        );
 
-        if (! $response->successful()) {
-            throw new RuntimeException($this->failure(
-                'AI Full Creative Story generation failed',
-                $response,
-            ));
-        }
-
-        $encoded = $response->json('data.0.b64_json');
-        if (! is_string($encoded) || $encoded === '') {
-            throw new RuntimeException(
-                'AI Full Creative returned no image bytes.',
-            );
-        }
-
-        $rendered = base64_decode($encoded, true);
-        if (! is_string($rendered) || strlen($rendered) < 1024) {
-            throw new RuntimeException(
-                'AI Full Creative returned invalid image bytes.',
-            );
-        }
+        $rendered = $generated['bytes'];
 
         $info = @getimagesizefromstring($rendered);
         if (! is_array($info)
@@ -184,7 +161,7 @@ final class GenerateAiComposedStoryAsset
                 'width' => (int) $info[0],
                 'height' => (int) $info[1],
                 'bytes' => strlen($rendered),
-                'model' => mb_substr($model, 0, 100),
+                'model' => mb_substr((string) $generated['model'], 0, 100),
                 'prompt_hash' => hash('sha256', $prompt),
                 'metadata' => [
                     ...$metadata,
@@ -196,6 +173,10 @@ final class GenerateAiComposedStoryAsset
                     'ai_design_background' => true,
                     'ai_design_skeleton' => false,
                     'ai_full_creative_quality' => $quality,
+                    'image_generation_provider' => $generated['provider'],
+                    'image_generation_model' => $generated['model'],
+                    'image_generation_metadata' =>
+                        $generated['provider_metadata'] ?? [],
                     'ai_full_creative_base_asset_id' => $baseAsset->id,
                     'overlay_mode' => $overlayMode,
                     'overlay_rendered' => false,
@@ -205,7 +186,7 @@ final class GenerateAiComposedStoryAsset
                     'publishing_allowed' => false,
                     'shadow_mode' => true,
                     'revised_prompt' =>
-                        $response->json('data.0.revised_prompt'),
+                        $generated['revised_prompt'] ?? null,
                 ],
                 'generated_at' => now(),
             ]);
