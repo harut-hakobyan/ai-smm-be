@@ -26,6 +26,7 @@ final class TenantSetting extends Model
     ];
     protected $fillable = [
         'tenant_id', 'autopilot_enabled', 'publishing_enabled',
+        'allow_ai_story_images', 'story_visual_mode',
         'conversation_intelligence_enabled', 'reply_drafts_enabled', 'reply_sending_enabled',
         'approval_mode', 'default_languages', 'agent_overrides',
     ];
@@ -33,6 +34,8 @@ final class TenantSetting extends Model
     protected $attributes = [
         'autopilot_enabled' => false,
         'publishing_enabled' => false,
+        'allow_ai_story_images' => false,
+        'story_visual_mode' => 'smart_real_media',
         'conversation_intelligence_enabled' => true,
         'reply_drafts_enabled' => true,
         'reply_sending_enabled' => false,
@@ -44,6 +47,7 @@ final class TenantSetting extends Model
         return [
             'autopilot_enabled' => 'boolean',
             'publishing_enabled' => 'boolean',
+            'allow_ai_story_images' => 'boolean',
             'conversation_intelligence_enabled' => 'boolean',
             'reply_drafts_enabled' => 'boolean',
             'reply_sending_enabled' => 'boolean',
