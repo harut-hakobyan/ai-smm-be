@@ -44,6 +44,8 @@ final class GenerateTenantVisualAsset
             throw new RuntimeException('Only Critic-approved drafts can produce visual assets.');
         }
 
+        $allowAiImages = $this->allowAiImages($generationRun);
+
         if (in_array($draft->content_type, ['photo', 'story'], true)) {
             $selection = null;
 
@@ -87,7 +89,7 @@ final class GenerateTenantVisualAsset
             }
 
             try {
-                if ($draft->content_type === 'story') {
+                if ($draft->content_type === 'story' && $allowAiImages) {
                     return $this->transformStoryFromSourceImage(
                         $tenant,
                         $calendarItem,
@@ -247,6 +249,10 @@ final class GenerateTenantVisualAsset
                     'image_generation_model' => $generated['model'],
                     'image_generation_metadata' =>
                         $generated['provider_metadata'] ?? [],
+                    'origin' => 'ai_generated',
+                    'ai_generated' => true,
+                    'ai_modified' => true,
+                    'critic_required' => true,
                     'content_type' => $draft->content_type,
                     'purpose' => $purpose,
                     'revision' => $supersedes !== null,
@@ -417,6 +423,9 @@ final class GenerateTenantVisualAsset
                     'content_type' => 'story',
                     'purpose' => 'story_image',
                     'origin' => 'source_media_transformed',
+                    'ai_generated' => false,
+                    'ai_modified' => true,
+                    'critic_required' => true,
                     'real_source_media' => true,
                     'inventory_grounding_required' => true,
                     'inventory_grounding_mode' => 'reference_locked_transform',
@@ -749,6 +758,10 @@ final class GenerateTenantVisualAsset
                         'purpose' => $draft->content_type === 'story'
                             ? 'story_image'
                             : 'post_image',
+                        'origin' => 'source_media_direct',
+                        'ai_generated' => false,
+                        'ai_modified' => false,
+                        'critic_required' => false,
                         'real_source_media' => true,
                         'inventory_grounding_required' => true,
                         'inventory_grounding_mode' => 'exact_real_source',
@@ -784,6 +797,16 @@ final class GenerateTenantVisualAsset
             @unlink($sourcePath);
             @unlink($outputPath);
         }
+    }
+
+    private function allowAiImages(
+        SocialVisualGenerationRun $generationRun,
+    ): bool {
+        $request = is_array($generationRun->request)
+            ? $generationRun->request
+            : [];
+
+        return (bool) ($request['allow_ai_images'] ?? true);
     }
 
     /** @param array<string,mixed> $businessFacts */
