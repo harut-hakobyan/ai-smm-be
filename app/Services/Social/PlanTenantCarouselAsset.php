@@ -233,8 +233,10 @@ Slide roles:
 Rules:
 - business_facts are the only factual authority for specific business claims.
 - visual_intelligence is observational performance evidence. Only medium/high-confidence patterns may materially steer the plan; low-confidence patterns are exploratory.
-- Do not invent products, services, prices, locations, landmarks, events, availability, testimonials, awards, uniforms, official affiliations or people.
-- If the draft is more specific than the verified facts allow, make the visual treatment more generic.
+- INVENTORY GROUNDING IS THE #1 VISUAL RULE. Carousel slides will be generated from real client-owned Media Library references. Plan directions that can be executed while preserving those real products/subjects.
+- Do not invent products, flower varieties, bouquet ingredients, packaging styles, services, prices, locations, landmarks, events, availability, testimonials, awards, uniforms, official affiliations or people.
+- Never require the generator to add or substitute sellable products that may not exist in the business inventory.
+- If the draft is more specific than the verified facts or available real-media grounding can safely support, simplify the visual treatment instead of inventing inventory.
 - Each slide must be visually distinct but clearly part of one set through composition, lighting, palette, subject treatment or camera language.
 - The images themselves will be generated WITHOUT visible text. Do not depend on typography, labels, signs, logos, captions, watermarks, price tags, QR codes or UI to communicate the slide.
 - visual_direction describes what should be visibly generated.
