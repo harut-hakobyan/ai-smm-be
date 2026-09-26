@@ -82,6 +82,9 @@ final class ReviewTenantVisualAsset
                                     'overlay_rendered' => $asset->metadata['overlay_rendered'] ?? false,
                                     'overlay_mode' => $asset->metadata['overlay_mode'] ?? null,
                                     'overlay_plan' => $asset->metadata['overlay_plan'] ?? null,
+                                    'overlay_placement' => $asset->metadata['overlay_placement'] ?? null,
+                                    'story_style_preset' => $asset->metadata['story_style_preset'] ?? null,
+                                    'overlay_renderer' => $asset->metadata['overlay_renderer'] ?? null,
                                 ],
                                 'expected_dimensions' => [
                                     'width' => $asset->width,
@@ -226,6 +229,9 @@ Score 0-100:
 - When asset_metadata.text_policy is "verified_story_overlay", the Story intentionally contains deterministic overlay text. Compare visible overlay wording against asset_metadata.overlay_plan. Penalize misspellings, clipped text, unreadable contrast, excessive crowding, collisions with the focal subject, unsafe top/bottom placement, duplicated copy, misleading CTA presentation, unsupported factual claims, or malformed characters. The rendered poll card is a visual engagement graphic only; do not require native Instagram interactivity.
 - For verified Story overlays, every headline, support line, poll question and CTA must sound natural and complete in the stated language. Treat dangling auxiliaries/contractions/conjunctions such as "we'll", "we will", "and", "or", "with", "for", unfinished dashes/ellipses, or wording that reads like a truncated sentence as a serious copy defect. A grammatically complete but awkward/translated-sounding phrase must still receive a revision recommendation.
 - For premium/elegant brand positioning, penalize large opaque caption rectangles or heavy blocks that visually dominate the product. Prefer restrained translucent treatments, whitespace, and clear hierarchy.
+- When asset_metadata.story_style_preset is "premium_floral_signature", require the bouquet/real floral product to remain the hero, with premium warm editorial styling, deliberate negative space, elegant serif-led hierarchy, restrained blush/cream/mauve accents, and a refined lower CTA treatment. Penalize generic meme-like boxes, loud stickers, hard-edged caption slabs, cluttered full-frame layouts, or typography that visually competes with the bouquet.
+- When asset_metadata.overlay_placement is present, verify the visible headline/support text actually occupies the intended low-detail negative-space area and does not overlap the main subject region. If the subject is materially covered, platform_fit_score should be below 82 and the asset should need revision.
+- For Armenian (hy/am), evaluate whether the visible copy reads as idiomatic modern Eastern Armenian, not merely grammatically complete transliteration or literal translation. Awkward Armenian phrasing must trigger a revision suggestion even when text is fully visible.
 - When asset_metadata.text_policy is "textless_base_image", NEVER penalize the absence of the supplied headline, hook, labels, questions, CTA, business name, logo, or other typography. Treat those fields only as semantic/compositional intent for a later verified overlay stage.
 - For text-heavy briefs, judge whether the image provides an effective text-free structural equivalent: clear panels, hierarchy, safe areas, meaningful icons, visual grouping, or other composition that could support the later overlay. Do not demand visible copy.
 - Do not ask for a logo, wordmark, website, or branded text unless the asset policy explicitly permits visible branding.

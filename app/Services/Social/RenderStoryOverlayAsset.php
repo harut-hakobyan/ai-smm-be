@@ -7,7 +7,6 @@ use App\Models\SocialVisualAsset;
 use App\Models\Tenant;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
-use Symfony\Component\Process\Process;
 
 final class RenderStoryOverlayAsset
 {
@@ -17,6 +16,7 @@ final class RenderStoryOverlayAsset
 
     public function __construct(
         private readonly BuildStoryOverlayPlan $planner,
+        private readonly AnalyzeStoryOverlayPlacement $placementAnalyzer,
     ) {}
 
     public function render(
@@ -28,6 +28,21 @@ final class RenderStoryOverlayAsset
             || $asset->asset_type !== 'image'
             || $asset->purpose !== 'story_image') {
             return $asset;
+        }
+
+        if (! extension_loaded('gd')
+            || ! function_exists('imagettftext')) {
+            throw new RuntimeException(
+                'Story signature rendering requires GD with FreeType support.',
+            );
+        }
+
+        foreach ([self::SERIF_BOLD, self::SANS, self::SANS_BOLD] as $font) {
+            if (! is_file($font)) {
+                throw new RuntimeException(
+                    'Story signature font is unavailable: '.$font,
+                );
+            }
         }
 
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
@@ -56,101 +71,100 @@ final class RenderStoryOverlayAsset
             return $asset->refresh();
         }
 
-        foreach ([self::SERIF_BOLD, self::SANS, self::SANS_BOLD] as $font) {
-            if (! is_file($font)) {
-                throw new RuntimeException('Story overlay font is unavailable: '.$font);
-            }
-        }
+        $placement = $this->placementAnalyzer->analyze(
+            $tenant,
+            $asset,
+            $plan,
+        );
 
         $disk = Storage::disk($asset->disk);
         if (! $disk->exists($asset->path)) {
-            throw new RuntimeException('Story base image is missing before overlay rendering.');
+            throw new RuntimeException(
+                'Story base image is missing before overlay rendering.',
+            );
         }
 
-        $input = tempnam(sys_get_temp_dir(), 'smm-story-overlay-in-');
-        $outputBase = tempnam(sys_get_temp_dir(), 'smm-story-overlay-out-');
-
-        if ($input === false || $outputBase === false) {
-            throw new RuntimeException('Unable to allocate Story overlay temporary files.');
+        $bytes = $disk->get($asset->path);
+        if (! is_string($bytes) || strlen($bytes) < 1024) {
+            throw new RuntimeException(
+                'Story base image is unreadable before overlay rendering.',
+            );
         }
 
-        @unlink($outputBase);
-        $output = $outputBase.'.jpg';
-        $textFiles = [];
+        $image = @imagecreatefromstring($bytes);
+        if (! $image) {
+            throw new RuntimeException(
+                'Unable to decode Story base image for signature rendering.',
+            );
+        }
 
         try {
-            $bytes = $disk->get($asset->path);
-            if (! is_string($bytes) || strlen($bytes) < 1024) {
-                throw new RuntimeException('Story base image is unreadable before overlay rendering.');
+            $canvas = $this->normalizeCanvas($image);
+            if ($canvas !== $image) {
+                imagedestroy($image);
+                $image = $canvas;
             }
 
-            if (file_put_contents($input, $bytes) === false) {
-                throw new RuntimeException('Unable to stage Story base image for overlay rendering.');
-            }
+            imagealphablending($image, true);
+            imagesavealpha($image, true);
 
-            $filters = $this->filters($plan, $textFiles);
+            $this->drawSignature(
+                $image,
+                $plan,
+                $placement,
+                (string) ($asset->draft?->language ?? 'en'),
+            );
 
-            if ($filters === []) {
-                return $asset;
-            }
+            ob_start();
+            $saved = imagejpeg($image, null, 92);
+            $rendered = ob_get_clean();
 
-            $process = new Process([
-                'ffmpeg',
-                '-hide_banner',
-                '-loglevel', 'error',
-                '-i', $input,
-                '-vf', implode(',', $filters),
-                '-frames:v', '1',
-                '-q:v', '2',
-                '-y',
-                $output,
-            ]);
-            $process->setTimeout(90);
-            $process->run();
-
-            if (! $process->isSuccessful()
-                || ! is_file($output)
-                || filesize($output) < 1024) {
+            if (! $saved
+                || ! is_string($rendered)
+                || strlen($rendered) < 1024) {
                 throw new RuntimeException(
-                    'FFmpeg Story overlay rendering failed: '.
-                    mb_substr(trim($process->getErrorOutput()), 0, 1200),
+                    'Unable to encode rendered Story signature image.',
                 );
-            }
-
-            $rendered = file_get_contents($output);
-            if (! is_string($rendered) || strlen($rendered) < 1024) {
-                throw new RuntimeException('Rendered Story overlay image is empty.');
             }
 
             $imageInfo = @getimagesizefromstring($rendered);
             if (! is_array($imageInfo)
-                || ($imageInfo[0] ?? 0) < 1
-                || ($imageInfo[1] ?? 0) < 1) {
-                throw new RuntimeException('Rendered Story overlay image is unreadable.');
+                || ($imageInfo[0] ?? 0) !== 1024
+                || ($imageInfo[1] ?? 0) !== 1824) {
+                throw new RuntimeException(
+                    'Rendered Story signature image has invalid dimensions.',
+                );
             }
 
             if (! $disk->put($asset->path, $rendered)) {
-                throw new RuntimeException('Unable to persist rendered Story overlay image.');
+                throw new RuntimeException(
+                    'Unable to persist rendered Story signature image.',
+                );
             }
 
             $asset->forceFill([
-                'width' => (int) $imageInfo[0],
-                'height' => (int) $imageInfo[1],
+                'width' => 1024,
+                'height' => 1824,
                 'bytes' => strlen($rendered),
                 'prompt_hash' => hash(
                     'sha256',
                     (string) $asset->prompt_hash.'|'.
-                    json_encode(
-                        $plan,
-                        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-                    ),
+                    json_encode([
+                        'overlay_plan' => $plan,
+                        'overlay_placement' => $placement,
+                    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ),
                 'metadata' => [
                     ...$metadata,
                     'overlay_mode' => $mode,
                     'overlay_rendered' => true,
-                    'overlay_renderer' => 'ffmpeg_drawtext_v2',
+                    'overlay_renderer' => 'gd_signature_v3',
                     'overlay_plan' => $plan,
+                    'overlay_placement' => $placement,
+                    'story_style_preset' =>
+                        $placement['style_preset']
+                        ?? ($metadata['story_style_preset']
+                            ?? 'premium_editorial_signature'),
                     'text_policy' => 'verified_story_overlay',
                     'story_safe_zones' => [
                         'top_reserved_px' => 105,
@@ -161,10 +175,8 @@ final class RenderStoryOverlayAsset
 
             return $asset->refresh();
         } finally {
-            @unlink($input);
-            @unlink($output);
-            foreach ($textFiles as $textFile) {
-                @unlink($textFile);
+            if (is_resource($image) || $image instanceof \GdImage) {
+                imagedestroy($image);
             }
         }
     }
@@ -210,6 +222,10 @@ final class RenderStoryOverlayAsset
             'readability',
             'misspell',
             'incomplete',
+            'placement',
+            'busy',
+            'crowd',
+            'subject',
         ] as $needle) {
             if (str_contains($text, $needle)) {
                 return true;
@@ -239,219 +255,638 @@ final class RenderStoryOverlayAsset
         return false;
     }
 
-    /**
-     * @param array<string,mixed> $plan
-     * @param list<string> $textFiles
-     * @return list<string>
+    /** @param \GdImage|resource $image
+     *  @param array<string,mixed> $plan
+     *  @param array<string,mixed> $placement
      */
-    private function filters(array $plan, array &$textFiles): array
-    {
-        $template = (string) ($plan['template'] ?? 'headline_cta');
-        $filters = [];
+    private function drawSignature(
+        $image,
+        array $plan,
+        array $placement,
+        string $language,
+    ): void {
+        $style = (string) (
+            $placement['style_preset']
+            ?? 'premium_editorial_signature'
+        );
+        $tone = (string) ($placement['text_tone'] ?? 'dark');
+        $anchor = (string) (
+            $placement['headline_anchor']
+            ?? ($style === 'premium_floral_signature'
+                ? 'top_left'
+                : 'top_center')
+        );
+        $scale = (string) ($placement['headline_scale'] ?? 'compact');
+        $supportVisible = ($placement['support_position'] ?? 'under_headline')
+            === 'under_headline';
 
-        $eyebrowFit = $this->fitText((string) ($plan['eyebrow'] ?? ''), 24, 1, 25, 21);
-        $headlineFit = $this->fitText((string) ($plan['headline'] ?? ''), 24, 2, 58, 46);
-        $subheadlineFit = $this->fitText((string) ($plan['subheadline'] ?? ''), 38, 3, 28, 22);
-        $ctaFit = $this->fitText((string) ($plan['cta'] ?? ''), 36, 2, 29, 23);
-        $handleFit = $this->fitText((string) ($plan['handle'] ?? ''), 40, 1, 23, 19);
+        $signature = $this->signatureSpec($placement);
+        $isArmenian = preg_match('/[\x{0530}-\x{058F}]/u', implode(' ', [
+            (string) ($plan['headline'] ?? ''),
+            (string) ($plan['subheadline'] ?? ''),
+            (string) ($plan['cta'] ?? ''),
+        ])) === 1;
 
-        $eyebrow = $eyebrowFit['text'];
-        $headline = $headlineFit['text'];
-        $subheadline = $subheadlineFit['text'];
-        $cta = $ctaFit['text'];
-        $handle = $handleFit['text'];
+        $region = is_array($placement['negative_space_region'] ?? null)
+            ? $placement['negative_space_region']
+            : [];
 
-        if ($eyebrow !== '') {
-            $filters[] = $this->drawText(
-                $eyebrow,
+        $regionX = (int) round(
+            max(0, min(1000, (int) ($region['x'] ?? 50))) * 1.024,
+        );
+        $regionY = (int) round(
+            max(0, min(1000, (int) ($region['y'] ?? 70))) * 1.824,
+        );
+        $regionWidth = (int) round(
+            max(200, min(1000, (int) ($region['width'] ?? 500))) * 1.024,
+        );
+
+        $headlineY = max(155, min(490, $regionY + 68));
+        $headlinePreferred = $scale === 'compact' ? 48 : 52;
+        if ($isArmenian) {
+            $headlinePreferred -= 4;
+        }
+
+        [$headlineX, $align] = match ($anchor) {
+            'top_right' => [
+                min(952, max(600, $regionX + $regionWidth - 22)),
+                'right',
+            ],
+            'top_center' => [
+                max(300, min(724, $regionX + (int) round($regionWidth / 2))),
+                'center',
+            ],
+            default => [
+                max(72, min(420, $regionX + 22)),
+                'left',
+            ],
+        };
+
+        $widthChars = max(
+            22,
+            min(34, (int) round(($regionWidth / 1024) * 42)),
+        );
+
+        $headlineFit = $this->fitText(
+            (string) ($plan['headline'] ?? ''),
+            $widthChars,
+            3,
+            $headlinePreferred,
+            36,
+        );
+        $eyebrowFit = $this->fitText(
+            (string) ($plan['eyebrow'] ?? ''),
+            28,
+            1,
+            22,
+            18,
+        );
+        $supportFit = $this->fitText(
+            (string) ($plan['subheadline'] ?? ''),
+            max(26, min(38, $widthChars + 5)),
+            2,
+            $isArmenian ? 25 : 27,
+            20,
+        );
+        $ctaFit = $this->fitText(
+            (string) ($plan['cta'] ?? ''),
+            34,
+            2,
+            $isArmenian ? 25 : 27,
+            20,
+        );
+        $handleFit = $this->fitText(
+            (string) ($plan['handle'] ?? ''),
+            42,
+            1,
+            21,
+            17,
+        );
+
+        $headlineColor = $this->color(
+            $image,
+            $tone === 'light' ? '#FFF8F5' : '#5A3E46',
+            1.0,
+        );
+        $supportColor = $this->color(
+            $image,
+            $tone === 'light' ? '#FFF9F6' : '#4F4749',
+            0.98,
+        );
+        $shadowColor = $this->color($image, '#000000', 0.28);
+        $accentColor = $this->color(
+            $image,
+            $style === 'premium_floral_signature'
+                ? '#D99A9B'
+                : '#C8A78C',
+            0.9,
+        );
+
+        if ($eyebrowFit['text'] !== '') {
+            $this->drawTextBlock(
+                $image,
+                $eyebrowFit['text'],
+                $headlineX,
+                max(120, $headlineY - 48),
+                $align,
                 self::SANS_BOLD,
                 $eyebrowFit['font_size'],
-                '0x2D2322',
-                '(w-text_w)/2',
-                '125',
-                $textFiles,
-                [
-                    'box' => '1',
-                    'boxcolor' => '0xFFF7F1@0.74',
-                    'boxborderw' => '12',
-                ],
+                $headlineColor,
+                $tone === 'light' ? $shadowColor : null,
+                $eyebrowFit['font_size'] + 7,
             );
         }
 
-        if ($headline !== '') {
-            $filters[] = $this->drawText(
-                $headline,
+        $headlineLineHeight = $headlineFit['font_size'] + 10;
+        $headlineLines = explode("\n", $headlineFit['text']);
+
+        if ($headlineFit['text'] !== '') {
+            $this->drawTextBlock(
+                $image,
+                $headlineFit['text'],
+                $headlineX,
+                $headlineY,
+                $align,
                 self::SERIF_BOLD,
-                $template === 'minimal_premium'
-                    ? max(44, $headlineFit['font_size'] - 2)
-                    : $headlineFit['font_size'],
-                'white',
-                '(w-text_w)/2',
-                $eyebrow !== '' ? '220' : '160',
-                $textFiles,
-                [
-                    'line_spacing' => '8',
-                    'box' => '1',
-                    'boxcolor' => '0x2B2020@0.16',
-                    'boxborderw' => '12',
-                    'shadowcolor' => 'black@0.65',
-                    'shadowx' => '2',
-                    'shadowy' => '2',
-                ],
+                $headlineFit['font_size'],
+                $headlineColor,
+                $tone === 'light' ? $shadowColor : null,
+                $headlineLineHeight,
             );
         }
 
-        if ($subheadline !== '' && $template !== 'minimal_premium') {
-            $filters[] = $this->drawText(
-                $subheadline,
+        $headlineBottom = $headlineY
+            + max(1, count($headlineLines)) * $headlineLineHeight;
+
+        if ($style === 'premium_floral_signature'
+            && $anchor === 'top_left'
+            && $headlineFit['text'] !== '') {
+            imageline(
+                $image,
+                $headlineX,
+                $headlineBottom + 8,
+                $headlineX + 94,
+                $headlineBottom + 8,
+                $accentColor,
+            );
+
+            $heart = '♡';
+            imagettftext(
+                $image,
+                42,
+                -8,
+                $headlineX + 150,
+                $headlineBottom + 26,
+                $accentColor,
                 self::SANS,
-                $subheadlineFit['font_size'],
-                'white',
-                '(w-text_w)/2',
-                '455',
-                $textFiles,
-                [
-                    'line_spacing' => '7',
-                    'box' => '1',
-                    'boxcolor' => '0x2B2020@0.12',
-                    'boxborderw' => '10',
-                    'shadowcolor' => 'black@0.55',
-                    'shadowx' => '2',
-                    'shadowy' => '2',
-                ],
+                $heart,
             );
         }
 
-        if ($template === 'poll_cta') {
-            $pollQuestionFit = $this->fitText(
-                (string) ($plan['poll_question'] ?? ''),
-                34,
-                2,
-                28,
-                22,
+        $supportY = $headlineBottom + 56;
+        if ($supportVisible
+            && $supportFit['text'] !== ''
+            && $supportY < 640) {
+            $this->drawTextBlock(
+                $image,
+                $supportFit['text'],
+                $headlineX,
+                $supportY,
+                $align,
+                self::SANS,
+                $supportFit['font_size'],
+                $supportColor,
+                $tone === 'light' ? $shadowColor : null,
+                $supportFit['font_size'] + 9,
             );
-            $pollQuestion = $pollQuestionFit['text'];
-            $options = collect(is_array($plan['poll_options'] ?? null)
-                ? $plan['poll_options']
-                : [])
-                ->filter(static fn ($value): bool => is_string($value) && trim($value) !== '')
-                ->values();
-
-            if ($pollQuestion !== '' && $options->count() >= 2) {
-                $filters[] = 'drawbox=x=120:y=1248:w=784:h=286:color=0xFFF7F1@0.74:t=fill';
-                $filters[] = $this->drawText(
-                    $pollQuestion,
-                    self::SERIF_BOLD,
-                    $pollQuestionFit['font_size'],
-                    '0x2D2322',
-                    '(w-text_w)/2',
-                    '1280',
-                    $textFiles,
-                    ['line_spacing' => '5'],
-                );
-                $filters[] = 'drawbox=x=158:y=1392:w=322:h=96:color=0xEFB8C8@0.76:t=fill';
-                $filters[] = 'drawbox=x=544:y=1392:w=322:h=96:color=white@0.78:t=fill';
-                $filters[] = $this->drawText(
-                    $this->fitText((string) $options[0], 16, 1, 26, 21)['text'],
-                    self::SANS_BOLD,
-                    $this->fitText((string) $options[0], 16, 1, 26, 21)['font_size'],
-                    '0x5A2B32',
-                    '315-text_w/2',
-                    '1426',
-                    $textFiles,
-                );
-                $filters[] = $this->drawText(
-                    $this->fitText((string) $options[1], 16, 1, 26, 21)['text'],
-                    self::SANS_BOLD,
-                    $this->fitText((string) $options[1], 16, 1, 26, 21)['font_size'],
-                    '0x3A3032',
-                    '709-text_w/2',
-                    '1426',
-                    $textFiles,
-                );
-            }
         }
 
-        if ($cta !== '') {
-            $ctaY = $template === 'poll_cta' ? 1580 : 1510;
-            $filters[] = sprintf(
-                'drawbox=x=172:y=%d:w=680:h=112:color=0x6A3F48@0.70:t=fill',
+        if (($plan['template'] ?? null) === 'poll_cta') {
+            $this->drawPollCard(
+                $image,
+                $plan,
+                $isArmenian,
+                $signature,
+            );
+        }
+
+        if ($ctaFit['text'] !== '') {
+            $ctaY = ($plan['template'] ?? null) === 'poll_cta'
+                ? 1570
+                : $signature['cta_y'];
+            $this->drawCtaPill(
+                $image,
+                $ctaFit,
                 $ctaY,
-            );
-            $filters[] = $this->drawText(
-                $cta,
-                self::SERIF_BOLD,
-                $ctaFit['font_size'],
-                'white',
-                '(w-text_w)/2',
-                (string) ($ctaY + 34),
-                $textFiles,
-                [
-                    'line_spacing' => '4',
-                    'shadowcolor' => 'black@0.28',
-                    'shadowx' => '1',
-                    'shadowy' => '1',
-                ],
+                $signature,
             );
         }
 
-        if ($handle !== '') {
-            $filters[] = $this->drawText(
-                $handle,
+        if ($handleFit['text'] !== '') {
+            $handleColor = $this->color($image, '#FFF9F6', 0.98);
+            $handleShadow = $this->color($image, '#000000', 0.32);
+            $this->drawTextBlock(
+                $image,
+                $handleFit['text'],
+                512,
+                1752,
+                'center',
                 self::SANS,
                 $handleFit['font_size'],
-                'white',
-                '(w-text_w)/2',
-                '1715',
-                $textFiles,
-                [
-                    'box' => '1',
-                    'boxcolor' => 'black@0.18',
-                    'boxborderw' => '8',
-                    'shadowcolor' => 'black@0.5',
-                    'shadowx' => '1',
-                    'shadowy' => '1',
-                ],
+                $handleColor,
+                $handleShadow,
+                $handleFit['font_size'] + 4,
+            );
+        }
+    }
+
+    /** @param array<string,mixed> $placement
+     *  @return array<string,mixed>
+     */
+    private function signatureSpec(array $placement): array
+    {
+        $style = (string) (
+            $placement['style_preset']
+            ?? 'premium_editorial_signature'
+        );
+
+        return [
+            'style' => $style,
+            'cta_x' => 132,
+            'cta_y' => 1490,
+            'cta_width' => 760,
+            'cta_height' => 128,
+            'cta_radius' => 64,
+            'cta_fill' => $style === 'premium_floral_signature'
+                ? '#F2D4CD'
+                : '#E7DBCF',
+            'cta_circle_fill' => $style === 'premium_floral_signature'
+                ? '#B8756C'
+                : '#9A7E69',
+            'cta_text' => '#5A3E46',
+        ];
+    }
+
+    /** @param \GdImage|resource $image
+     *  @param array{text:string,font_size:int} $ctaFit
+     *  @param array<string,mixed> $signature
+     */
+    private function drawCtaPill(
+        $image,
+        array $ctaFit,
+        int $y,
+        array $signature,
+    ): void {
+        $x = (int) $signature['cta_x'];
+        $width = (int) $signature['cta_width'];
+        $height = (int) $signature['cta_height'];
+        $radius = (int) $signature['cta_radius'];
+
+        $fill = $this->color(
+            $image,
+            (string) $signature['cta_fill'],
+            0.94,
+        );
+        $circle = $this->color(
+            $image,
+            (string) $signature['cta_circle_fill'],
+            0.98,
+        );
+        $textColor = $this->color(
+            $image,
+            (string) $signature['cta_text'],
+            1.0,
+        );
+        $white = $this->color($image, '#FFF9F6', 1.0);
+
+        $this->roundedRectangle(
+            $image,
+            $x,
+            $y,
+            $width,
+            $height,
+            $radius,
+            $fill,
+        );
+
+        imagefilledellipse(
+            $image,
+            $x + 70,
+            $y + 64,
+            94,
+            94,
+            $circle,
+        );
+
+        $plane = [
+            $x + 48, $y + 59,
+            $x + 91, $y + 45,
+            $x + 77, $y + 83,
+            $x + 66, $y + 69,
+            $x + 59, $y + 79,
+        ];
+        imagepolygon($image, $plane, 5, $white);
+        imagefilledpolygon($image, $plane, 5, $circle);
+        imageline(
+            $image,
+            $x + 49,
+            $y + 59,
+            $x + 91,
+            $y + 45,
+            $white,
+        );
+        imageline(
+            $image,
+            $x + 91,
+            $y + 45,
+            $x + 77,
+            $y + 83,
+            $white,
+        );
+        imageline(
+            $image,
+            $x + 49,
+            $y + 59,
+            $x + 66,
+            $y + 69,
+            $white,
+        );
+
+        $this->drawTextBlock(
+            $image,
+            $ctaFit['text'],
+            $x + 138,
+            $y + 79,
+            'left',
+            self::SANS,
+            $ctaFit['font_size'],
+            $textColor,
+            null,
+            $ctaFit['font_size'] + 7,
+        );
+    }
+
+    /** @param \GdImage|resource $image
+     *  @param array<string,mixed> $plan
+     *  @param array<string,mixed> $signature
+     */
+    private function drawPollCard(
+        $image,
+        array $plan,
+        bool $isArmenian,
+        array $signature,
+    ): void {
+        $questionFit = $this->fitText(
+            (string) ($plan['poll_question'] ?? ''),
+            34,
+            2,
+            $isArmenian ? 23 : 25,
+            19,
+        );
+        $options = array_values(array_filter(
+            is_array($plan['poll_options'] ?? null)
+                ? $plan['poll_options']
+                : [],
+            static fn ($value): bool =>
+                is_string($value) && trim($value) !== '',
+        ));
+
+        if ($questionFit['text'] === '' || count($options) < 2) {
+            return;
+        }
+
+        $left = $this->fitText((string) $options[0], 16, 1, 22, 17);
+        $right = $this->fitText((string) $options[1], 16, 1, 22, 17);
+
+        $card = $this->color($image, '#FFF8F3', 0.91);
+        $leftFill = $this->color($image, '#EAB9BC', 0.92);
+        $rightFill = $this->color($image, '#F3E4DE', 0.96);
+        $textColor = $this->color($image, '#5A3E46', 1.0);
+
+        $this->roundedRectangle($image, 132, 1205, 760, 255, 34, $card);
+        $this->drawTextBlock(
+            $image,
+            $questionFit['text'],
+            512,
+            1270,
+            'center',
+            self::SERIF_BOLD,
+            $questionFit['font_size'],
+            $textColor,
+            null,
+            $questionFit['font_size'] + 7,
+        );
+
+        $this->roundedRectangle(
+            $image,
+            170,
+            1352,
+            315,
+            72,
+            36,
+            $leftFill,
+        );
+        $this->roundedRectangle(
+            $image,
+            539,
+            1352,
+            315,
+            72,
+            36,
+            $rightFill,
+        );
+
+        $this->drawTextBlock(
+            $image,
+            $left['text'],
+            327,
+            1398,
+            'center',
+            self::SANS_BOLD,
+            $left['font_size'],
+            $textColor,
+            null,
+            $left['font_size'] + 4,
+        );
+        $this->drawTextBlock(
+            $image,
+            $right['text'],
+            697,
+            1398,
+            'center',
+            self::SANS_BOLD,
+            $right['font_size'],
+            $textColor,
+            null,
+            $right['font_size'] + 4,
+        );
+    }
+
+    /** @param \GdImage|resource $image */
+    private function roundedRectangle(
+        $image,
+        int $x,
+        int $y,
+        int $width,
+        int $height,
+        int $radius,
+        int $color,
+    ): void {
+        $radius = max(
+            1,
+            min($radius, (int) floor(min($width, $height) / 2)),
+        );
+
+        imagefilledrectangle(
+            $image,
+            $x + $radius,
+            $y,
+            $x + $width - $radius,
+            $y + $height,
+            $color,
+        );
+        imagefilledrectangle(
+            $image,
+            $x,
+            $y + $radius,
+            $x + $width,
+            $y + $height - $radius,
+            $color,
+        );
+
+        foreach ([
+            [$x + $radius, $y + $radius],
+            [$x + $width - $radius, $y + $radius],
+            [$x + $radius, $y + $height - $radius],
+            [$x + $width - $radius, $y + $height - $radius],
+        ] as [$cx, $cy]) {
+            imagefilledellipse(
+                $image,
+                $cx,
+                $cy,
+                $radius * 2,
+                $radius * 2,
+                $color,
+            );
+        }
+    }
+
+    /** @param \GdImage|resource $image */
+    private function drawTextBlock(
+        $image,
+        string $text,
+        int $x,
+        int $baselineY,
+        string $align,
+        string $font,
+        int $fontSize,
+        int $color,
+        ?int $shadowColor,
+        int $lineHeight,
+    ): void {
+        $lines = explode("\n", $text);
+
+        foreach ($lines as $index => $line) {
+            if ($line === '') {
+                continue;
+            }
+
+            $bbox = imagettfbbox($fontSize, 0, $font, $line);
+            if (! is_array($bbox)) {
+                continue;
+            }
+
+            $width = abs((int) $bbox[2] - (int) $bbox[0]);
+            $lineX = match ($align) {
+                'center' => $x - (int) round($width / 2),
+                'right' => $x - $width,
+                default => $x,
+            };
+            $lineY = $baselineY + ($index * $lineHeight);
+
+            if ($shadowColor !== null) {
+                imagettftext(
+                    $image,
+                    $fontSize,
+                    0,
+                    $lineX + 2,
+                    $lineY + 2,
+                    $shadowColor,
+                    $font,
+                    $line,
+                );
+            }
+
+            imagettftext(
+                $image,
+                $fontSize,
+                0,
+                $lineX,
+                $lineY,
+                $color,
+                $font,
+                $line,
+            );
+        }
+    }
+
+    /** @param \GdImage|resource $image */
+    private function color(
+        $image,
+        string $hex,
+        float $opacity,
+    ): int {
+        $hex = ltrim($hex, '#');
+        if (strlen($hex) !== 6) {
+            $hex = '000000';
+        }
+
+        $red = hexdec(substr($hex, 0, 2));
+        $green = hexdec(substr($hex, 2, 2));
+        $blue = hexdec(substr($hex, 4, 2));
+        $alpha = (int) round(
+            max(0.0, min(1.0, 1.0 - $opacity)) * 127,
+        );
+
+        return imagecolorallocatealpha(
+            $image,
+            $red,
+            $green,
+            $blue,
+            $alpha,
+        );
+    }
+
+    /** @param \GdImage|resource $image
+     *  @return \GdImage|resource
+     */
+    private function normalizeCanvas($image)
+    {
+        if (imagesx($image) === 1024 && imagesy($image) === 1824) {
+            return $image;
+        }
+
+        $canvas = imagecreatetruecolor(1024, 1824);
+        if (! $canvas) {
+            throw new RuntimeException(
+                'Unable to create Story signature canvas.',
             );
         }
 
-        return $filters;
-    }
+        imagecopyresampled(
+            $canvas,
+            $image,
+            0,
+            0,
+            0,
+            0,
+            1024,
+            1824,
+            imagesx($image),
+            imagesy($image),
+        );
 
-    /**
-     * @param list<string> $textFiles
-     * @param array<string,string> $options
-     */
-    private function drawText(
-        string $text,
-        string $font,
-        int $fontSize,
-        string $fontColor,
-        string $x,
-        string $y,
-        array &$textFiles,
-        array $options = [],
-    ): string {
-        $file = tempnam(sys_get_temp_dir(), 'smm-story-text-');
-        if ($file === false || file_put_contents($file, $text) === false) {
-            throw new RuntimeException('Unable to stage Story overlay text.');
-        }
-        $textFiles[] = $file;
-
-        $parts = [
-            'drawtext=fontfile='.$font,
-            'textfile='.$file,
-            'fontcolor='.$fontColor,
-            'fontsize='.$fontSize,
-            'x='.$x,
-            'y='.$y,
-        ];
-
-        foreach ($options as $key => $value) {
-            $parts[] = $key.'='.$value;
-        }
-
-        return implode(':', $parts);
+        return $canvas;
     }
 
     /** @return array{text:string,font_size:int} */
