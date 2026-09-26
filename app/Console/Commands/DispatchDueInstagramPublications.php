@@ -69,6 +69,10 @@ final class DispatchDueInstagramPublications extends Command
                         && $visual->purpose === 'story_image'
                         && $visual->mime_type === 'image/jpeg'
                         && (int) $visual->height > (int) $visual->width,
+                    'story_video' => $visual->asset_type === 'video'
+                        && $visual->purpose === 'story_video'
+                        && $visual->mime_type === 'video/mp4'
+                        && (int) $visual->height > (int) $visual->width,
                     'reel' => $visual->asset_type === 'video'
                         && $visual->purpose === 'reel'
                         && $visual->mime_type === 'video/mp4',
