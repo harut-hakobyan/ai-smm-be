@@ -199,12 +199,13 @@ final class ResolveTenantSmmCapabilities
             'openai_configured' => $openAiConfigured,
             'content_generation' => [
                 'photo_generation_available' => true,
+                'story_generation_available' => true,
                 'reel_generation_available' => $usableReelSources > 0,
                 'usable_reel_sources' => $usableReelSources,
                 'carousel_generation_available' => true,
                 'generatable_content_types' => $usableReelSources > 0
-                    ? ['photo', 'carousel', 'reel']
-                    : ['photo', 'carousel'],
+                    ? ['photo', 'carousel', 'story', 'reel']
+                    : ['photo', 'carousel', 'story'],
             ],
             'instagram' => [
                 'connected' => $instagramConnected,

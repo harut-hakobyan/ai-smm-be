@@ -214,6 +214,7 @@ Score 0-100:
 - brand_fit_score: whether the image feels appropriate for the stated business/industry and tone.
 - platform_fit_score: crop/composition/readability/safe-space suitability for the requested Instagram purpose.
 - If asset_purpose is carousel_cover or carousel_slide, evaluate the image against asset_metadata.slide_plan and its role in the shared carousel_theme/carousel_continuity. A later slide may intentionally be less hook-like than the cover; judge it by its assigned role.
+- If asset_purpose is story_image, require a strong vertical Story composition with important subjects away from the extreme top/bottom UI zones and enough safe space for a later verified overlay.
 - The base-image pipeline intentionally generates TEXT-FREE creative assets. When asset_metadata.text_policy is "textless_base_image", NEVER penalize the absence of the supplied headline, hook, labels, questions, CTA, business name, logo, or other typography. Treat those fields only as semantic/compositional intent for a later verified overlay stage.
 - For text-heavy briefs, judge whether the image provides an effective text-free structural equivalent: clear panels, hierarchy, safe areas, meaningful icons, visual grouping, or other composition that could support the later overlay. Do not demand visible copy.
 - Do not ask for a logo, wordmark, website, or branded text unless the asset policy explicitly permits visible branding.

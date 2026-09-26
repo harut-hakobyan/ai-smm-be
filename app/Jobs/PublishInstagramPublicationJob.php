@@ -10,6 +10,7 @@ use App\Models\SocialPublicationEvent;
 use App\Services\Social\PublishInstagramCarousel;
 use App\Services\Social\PublishInstagramPhoto;
 use App\Services\Social\PublishInstagramReel;
+use App\Services\Social\PublishInstagramStory;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -38,6 +39,7 @@ final class PublishInstagramPublicationJob implements ShouldQueue
 
     public function handle(
         PublishInstagramPhoto $photoPublisher,
+        PublishInstagramStory $storyPublisher,
         PublishInstagramReel $reelPublisher,
         PublishInstagramCarousel $carouselPublisher,
     ): void {
@@ -59,6 +61,7 @@ final class PublishInstagramPublicationJob implements ShouldQueue
 
             match ($contentType) {
                 'photo' => $photoPublisher->publish($publication),
+                'story' => $storyPublisher->publish($publication),
                 'reel' => $reelPublisher->publish($publication),
                 'carousel' => $carouselPublisher->publish($publication),
                 default => throw new InstagramPublicationFatalException(
