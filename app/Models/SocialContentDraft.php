@@ -32,6 +32,7 @@ final class SocialContentDraft extends Model
         'visual_brief',
         'source_snapshot',
         'approved_at',
+        'archived_at',
     ];
 
     protected function casts(): array
@@ -40,6 +41,7 @@ final class SocialContentDraft extends Model
             'hashtags' => 'array',
             'source_snapshot' => 'array',
             'approved_at' => 'immutable_datetime',
+            'archived_at' => 'immutable_datetime',
         ];
     }
 
