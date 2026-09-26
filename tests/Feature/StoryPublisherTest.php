@@ -68,7 +68,58 @@ final class StoryPublisherTest extends TestCase
         });
     }
 
-    private function publication(): SocialPublication
+    public function test_video_story_publisher_uses_video_url_and_stories_media_type(): void
+    {
+        config()->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+        config()->set('app.url', 'https://api.example.test');
+        config()->set('social.publish_enabled', true);
+        config()->set('social.instagram.graph_base_url', 'https://graph.instagram.test');
+        config()->set('social.instagram.graph_version', '');
+
+        $publication = $this->publication(
+            contentType: 'story_video',
+            assetType: 'video',
+            purpose: 'story_video',
+            mimeType: 'video/mp4',
+            extension: 'mp4',
+        );
+
+        Http::fakeSequence()
+            ->push(['id' => 'story-video-container-1'], 200)
+            ->push(['status_code' => 'FINISHED'], 200)
+            ->push(['id' => 'story-video-media-1'], 200)
+            ->push([
+                'id' => 'story-video-media-1',
+                'permalink' => 'https://www.instagram.com/stories/example/2/',
+                'timestamp' => now()->toIso8601String(),
+            ], 200);
+
+        $result = app(PublishInstagramStory::class)->publish($publication);
+
+        $this->assertSame('published', $result->status);
+        $this->assertSame('story-video-media-1', $result->instagram_media_id);
+
+        Http::assertSent(function (Request $request): bool {
+            if ($request->method() !== 'POST'
+                || $request->url() !== 'https://graph.instagram.test/ig-story/media') {
+                return false;
+            }
+
+            return $request['media_type'] === 'STORIES'
+                && is_string($request['video_url'] ?? null)
+                && str_contains((string) $request['video_url'], '/publish-assets/')
+                && ! isset($request['image_url'])
+                && ! isset($request['caption']);
+        });
+    }
+
+    private function publication(
+        string $contentType = 'story',
+        string $assetType = 'image',
+        string $purpose = 'story_image',
+        string $mimeType = 'image/jpeg',
+        string $extension = 'jpg',
+    ): SocialPublication
     {
         $tenant = Tenant::query()->create([
             'name' => 'Story Publisher',
@@ -125,7 +176,7 @@ final class StoryPublisherTest extends TestCase
             'version' => 1,
             'status' => 'approved',
             'language' => 'en',
-            'content_type' => 'story',
+            'content_type' => $contentType,
             'headline' => 'Story',
             'caption' => 'Internal Story planning copy.',
             'hashtags' => [],
@@ -184,19 +235,19 @@ final class StoryPublisherTest extends TestCase
             'asset_group_uuid' => (string) Str::uuid(),
             'version' => 1,
             'status' => 'approved',
-            'asset_type' => 'image',
-            'purpose' => 'story_image',
+            'asset_type' => $assetType,
+            'purpose' => $purpose,
             'disk' => 'local',
-            'path' => 'tests/story-publisher/story.jpg',
-            'mime_type' => 'image/jpeg',
+            'path' => 'tests/story-publisher/story.'.$extension,
+            'mime_type' => $mimeType,
             'width' => 1080,
             'height' => 1920,
             'bytes' => 2048,
             'model' => 'test-model',
             'prompt_hash' => hash('sha256', 'story-publisher'),
             'metadata' => [
-                'content_type' => 'story',
-                'purpose' => 'story_image',
+                'content_type' => $contentType,
+                'purpose' => $purpose,
             ],
             'generated_at' => now(),
             'approved_at' => now(),
