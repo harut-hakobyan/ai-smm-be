@@ -579,6 +579,22 @@ final class RunTenantAutopilotJob implements ShouldQueue
             : null;
 
         if (! $visualRun) {
+            $settings = $tenant->settings()->first();
+            $allowAiStoryImages =
+                $settings?->allow_ai_story_images === true;
+            $configuredStoryMode = (string) (
+                $settings?->story_visual_mode
+                ?? 'smart_real_media'
+            );
+            $storyVisualMode = $allowAiStoryImages
+                && in_array(
+                    $configuredStoryMode,
+                    ['ai_enhance', 'ai_full_creative'],
+                    true,
+                )
+                    ? $configuredStoryMode
+                    : 'smart_real_media';
+
             $visualRun = SocialVisualGenerationRun::query()->create([
                 'tenant_id' => $tenant->id,
                 'calendar_plan_id' => $plan->id,
@@ -587,6 +603,14 @@ final class RunTenantAutopilotJob implements ShouldQueue
                     'trigger' => 'autopilot',
                     'autopilot_run_id' => $autopilotRun->id,
                     'autopilot_run_uuid' => $autopilotRun->uuid,
+                    'allow_ai_images' => true,
+                    'allow_ai_story_images' => $allowAiStoryImages,
+                    'story_visual_mode' => $storyVisualMode,
+                    'story_rendering_mode' =>
+                        $storyVisualMode === 'ai_full_creative'
+                            ? 'ai_full_creative'
+                            : 'system',
+                    'story_overlay_mode' => 'auto',
                     'image_model' => (string) config(
                         'social.openai.visual.image_model',
                         'gpt-image-2.5-sunburst',
