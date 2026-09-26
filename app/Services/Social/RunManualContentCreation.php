@@ -30,6 +30,11 @@ final class RunManualContentCreation
     ): SocialContentGenerationRun {
         $this->contentPipeline->run($tenant, $directorRun, $generationRun);
 
+        $generationRun->refresh()->forceFill([
+            'status' => 'running',
+            'completed_at' => null,
+        ])->save();
+
         $draft = $generationRun->drafts()
             ->latest('id')
             ->first();
