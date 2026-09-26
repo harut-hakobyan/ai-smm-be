@@ -62,6 +62,8 @@ final class GenerateTenantCarouselAssets
             $plan,
         );
 
+        $previous = $supersedes ?? collect();
+
         $requiredSlideIndexes = collect($plan['slides'] ?? [])
             ->filter(static fn ($slide): bool => is_array($slide))
             ->map(static fn (array $slide): int => (int) ($slide['slide_index'] ?? 0))
@@ -69,10 +71,20 @@ final class GenerateTenantCarouselAssets
             ->values();
 
         $missingGroundedSlides = $requiredSlideIndexes
-            ->reject(static fn (int $index): bool =>
-                is_array($sourceSelections[$index] ?? null)
-                && ($sourceSelections[$index]['asset'] ?? null) instanceof SocialSourceAsset
-            )
+            ->reject(function (int $index) use ($tenant, $previous, $sourceSelections): bool {
+                $superseded = $previous->first(
+                    static fn (SocialVisualAsset $asset): bool =>
+                        (int) (($asset->metadata['slide_index'] ?? 0)) === $index,
+                );
+
+                $selection = $this->preservedSourceSelection(
+                    $tenant,
+                    $superseded,
+                ) ?? ($sourceSelections[$index] ?? null);
+
+                return is_array($selection)
+                    && ($selection['asset'] ?? null) instanceof SocialSourceAsset;
+            })
             ->values();
 
         if ($missingGroundedSlides->isNotEmpty()) {
@@ -82,8 +94,6 @@ final class GenerateTenantCarouselAssets
                 '. Visual Creator will not invent products, flowers or sellable subjects that the business may not offer.',
             );
         }
-
-        $previous = $supersedes ?? collect();
         $carouselSetUuid = (string) (
             $previous
                 ->map(static fn (SocialVisualAsset $asset): mixed =>
