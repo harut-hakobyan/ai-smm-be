@@ -32,6 +32,22 @@ final class SelectTenantSourceImage
             return null;
         }
 
+        $explicit = $this->explicitSourceAsset(
+            $tenant,
+            $draft->visual_brief,
+        );
+
+        if ($explicit) {
+            return [
+                'asset' => $explicit,
+                'confidence' => 'high',
+                'rationale' => sprintf(
+                    'The approved visual brief explicitly requires Media Library asset #%d, so the inventory-grounding selector honors that exact tenant-owned source.',
+                    $explicit->id,
+                ),
+            ];
+        }
+
         $candidates = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
@@ -154,6 +170,36 @@ final class SelectTenantSourceImage
                 1200,
             ),
         ];
+    }
+
+    private function explicitSourceAsset(
+        Tenant $tenant,
+        ?string $visualBrief,
+    ): ?SocialSourceAsset {
+        if (! is_string($visualBrief) || trim($visualBrief) === '') {
+            return null;
+        }
+
+        if (! preg_match(
+            '/\\b(?:uploaded\\s+|media\\s+library\\s+)?asset\\s*#?\\s*(\\d+)\\b/i',
+            $visualBrief,
+            $matches,
+        )) {
+            return null;
+        }
+
+        $assetId = (int) ($matches[1] ?? 0);
+        if ($assetId <= 0) {
+            return null;
+        }
+
+        return SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($assetId)
+            ->where('status', 'active')
+            ->where('ai_enabled', true)
+            ->where('asset_type', 'image')
+            ->first();
     }
 
     /** @param array<string,mixed> $profile */
