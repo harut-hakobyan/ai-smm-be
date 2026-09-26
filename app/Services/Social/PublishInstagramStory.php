@@ -111,22 +111,28 @@ final class PublishInstagramStory
         $draft = $publication->lockedDraft;
         $visual = $publication->lockedVisualAsset;
 
-        if (! $draft || $draft->status !== 'approved' || $draft->content_type !== 'story') {
+        if (! $draft
+            || $draft->status !== 'approved'
+            || ! in_array($draft->content_type, ['story', 'story_video'], true)) {
             throw new InstagramPublicationFatalException(
-                'Story Publisher requires a Critic-approved Story draft.',
+                'Story Publisher requires a Critic-approved image or video Story draft.',
             );
         }
 
+        $isVideo = $draft->content_type === 'story_video';
+
         if (! $visual
             || $visual->status !== 'approved'
-            || $visual->asset_type !== 'image'
-            || $visual->purpose !== 'story_image'
-            || $visual->mime_type !== 'image/jpeg'
+            || $visual->asset_type !== ($isVideo ? 'video' : 'image')
+            || $visual->purpose !== ($isVideo ? 'story_video' : 'story_image')
+            || $visual->mime_type !== ($isVideo ? 'video/mp4' : 'image/jpeg')
             || (int) $visual->height <= (int) $visual->width
             || $visual->social_content_draft_id !== $draft->id
             || $visual->calendar_item_id !== $publication->calendar_item_id) {
             throw new InstagramPublicationFatalException(
-                'Locked visual must be the approved vertical JPEG Story image for the locked draft.',
+                $isVideo
+                    ? 'Locked visual must be the approved vertical MP4 Story video for the locked draft.'
+                    : 'Locked visual must be the approved vertical JPEG Story image for the locked draft.',
             );
         }
     }
@@ -150,14 +156,17 @@ final class PublishInstagramStory
 
         $assetUrl = rtrim((string) config('app.url'), '/').$relativeAssetUrl;
 
+        $isVideo = $publication->lockedDraft?->content_type === 'story_video';
+        $payload = [
+            'media_type' => 'STORIES',
+            'access_token' => (string) $publication->connection->access_token,
+            $isVideo ? 'video_url' : 'image_url' => $assetUrl,
+        ];
+
         try {
             $response = $this->http($publication)->asForm()->post(
                 $this->graphUrl($publication, $publication->connection->account_id.'/media'),
-                [
-                    'image_url' => $assetUrl,
-                    'media_type' => 'STORIES',
-                    'access_token' => (string) $publication->connection->access_token,
-                ],
+                $payload,
             );
         } catch (ConnectionException $exception) {
             $this->event($publication, 'container_connection_error', null, $exception->getMessage());
@@ -195,8 +204,13 @@ final class PublishInstagramStory
             $publication,
             'container_created',
             $response->status(),
-            'Instagram Story media container created.',
-            ['container_id' => $containerId],
+            $isVideo
+                ? 'Instagram video Story media container created.'
+                : 'Instagram image Story media container created.',
+            [
+                'container_id' => $containerId,
+                'story_media_kind' => $isVideo ? 'video' : 'image',
+            ],
         );
     }
 
