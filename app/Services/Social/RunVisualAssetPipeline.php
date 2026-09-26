@@ -19,6 +19,7 @@ final class RunVisualAssetPipeline
         private readonly GenerateTenantReelAsset $reelCreator,
         private readonly ReviewTenantReelAsset $reelCritic,
         private readonly RenderStoryOverlayAsset $storyOverlayRenderer,
+        private readonly GenerateAiComposedStoryAsset $aiStoryCompositor,
         private readonly ResolveTenantSmmCapabilities $capabilities,
     ) {
     }
@@ -38,6 +39,7 @@ final class RunVisualAssetPipeline
             $plan->loadMissing(['items.draft.review']);
             $latestAssets = collect();
             $storyOverlayMode = $this->storyOverlayMode($run);
+            $storyRenderingMode = $this->storyRenderingMode($run);
             $requestedItemIds = collect(
                 is_array($run->request)
                     ? ($run->request['calendar_item_ids'] ?? [])
@@ -142,11 +144,17 @@ final class RunVisualAssetPipeline
                     $asset = $this->creator->generate($tenant, $item, $run);
 
                     if ($draft->content_type === 'story') {
-                        $asset = $this->storyOverlayRenderer->render(
-                            $tenant,
-                            $asset,
-                            $storyOverlayMode,
-                        );
+                        $asset = $storyRenderingMode === 'ai_full_creative'
+                            ? $this->aiStoryCompositor->generate(
+                                $tenant,
+                                $asset,
+                                $storyOverlayMode,
+                            )
+                            : $this->storyOverlayRenderer->render(
+                                $tenant,
+                                $asset,
+                                $storyOverlayMode,
+                            );
                     }
 
                     $review = $this->critic->review($tenant, $asset);
@@ -203,11 +211,17 @@ final class RunVisualAssetPipeline
                         );
 
                         if ($draft->content_type === 'story') {
-                            $latest = $this->storyOverlayRenderer->render(
-                                $tenant,
-                                $latest,
-                                $storyOverlayMode,
-                            );
+                            $latest = $storyRenderingMode === 'ai_full_creative'
+                                ? $this->aiStoryCompositor->generate(
+                                    $tenant,
+                                    $latest,
+                                    $storyOverlayMode,
+                                )
+                                : $this->storyOverlayRenderer->render(
+                                    $tenant,
+                                    $latest,
+                                    $storyOverlayMode,
+                                );
                         }
 
                         $review = $this->critic->review($tenant, $latest);
@@ -238,6 +252,21 @@ final class RunVisualAssetPipeline
 
             throw $exception;
         }
+    }
+
+    private function storyRenderingMode(
+        SocialVisualGenerationRun $run,
+    ): string {
+        $request = is_array($run->request) ? $run->request : [];
+        $mode = $request['story_rendering_mode'] ?? 'system';
+
+        return in_array(
+            $mode,
+            ['system', 'ai_full_creative'],
+            true,
+        )
+            ? (string) $mode
+            : 'system';
     }
 
     private function storyOverlayMode(SocialVisualGenerationRun $run): string
