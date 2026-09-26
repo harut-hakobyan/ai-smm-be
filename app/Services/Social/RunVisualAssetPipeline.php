@@ -137,7 +137,13 @@ final class RunVisualAssetPipeline
                     continue;
                 }
 
-                if (in_array($draft->content_type, ['reel', 'story_video'], true)) {
+                $shortVideo = in_array(
+                    $draft->content_type,
+                    ['reel', 'story_video'],
+                    true,
+                );
+
+                if ($shortVideo) {
                     $asset = $this->reelCreator->generate($tenant, $item, $run);
                     $review = $this->reelCritic->review($tenant, $asset);
                 } else {
@@ -159,7 +165,12 @@ final class RunVisualAssetPipeline
                         }
                     }
 
-                    $review = $this->critic->review($tenant, $asset);
+                    if ($this->requiresAiVisualCritic($asset)) {
+                        $review = $this->critic->review($tenant, $asset);
+                    } else {
+                        $asset = $this->approveWithoutAiVisualCritic($asset);
+                        $review = null;
+                    }
                 }
                 $latest = $asset->refresh();
 
@@ -172,11 +183,13 @@ final class RunVisualAssetPipeline
                 );
                 $revisionAttempt = 0;
 
-                while (in_array(
-                    $review->status,
-                    ['needs_revision', 'rejected'],
-                    true,
-                ) && $revisionAttempt < $maxRevisions) {
+                while ($review !== null
+                    && in_array(
+                        $review->status,
+                        ['needs_revision', 'rejected'],
+                        true,
+                    )
+                    && $revisionAttempt < $maxRevisions) {
                     $revisionAttempt++;
                     $feedback = [
                         'revision_attempt' => $revisionAttempt,
@@ -194,7 +207,7 @@ final class RunVisualAssetPipeline
                         ],
                     ];
 
-                    if (in_array($draft->content_type, ['reel', 'story_video'], true)) {
+                    if ($shortVideo) {
                         $latest = $this->reelCreator->generate(
                             $tenant,
                             $item,
@@ -228,7 +241,14 @@ final class RunVisualAssetPipeline
                             }
                         }
 
-                        $review = $this->critic->review($tenant, $latest);
+                        if ($this->requiresAiVisualCritic($latest)) {
+                            $review = $this->critic->review($tenant, $latest);
+                        } else {
+                            $latest = $this->approveWithoutAiVisualCritic(
+                                $latest,
+                            );
+                            $review = null;
+                        }
                     }
 
                     $latest = $latest->refresh();
@@ -347,6 +367,22 @@ final class RunVisualAssetPipeline
         $rows = collect();
 
         foreach ($assets as $asset) {
+            if (! $this->requiresAiVisualCritic($asset)) {
+                $asset = $this->approveWithoutAiVisualCritic($asset);
+
+                $rows->push([
+                    'slide_index' => (int) ($asset->metadata['slide_index'] ?? 0),
+                    'asset_id' => $asset->id,
+                    'status' => 'approved',
+                    'rationale' => 'Direct real Media Library slide; AI Visual Critic skipped.',
+                    'issues' => [],
+                    'suggestions' => [],
+                    'scores' => [],
+                ]);
+
+                continue;
+            }
+
             $review = $this->critic->review($tenant, $asset);
 
             $rows->push([
@@ -384,6 +420,37 @@ final class RunVisualAssetPipeline
                     ->all(),
             ],
         ];
+    }
+
+    private function requiresAiVisualCritic(
+        SocialVisualAsset $asset,
+    ): bool {
+        $metadata = is_array($asset->metadata)
+            ? $asset->metadata
+            : [];
+
+        return ($metadata['critic_required'] ?? true) !== false;
+    }
+
+    private function approveWithoutAiVisualCritic(
+        SocialVisualAsset $asset,
+    ): SocialVisualAsset {
+        $metadata = is_array($asset->metadata)
+            ? $asset->metadata
+            : [];
+
+        $asset->forceFill([
+            'status' => 'approved',
+            'approved_at' => now(),
+            'metadata' => [
+                ...$metadata,
+                'visual_critic_skipped' => true,
+                'visual_critic_skip_reason' =>
+                    'Unmodified real Media Library image; no AI image generation/edit was used.',
+            ],
+        ])->save();
+
+        return $asset->refresh();
     }
 
     /**
