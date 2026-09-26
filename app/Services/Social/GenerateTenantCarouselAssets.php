@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\Process\Process;
 use Throwable;
 
 final class GenerateTenantCarouselAssets
@@ -55,6 +56,7 @@ final class GenerateTenantCarouselAssets
             $calendarItem,
             $revisionFeedback,
         );
+        $allowAiImages = $this->allowAiImages($generationRun);
 
         $explicitSourceSelection = $this->explicitSourceSelection(
             $tenant,
@@ -64,18 +66,29 @@ final class GenerateTenantCarouselAssets
         $sourceSelections = $explicitSourceSelection !== null
             ? collect($plan['slides'] ?? [])
                 ->filter(static fn ($slide): bool => is_array($slide))
-                ->mapWithKeys(static function (array $slide) use ($explicitSourceSelection): array {
+                ->mapWithKeys(static function (array $slide) use (
+                    $explicitSourceSelection,
+                    $allowAiImages,
+                ): array {
                     $index = (int) ($slide['slide_index'] ?? 0);
+                    if ($index < 1 || (! $allowAiImages && $index > 1)) {
+                        return [];
+                    }
 
-                    return $index > 0
-                        ? [$index => $explicitSourceSelection]
-                        : [];
+                    return [
+                        $index => [
+                            ...$explicitSourceSelection,
+                            'mode' => $index === 1 ? 'direct' : 'ai_transform',
+                            'reused' => $index > 1,
+                        ],
+                    ];
                 })
                 ->all()
             : $this->sourceSelector->select(
                 $tenant,
                 $calendarItem,
                 $plan,
+                $allowAiImages,
             );
 
         $previous = $supersedes ?? collect();
@@ -161,6 +174,7 @@ final class GenerateTenantCarouselAssets
                         is_array($sourceSelection)
                             ? $sourceSelection
                             : null,
+                        $allowAiImages,
                     ),
                 );
             }
@@ -241,8 +255,33 @@ final class GenerateTenantCarouselAssets
         ?SocialVisualAsset $supersedes,
         array $revisionFeedback,
         ?array $sourceSelection = null,
+        bool $allowAiImages = true,
     ): SocialVisualAsset {
         $draft = $calendarItem->draft;
+
+        if ($sourceSelection === null
+            || ! ($sourceSelection['asset'] ?? null) instanceof SocialSourceAsset) {
+            throw new RuntimeException(
+                'Inventory-grounded carousel slide required: real Media Library source is missing.',
+            );
+        }
+
+        $mode = (string) ($sourceSelection['mode'] ?? (
+            $allowAiImages ? 'ai_transform' : 'direct'
+        ));
+
+        if (! $allowAiImages || $mode === 'direct') {
+            return $this->createDirectSourceSlide(
+                $tenant,
+                $calendarItem,
+                $generationRun,
+                $plan,
+                $slide,
+                $carouselSetUuid,
+                $supersedes,
+                $sourceSelection,
+            );
+        }
 
         $selection = $this->imageGenerator->selection($generationRun);
         $provider = $selection['provider'];
@@ -256,13 +295,6 @@ final class GenerateTenantCarouselAssets
         $businessFacts = is_array($source['business_facts'] ?? null)
             ? $source['business_facts']
             : [];
-
-        if ($sourceSelection === null
-            || ! ($sourceSelection['asset'] ?? null) instanceof SocialSourceAsset) {
-            throw new RuntimeException(
-                'Inventory-grounded carousel slide required: real Media Library source is missing.',
-            );
-        }
 
         $referenceImages = $this->referenceImages($sourceSelection);
         if ($referenceImages === []) {
@@ -374,6 +406,10 @@ final class GenerateTenantCarouselAssets
                     'revision_feedback' => $revisionFeedback,
                     'revised_prompt' => $generated['revised_prompt'] ?? null,
                     'visual_brief' => $draft->visual_brief,
+                    'origin' => 'source_media_transformed',
+                    'ai_generated' => false,
+                    'ai_modified' => true,
+                    'critic_required' => true,
                     'source_media_based' => true,
                     'source_transform' => true,
                     'inventory_grounding_required' => true,
@@ -407,6 +443,217 @@ final class GenerateTenantCarouselAssets
         }
     }
 
+
+    /**
+     * Use a real Media Library image directly, with only deterministic local
+     * crop/resize. No image-generation/edit API is called.
+     *
+     * @param array<string,mixed> $plan
+     * @param array<string,mixed> $slide
+     * @param array<string,mixed> $sourceSelection
+     */
+    private function createDirectSourceSlide(
+        Tenant $tenant,
+        SocialContentCalendarItem $calendarItem,
+        SocialVisualGenerationRun $generationRun,
+        array $plan,
+        array $slide,
+        string $carouselSetUuid,
+        ?SocialVisualAsset $supersedes,
+        array $sourceSelection,
+    ): SocialVisualAsset {
+        $draft = $calendarItem->draft;
+        /** @var SocialSourceAsset $sourceAsset */
+        $sourceAsset = $sourceSelection['asset'];
+
+        $sourcePath = tempnam(sys_get_temp_dir(), 'smm-carousel-source-');
+        $outputPath = tempnam(sys_get_temp_dir(), 'smm-carousel-direct-');
+
+        if ($sourcePath === false || $outputPath === false) {
+            throw new RuntimeException(
+                'Unable to create temporary carousel source files.',
+            );
+        }
+
+        @unlink($outputPath);
+        $outputPath .= '.jpg';
+
+        try {
+            $stream = Storage::disk($sourceAsset->disk)
+                ->readStream($sourceAsset->path);
+            if (! is_resource($stream)) {
+                throw new RuntimeException(
+                    'Unable to read selected carousel source image.',
+                );
+            }
+
+            $target = fopen($sourcePath, 'wb');
+            if (! is_resource($target)) {
+                fclose($stream);
+                throw new RuntimeException(
+                    'Unable to create local carousel source image.',
+                );
+            }
+
+            try {
+                stream_copy_to_stream($stream, $target);
+            } finally {
+                fclose($stream);
+                fclose($target);
+            }
+
+            $process = new Process([
+                'ffmpeg',
+                '-hide_banner',
+                '-loglevel', 'error',
+                '-i', $sourcePath,
+                '-frames:v', '1',
+                '-vf',
+                'scale=1024:1280:force_original_aspect_ratio=increase,crop=1024:1280',
+                '-q:v', '2',
+                '-y',
+                $outputPath,
+            ]);
+            $process->setTimeout(60);
+            $process->run();
+
+            if (! $process->isSuccessful()
+                || ! is_file($outputPath)
+                || filesize($outputPath) < 1024) {
+                throw new RuntimeException(
+                    'FFmpeg could not prepare the direct carousel source image.',
+                );
+            }
+
+            $bytes = file_get_contents($outputPath);
+            if (! is_string($bytes) || $bytes === '') {
+                throw new RuntimeException(
+                    'Prepared direct carousel source image is empty.',
+                );
+            }
+
+            $imageInfo = @getimagesizefromstring($bytes);
+            if (! is_array($imageInfo)
+                || ($imageInfo[0] ?? 0) < 1
+                || ($imageInfo[1] ?? 0) < 1) {
+                throw new RuntimeException(
+                    'Prepared direct carousel source image is unreadable.',
+                );
+            }
+
+            $groupUuid = $supersedes?->asset_group_uuid
+                ?? (string) Str::uuid();
+            $version = $supersedes
+                ? (int) SocialVisualAsset::query()
+                    ->where('tenant_id', $tenant->id)
+                    ->where('asset_group_uuid', $groupUuid)
+                    ->max('version') + 1
+                : 1;
+            $slideIndex = (int) ($slide['slide_index'] ?? 0);
+            $purpose = $slideIndex === 1
+                ? 'carousel_cover'
+                : 'carousel_slide';
+            $path = sprintf(
+                'tenants/%d/visuals/%s/v%d.jpg',
+                $tenant->id,
+                $groupUuid,
+                $version,
+            );
+
+            $disk = Storage::disk('local');
+            if (! $disk->put($path, $bytes)) {
+                throw new RuntimeException(
+                    'Unable to persist direct carousel source image.',
+                );
+            }
+
+            try {
+                return SocialVisualAsset::query()->create([
+                    'tenant_id' => $tenant->id,
+                    'visual_generation_run_id' => $generationRun->id,
+                    'calendar_item_id' => $calendarItem->id,
+                    'social_content_draft_id' => $draft->id,
+                    'asset_group_uuid' => $groupUuid,
+                    'supersedes_asset_id' => $supersedes?->id,
+                    'version' => $version,
+                    'status' => 'generated',
+                    'asset_type' => 'image',
+                    'purpose' => $purpose,
+                    'disk' => 'local',
+                    'path' => $path,
+                    'mime_type' => 'image/jpeg',
+                    'width' => (int) $imageInfo[0],
+                    'height' => (int) $imageInfo[1],
+                    'bytes' => strlen($bytes),
+                    'model' => 'tenant-source-media',
+                    'prompt_hash' => hash(
+                        'sha256',
+                        $sourceAsset->uuid.'|'.$draft->id.'|'.$slideIndex.
+                            '|direct-real-media',
+                    ),
+                    'metadata' => [
+                        'content_type' => 'carousel',
+                        'purpose' => $purpose,
+                        'carousel_set_uuid' => $carouselSetUuid,
+                        'slide_index' => $slideIndex,
+                        'slide_count' => count($plan['slides'] ?? []),
+                        'slide_role' => $slide['role'] ?? null,
+                        'slide_plan' => $slide,
+                        'carousel_theme' => $plan['theme'] ?? null,
+                        'carousel_continuity' =>
+                            $plan['continuity'] ?? null,
+                        'carousel_rationale' => $plan['rationale'] ?? null,
+                        'carousel_evidence' => $plan['evidence'] ?? [],
+                        'origin' => 'source_media_direct',
+                        'ai_generated' => false,
+                        'ai_modified' => false,
+                        'critic_required' => false,
+                        'source_media_based' => true,
+                        'source_transform' => false,
+                        'inventory_grounding_required' => true,
+                        'inventory_grounding_mode' => 'exact_real_source',
+                        'source_identity_lock' => true,
+                        'source_media_asset_id' => $sourceAsset->id,
+                        'source_media_uuid' => $sourceAsset->uuid,
+                        'source_selection_confidence' =>
+                            $sourceSelection['confidence'] ?? null,
+                        'source_selection_score' =>
+                            $sourceSelection['score'] ?? null,
+                        'source_selection_rationale' => mb_substr(
+                            (string) ($sourceSelection['rationale'] ?? ''),
+                            0,
+                            1200,
+                        ),
+                        'source_reference_mode' => 'direct_real_media',
+                        'source_reused' =>
+                            (bool) ($sourceSelection['reused'] ?? false),
+                        'normalization' => [
+                            'strategy' => 'center_crop_4_5',
+                            'output_width' => (int) $imageInfo[0],
+                            'output_height' => (int) $imageInfo[1],
+                        ],
+                    ],
+                    'generated_at' => now(),
+                ]);
+            } catch (Throwable $exception) {
+                $disk->delete($path);
+                throw $exception;
+            }
+        } finally {
+            @unlink($sourcePath);
+            @unlink($outputPath);
+        }
+    }
+
+    private function allowAiImages(
+        SocialVisualGenerationRun $generationRun,
+    ): bool {
+        $request = is_array($generationRun->request)
+            ? $generationRun->request
+            : [];
+
+        return (bool) ($request['allow_ai_images'] ?? true);
+    }
 
     /**
      * Honor an explicit Media Library asset requested by the approved brief.
@@ -454,6 +701,8 @@ final class GenerateTenantCarouselAssets
                 'The approved carousel brief explicitly requires Media Library asset #%d, so every slide remains grounded to that exact tenant-owned source.',
                 $asset->id,
             ),
+            'mode' => 'direct',
+            'reused' => false,
         ];
     }
 
@@ -501,6 +750,11 @@ final class GenerateTenantCarouselAssets
                 $supersedes->metadata['source_selection_rationale']
                 ?? 'Preserved the original carousel Media Library source during revision.'
             ),
+            'mode' => ($supersedes->metadata['source_reference_mode'] ?? null)
+                === 'direct_real_media'
+                    ? 'direct'
+                    : 'ai_transform',
+            'reused' => (bool) ($supersedes->metadata['source_reused'] ?? false),
         ];
     }
 
