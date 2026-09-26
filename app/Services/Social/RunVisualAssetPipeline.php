@@ -144,17 +144,24 @@ final class RunVisualAssetPipeline
                     $asset = $this->creator->generate($tenant, $item, $run);
 
                     if ($draft->content_type === 'story') {
-                        $asset = $storyRenderingMode === 'ai_full_creative'
-                            ? $this->aiStoryCompositor->generate(
-                                $tenant,
-                                $asset,
-                                $storyOverlayMode,
-                            )
-                            : $this->storyOverlayRenderer->render(
+                        if ($storyRenderingMode === 'ai_full_creative') {
+                            $asset = $this->aiStoryCompositor->generate(
                                 $tenant,
                                 $asset,
                                 $storyOverlayMode,
                             );
+                            $asset = $this->storyOverlayRenderer->render(
+                                $tenant,
+                                $asset,
+                                $storyOverlayMode,
+                            );
+                        } else {
+                            $asset = $this->storyOverlayRenderer->render(
+                                $tenant,
+                                $asset,
+                                $storyOverlayMode,
+                            );
+                        }
                     }
 
                     $review = $this->critic->review($tenant, $asset);
@@ -211,17 +218,24 @@ final class RunVisualAssetPipeline
                         );
 
                         if ($draft->content_type === 'story') {
-                            $latest = $storyRenderingMode === 'ai_full_creative'
-                                ? $this->aiStoryCompositor->generate(
-                                    $tenant,
-                                    $latest,
-                                    $storyOverlayMode,
-                                )
-                                : $this->storyOverlayRenderer->render(
+                            if ($storyRenderingMode === 'ai_full_creative') {
+                                $latest = $this->aiStoryCompositor->generate(
                                     $tenant,
                                     $latest,
                                     $storyOverlayMode,
                                 );
+                                $latest = $this->storyOverlayRenderer->render(
+                                    $tenant,
+                                    $latest,
+                                    $storyOverlayMode,
+                                );
+                            } else {
+                                $latest = $this->storyOverlayRenderer->render(
+                                    $tenant,
+                                    $latest,
+                                    $storyOverlayMode,
+                                );
+                            }
                         }
 
                         $review = $this->critic->review($tenant, $latest);

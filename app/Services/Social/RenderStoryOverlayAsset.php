@@ -51,9 +51,14 @@ final class RenderStoryOverlayAsset
         }
 
         $asset->loadMissing(['draft', 'supersedes']);
+        $aiDesignSkeleton = ($metadata['ai_design_skeleton'] ?? false) === true;
+        $currentPlan = is_array($metadata['overlay_plan'] ?? null)
+            ? $metadata['overlay_plan']
+            : null;
         $plan = $this->shouldRegeneratePlan($asset)
             ? $this->planner->build($tenant, $asset, $mode)
-            : ($this->existingPlan($asset)
+            : ($currentPlan
+                ?? $this->existingPlan($asset)
                 ?? $this->planner->build($tenant, $asset, $mode));
 
         if (($plan['template'] ?? 'none') === 'none'
@@ -108,12 +113,21 @@ final class RenderStoryOverlayAsset
             imagealphablending($image, true);
             imagesavealpha($image, true);
 
-            $this->drawSignature(
-                $image,
-                $plan,
-                $placement,
-                (string) ($asset->draft?->language ?? 'en'),
-            );
+            if ($aiDesignSkeleton) {
+                $this->drawAiDesignText(
+                    $image,
+                    $plan,
+                    $placement,
+                    (string) ($asset->draft?->language ?? 'en'),
+                );
+            } else {
+                $this->drawSignature(
+                    $image,
+                    $plan,
+                    $placement,
+                    (string) ($asset->draft?->language ?? 'en'),
+                );
+            }
 
             ob_start();
             $saved = imagejpeg($image, null, 92);
@@ -158,7 +172,9 @@ final class RenderStoryOverlayAsset
                     ...$metadata,
                     'overlay_mode' => $mode,
                     'overlay_rendered' => true,
-                    'overlay_renderer' => 'gd_signature_v3',
+                    'overlay_renderer' => $aiDesignSkeleton
+                        ? 'gd_ai_design_text_v1'
+                        : 'gd_signature_v3',
                     'overlay_plan' => $plan,
                     'overlay_placement' => $placement,
                     'story_style_preset' =>
@@ -166,6 +182,10 @@ final class RenderStoryOverlayAsset
                         ?? ($metadata['story_style_preset']
                             ?? 'premium_editorial_signature'),
                     'text_policy' => 'verified_story_overlay',
+                    'final_render_provider' => $aiDesignSkeleton
+                        ? 'openai_image_plus_gd_text'
+                        : ($metadata['final_render_provider'] ?? 'local_renderer'),
+                    'ai_design_text_applied' => $aiDesignSkeleton,
                     'story_safe_zones' => [
                         'top_reserved_px' => 105,
                         'bottom_reserved_px' => 70,
@@ -253,6 +273,262 @@ final class RenderStoryOverlayAsset
         }
 
         return false;
+    }
+
+    /** @param \GdImage|resource $image
+     *  @param array<string,mixed> $plan
+     *  @param array<string,mixed> $placement
+     */
+    private function drawAiDesignText(
+        $image,
+        array $plan,
+        array $placement,
+        string $language,
+    ): void {
+        $tone = (string) ($placement['text_tone'] ?? 'dark');
+        $isArmenian = preg_match('/[\x{0530}-\x{058F}]/u', implode(' ', [
+            (string) ($plan['headline'] ?? ''),
+            (string) ($plan['subheadline'] ?? ''),
+            (string) ($plan['cta'] ?? ''),
+        ])) === 1;
+
+        $headlineRegion = $this->pixelRegion(
+            $placement['negative_space_region'] ?? [],
+            ['x' => 70, 'y' => 120, 'width' => 650, 'height' => 360],
+        );
+        $ctaRegion = $this->pixelRegion(
+            $placement['cta_region'] ?? [],
+            ['x' => 260, 'y' => 1490, 'width' => 560, 'height' => 130],
+        );
+        $handleRegion = $this->pixelRegion(
+            $placement['handle_region'] ?? [],
+            ['x' => 300, 'y' => 1690, 'width' => 424, 'height' => 75],
+        );
+
+        $headlineColor = $this->color(
+            $image,
+            $tone === 'light' ? '#FFF8F5' : '#8B4E54',
+            1.0,
+        );
+        $bodyColor = $this->color(
+            $image,
+            $tone === 'light' ? '#FFF9F6' : '#4F4749',
+            1.0,
+        );
+        $ctaColor = $this->color($image, '#5A3E46', 1.0);
+        $handleColor = $this->color($image, '#5A3E46', 0.98);
+        $shadow = $tone === 'light'
+            ? $this->color($image, '#000000', 0.24)
+            : null;
+
+        $headlineFit = $this->fitRequiredText(
+            (string) ($plan['headline'] ?? ''),
+            self::SERIF_BOLD,
+            max(260, $headlineRegion['width']),
+            3,
+            $isArmenian ? 48 : 54,
+            $isArmenian ? 28 : 30,
+            $this->safeHeadlineFallback($language),
+        );
+
+        $headlineY = $headlineRegion['y']
+            + max(
+                $headlineFit['font_size'] + 12,
+                (int) round($headlineRegion['height'] * 0.28),
+            );
+        $this->drawTextBlock(
+            $image,
+            $headlineFit['text'],
+            $headlineRegion['x'] + (int) round($headlineRegion['width'] / 2),
+            $headlineY,
+            'center',
+            self::SERIF_BOLD,
+            $headlineFit['font_size'],
+            $headlineColor,
+            $shadow,
+            $headlineFit['font_size'] + 11,
+        );
+
+        $headlineLines = max(1, count(explode("\n", $headlineFit['text'])));
+        $supportTop = $headlineY
+            + ($headlineLines * ($headlineFit['font_size'] + 11))
+            + 24;
+        $supportAvailable = max(
+            0,
+            ($headlineRegion['y'] + $headlineRegion['height']) - $supportTop,
+        );
+
+        if (($placement['support_position'] ?? 'under_headline') === 'under_headline'
+            && $supportAvailable >= 42) {
+            $supportFit = $this->fitOptionalText(
+                (string) ($plan['subheadline'] ?? ''),
+                self::SANS,
+                max(260, $headlineRegion['width'] - 40),
+                $isArmenian ? 3 : 2,
+                $isArmenian ? 24 : 27,
+                16,
+            );
+
+            if ($supportFit['text'] !== '') {
+                $this->drawTextBlock(
+                    $image,
+                    $supportFit['text'],
+                    $headlineRegion['x']
+                        + (int) round($headlineRegion['width'] / 2),
+                    $supportTop,
+                    'center',
+                    self::SANS,
+                    $supportFit['font_size'],
+                    $bodyColor,
+                    $shadow,
+                    $supportFit['font_size'] + 8,
+                );
+            }
+        }
+
+        $ctaFit = $this->fitRequiredText(
+            (string) ($plan['cta'] ?? ''),
+            self::SANS,
+            max(220, $ctaRegion['width']),
+            2,
+            $isArmenian ? 25 : 28,
+            16,
+            $this->safeCtaFallback($language),
+        );
+        $ctaLines = max(1, count(explode("\n", $ctaFit['text'])));
+        $ctaBlockHeight = $ctaLines * ($ctaFit['font_size'] + 7);
+        $ctaBaseline = $ctaRegion['y']
+            + (int) round(($ctaRegion['height'] - $ctaBlockHeight) / 2)
+            + $ctaFit['font_size'];
+
+        $this->drawTextBlock(
+            $image,
+            $ctaFit['text'],
+            $ctaRegion['x'] + (int) round($ctaRegion['width'] / 2),
+            $ctaBaseline,
+            'center',
+            self::SANS,
+            $ctaFit['font_size'],
+            $ctaColor,
+            null,
+            $ctaFit['font_size'] + 7,
+        );
+
+        $handleFit = $this->fitOptionalText(
+            (string) ($plan['handle'] ?? ''),
+            self::SANS,
+            max(220, $handleRegion['width']),
+            1,
+            21,
+            14,
+        );
+        if ($handleFit['text'] !== '') {
+            $this->drawTextBlock(
+                $image,
+                $handleFit['text'],
+                $handleRegion['x']
+                    + (int) round($handleRegion['width'] / 2),
+                $handleRegion['y']
+                    + (int) round($handleRegion['height'] * 0.68),
+                'center',
+                self::SANS,
+                $handleFit['font_size'],
+                $handleColor,
+                null,
+                $handleFit['font_size'] + 4,
+            );
+        }
+
+        if (($plan['template'] ?? null) === 'poll_cta') {
+            $this->drawAiPollText($image, $plan, $isArmenian);
+        }
+    }
+
+    /** @param \GdImage|resource $image
+     *  @param array<string,mixed> $plan
+     */
+    private function drawAiPollText(
+        $image,
+        array $plan,
+        bool $isArmenian,
+    ): void {
+        $question = $this->fitOptionalText(
+            (string) ($plan['poll_question'] ?? ''),
+            self::SERIF_BOLD,
+            620,
+            2,
+            $isArmenian ? 23 : 25,
+            16,
+        );
+        $options = array_values(array_filter(
+            is_array($plan['poll_options'] ?? null)
+                ? $plan['poll_options']
+                : [],
+            static fn ($value): bool =>
+                is_string($value) && trim($value) !== '',
+        ));
+
+        if ($question['text'] === '' || count($options) < 2) {
+            return;
+        }
+
+        $color = $this->color($image, '#5A3E46', 1.0);
+        $this->drawTextBlock(
+            $image,
+            $question['text'],
+            512,
+            1280,
+            'center',
+            self::SERIF_BOLD,
+            $question['font_size'],
+            $color,
+            null,
+            $question['font_size'] + 7,
+        );
+
+        foreach ([[0, 327], [1, 697]] as [$index, $x]) {
+            $fit = $this->fitOptionalText(
+                (string) $options[$index],
+                self::SANS_BOLD,
+                255,
+                1,
+                21,
+                14,
+            );
+            $this->drawTextBlock(
+                $image,
+                $fit['text'],
+                $x,
+                1400,
+                'center',
+                self::SANS_BOLD,
+                $fit['font_size'],
+                $color,
+                null,
+                $fit['font_size'] + 4,
+            );
+        }
+    }
+
+    /** @param array<string,mixed> $region
+     *  @param array{x:int,y:int,width:int,height:int} $fallback
+     *  @return array{x:int,y:int,width:int,height:int}
+     */
+    private function pixelRegion(
+        array $region,
+        array $fallback,
+    ): array {
+        if (($region['width'] ?? 0) <= 0
+            || ($region['height'] ?? 0) <= 0) {
+            return $fallback;
+        }
+
+        return [
+            'x' => (int) round(max(0, min(1000, (int) ($region['x'] ?? 0))) * 1.024),
+            'y' => (int) round(max(0, min(1000, (int) ($region['y'] ?? 0))) * 1.824),
+            'width' => (int) round(max(1, min(1000, (int) ($region['width'] ?? 0))) * 1.024),
+            'height' => (int) round(max(1, min(1000, (int) ($region['height'] ?? 0))) * 1.824),
+        ];
     }
 
     /** @param \GdImage|resource $image
