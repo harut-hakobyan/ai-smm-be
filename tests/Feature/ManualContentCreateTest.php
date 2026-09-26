@@ -1,0 +1,174 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Jobs\RunManualContentCreationJob;
+use App\Models\BusinessProfile;
+use App\Models\SmmDirectorRun;
+use App\Models\SocialContentGenerationRun;
+use App\Models\Tenant;
+use App\Models\TenantSetting;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Tests\TestCase;
+
+final class ManualContentCreateTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_owner_can_queue_autopilot_quality_manual_story(): void
+    {
+        Bus::fake();
+        [$user, $tenant, $director] = $this->fixture('manual-story');
+        $this->enableGeneration();
+
+        $response = $this->actingAs($user)->postJson(
+            '/api/v1/tenants/'.$tenant->slug.'/manual-content',
+            [
+                'content_type' => 'story',
+                'topic' => 'Show today\'s flower arrangement in an elegant way',
+                'goal' => 'Increase replies and product interest',
+                'language' => 'en',
+                'target_audience' => 'People looking for a thoughtful flower gift',
+                'funnel_stage' => 'consideration',
+                'cta' => 'Send us a message',
+                'generation_mode' => 'autopilot_like',
+                'use_latest_director_context' => true,
+                'post_generation_action' => 'approval',
+            ],
+        );
+
+        $response
+            ->assertStatus(202)
+            ->assertJsonPath('data.status', 'queued')
+            ->assertJsonPath('data.content_type', 'story')
+            ->assertJsonPath('data.generation_mode', 'autopilot_like')
+            ->assertJsonPath('data.post_generation_action', 'approval');
+
+        $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
+
+        $this->assertSame($tenant->id, $run->tenant_id);
+        $this->assertSame($director->id, $run->smm_director_run_id);
+        $this->assertSame('manual_create', $run->request['trigger'] ?? null);
+        $this->assertSame('story', $run->request['manual_direction']['content_type'] ?? null);
+        $this->assertSame(
+            'Show today\'s flower arrangement in an elegant way',
+            $run->request['manual_direction']['topic'] ?? null,
+        );
+
+        Bus::assertDispatched(
+            RunManualContentCreationJob::class,
+            static fn (RunManualContentCreationJob $job): bool =>
+                $job->tenantId === $tenant->id
+                && $job->generationRunId === $run->id,
+        );
+    }
+
+    public function test_video_story_is_rejected_without_usable_source_video(): void
+    {
+        Bus::fake();
+        [$user, $tenant] = $this->fixture('manual-video-story');
+        $this->enableGeneration();
+
+        $this->actingAs($user)
+            ->postJson('/api/v1/tenants/'.$tenant->slug.'/manual-content', [
+                'content_type' => 'story_video',
+                'topic' => 'Create a short behind-the-scenes Story',
+                'language' => 'en',
+                'generation_mode' => 'autopilot_like',
+                'post_generation_action' => 'draft',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath(
+                'message',
+                'The selected content format is not currently generatable for this tenant.',
+            );
+
+        Bus::assertNotDispatched(RunManualContentCreationJob::class);
+    }
+
+    public function test_non_owner_cannot_create_manual_content(): void
+    {
+        Bus::fake();
+        [$owner, $tenant] = $this->fixture('manual-permission');
+        $this->enableGeneration();
+
+        $viewer = User::query()->create([
+            'name' => 'Viewer',
+            'email' => 'viewer-'.uniqid().'@example.com',
+            'password' => 'password-1234',
+        ]);
+        $tenant->users()->attach($viewer->id, ['role' => 'viewer']);
+
+        $this->actingAs($viewer)
+            ->postJson('/api/v1/tenants/'.$tenant->slug.'/manual-content', [
+                'content_type' => 'story',
+                'topic' => 'Unauthorized Story',
+                'language' => 'en',
+            ])
+            ->assertForbidden();
+
+        $this->assertNotNull($owner);
+        Bus::assertNotDispatched(RunManualContentCreationJob::class);
+    }
+
+    /** @return array{0:User,1:Tenant,2:SmmDirectorRun} */
+    private function fixture(string $slug): array
+    {
+        $user = User::query()->create([
+            'name' => 'Owner',
+            'email' => $slug.'-'.uniqid().'@example.com',
+            'password' => 'password-1234',
+        ]);
+
+        $tenant = Tenant::query()->create([
+            'name' => ucfirst($slug),
+            'slug' => $slug.'-'.uniqid(),
+            'status' => 'active',
+            'timezone' => 'Asia/Yerevan',
+        ]);
+        $tenant->users()->attach($user->id, ['role' => 'owner']);
+
+        BusinessProfile::query()->create([
+            'tenant_id' => $tenant->id,
+            'business_name' => ucfirst($slug),
+            'description' => 'A test business with verified profile context.',
+            'brand_tone' => 'Helpful and professional.',
+            'languages' => ['en'],
+            'goals' => ['engagement'],
+        ]);
+
+        TenantSetting::query()->create([
+            'tenant_id' => $tenant->id,
+            'autopilot_enabled' => false,
+            'publishing_enabled' => false,
+            'approval_mode' => 'approval_required',
+        ]);
+
+        $director = SmmDirectorRun::query()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'completed',
+            'request' => ['trigger' => 'test'],
+            'result' => [
+                'status' => 'ready',
+                'confidence' => 'medium',
+                'summary' => 'Use helpful, varied Instagram content.',
+                'priorities' => ['Useful content'],
+                'recommendations' => [],
+            ],
+            'completed_at' => now(),
+        ]);
+
+        return [$user, $tenant, $director];
+    }
+
+    private function enableGeneration(): void
+    {
+        config()->set('social.openai.api_key', 'test-openai-key');
+        config()->set('social.openai.creator.enabled', true);
+        config()->set('social.openai.critic.enabled', true);
+        config()->set('social.openai.visual.enabled', true);
+    }
+}
