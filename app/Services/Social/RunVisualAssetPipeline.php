@@ -18,6 +18,7 @@ final class RunVisualAssetPipeline
         private readonly GenerateTenantCarouselAssets $carouselCreator,
         private readonly GenerateTenantReelAsset $reelCreator,
         private readonly ReviewTenantReelAsset $reelCritic,
+        private readonly RenderStoryOverlayAsset $storyOverlayRenderer,
         private readonly ResolveTenantSmmCapabilities $capabilities,
     ) {
     }
@@ -36,6 +37,7 @@ final class RunVisualAssetPipeline
         try {
             $plan->loadMissing(['items.draft.review']);
             $latestAssets = collect();
+            $storyOverlayMode = $this->storyOverlayMode($run);
             $requestedItemIds = collect(
                 is_array($run->request)
                     ? ($run->request['calendar_item_ids'] ?? [])
@@ -138,6 +140,15 @@ final class RunVisualAssetPipeline
                     $review = $this->reelCritic->review($tenant, $asset);
                 } else {
                     $asset = $this->creator->generate($tenant, $item, $run);
+
+                    if ($draft->content_type === 'story') {
+                        $asset = $this->storyOverlayRenderer->render(
+                            $tenant,
+                            $asset,
+                            $storyOverlayMode,
+                        );
+                    }
+
                     $review = $this->critic->review($tenant, $asset);
                 }
                 $latest = $asset->refresh();
@@ -190,6 +201,15 @@ final class RunVisualAssetPipeline
                             $latest,
                             $feedback,
                         );
+
+                        if ($draft->content_type === 'story') {
+                            $latest = $this->storyOverlayRenderer->render(
+                                $tenant,
+                                $latest,
+                                $storyOverlayMode,
+                            );
+                        }
+
                         $review = $this->critic->review($tenant, $latest);
                     }
 
@@ -218,6 +238,16 @@ final class RunVisualAssetPipeline
 
             throw $exception;
         }
+    }
+
+    private function storyOverlayMode(SocialVisualGenerationRun $run): string
+    {
+        $request = is_array($run->request) ? $run->request : [];
+        $mode = $request['story_overlay_mode'] ?? 'auto';
+
+        return in_array($mode, BuildStoryOverlayPlan::MODES, true)
+            ? (string) $mode
+            : 'auto';
     }
 
     private function approvedCarouselCover(

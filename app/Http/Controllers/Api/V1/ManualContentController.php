@@ -75,6 +75,10 @@ final class ManualContentController extends Controller
                 Rule::in(['discovery', 'consideration', 'intent', 'trust', 'retention']),
             ],
             'cta' => ['nullable', 'string', 'max:400'],
+            'story_overlay_mode' => [
+                'sometimes',
+                Rule::in(['auto', 'poll', 'cta', 'minimal', 'none']),
+            ],
             'generation_mode' => [
                 'sometimes',
                 Rule::in(['quick', 'autopilot_like']),
@@ -159,6 +163,9 @@ final class ManualContentController extends Controller
                 'use_latest_director_context' => $useDirectorContext,
                 'post_generation_action' => $action,
                 'scheduled_for' => $validated['scheduled_for'] ?? null,
+                'story_overlay_mode' => $validated['content_type'] === 'story'
+                    ? (string) ($validated['story_overlay_mode'] ?? 'auto')
+                    : 'none',
                 'manual_direction' => [
                     'source' => 'manual',
                     'content_type' => $validated['content_type'],
@@ -214,6 +221,7 @@ final class ManualContentController extends Controller
             'use_latest_director_context' =>
                 (bool) ($request['use_latest_director_context'] ?? true),
             'post_generation_action' => $request['post_generation_action'] ?? 'draft',
+            'story_overlay_mode' => $request['story_overlay_mode'] ?? 'auto',
             'scheduled_for' => $request['scheduled_for'] ?? null,
             'manual_content' => is_array($result['manual_content'] ?? null)
                 ? $result['manual_content']
