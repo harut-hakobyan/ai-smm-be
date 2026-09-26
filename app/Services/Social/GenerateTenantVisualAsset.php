@@ -23,6 +23,7 @@ final class GenerateTenantVisualAsset
         private readonly BuildTenantTrendIntelligence $trendIntelligence,
         private readonly BuildTenantSeasonalityIntelligence $seasonality,
         private readonly GenerateVisualImage $imageGenerator,
+        private readonly ChooseStoryCreativeDirection $creativeDirection,
     ) {}
 
     public function generate(
@@ -121,6 +122,42 @@ final class GenerateTenantVisualAsset
             ? $source['business_facts']
             : [];
 
+        $storyStylePreset = null;
+        $creativeDirection = [];
+        if ($draft->content_type === 'story') {
+            $storyStylePreset = $this->storyStylePreset(
+                $businessFacts,
+                [],
+            );
+            $storySeasonality = $this->seasonality->build(
+                $tenant,
+                365,
+                3,
+            );
+            $settings = $tenant->settings()->first();
+            $trendEnabled = $settings?->agentEnabled(
+                'trend_intelligence',
+                true,
+            ) ?? true;
+            $storyTrend = $trendEnabled
+                ? $this->trendIntelligence->build($tenant)
+                : [
+                    'active_count' => 0,
+                    'reliable_trends' => [],
+                    'provisional_trends' => [],
+                ];
+
+            $creativeDirection = $this->creativeDirection->choose(
+                $tenant,
+                $draft,
+                $businessFacts,
+                [],
+                $storyTrend,
+                $storySeasonality,
+                $supersedes,
+            );
+        }
+
         $prompt = $this->prompt(
             $draft->content_type,
             $draft->visual_brief,
@@ -128,6 +165,8 @@ final class GenerateTenantVisualAsset
             $draft->target_audience,
             $businessFacts,
             $revisionFeedback,
+            $storyStylePreset,
+            $creativeDirection,
         );
 
         $generated = $this->imageGenerator->generate(
@@ -199,6 +238,8 @@ final class GenerateTenantVisualAsset
                     'revision_feedback' => $revisionFeedback,
                     'revised_prompt' => $generated['revised_prompt'] ?? null,
                     'visual_brief' => $draft->visual_brief,
+                    'story_style_preset' => $storyStylePreset,
+                    'creative_direction' => $creativeDirection,
                     'shadow_mode' => true,
                     'text_policy' => 'textless_base_image',
                     'publishing_allowed' => false,
@@ -262,6 +303,16 @@ final class GenerateTenantVisualAsset
             : ['active_count' => 0, 'reliable_trends' => [], 'provisional_trends' => []];
         $seasonality = $this->seasonality->build($tenant, 365, 3);
 
+        $creativeDirection = $this->creativeDirection->choose(
+            $tenant,
+            $draft,
+            $businessFacts,
+            $imageProfile,
+            $trend,
+            $seasonality,
+            $supersedes,
+        );
+
         $prompt = $this->storySourceTransformPrompt(
             $draft->visual_brief,
             $draft->angle,
@@ -272,6 +323,7 @@ final class GenerateTenantVisualAsset
             $seasonality,
             $revisionFeedback,
             $storyStylePreset,
+            $creativeDirection,
         );
 
         $selection = $this->imageGenerator->selection($generationRun);
@@ -361,6 +413,7 @@ final class GenerateTenantVisualAsset
                     'image_generation_metadata' =>
                         $generated['provider_metadata'] ?? [],
                     'story_style_preset' => $storyStylePreset,
+                    'creative_direction' => $creativeDirection,
                     'revision' => $supersedes !== null,
                     'revision_feedback' => $revisionFeedback,
                     'selection_confidence' => $selectionConfidence,
@@ -417,6 +470,7 @@ final class GenerateTenantVisualAsset
         array $seasonality,
         array $revisionFeedback,
         string $storyStylePreset,
+        array $creativeDirection,
     ): string {
         $reliableTrends = collect($trend['reliable_trends'] ?? [])
             ->take(5)
@@ -433,23 +487,31 @@ final class GenerateTenantVisualAsset
             ? $seasonality['calendar']
             : [];
 
-        $signatureInstructions = $storyStylePreset === 'premium_floral_signature'
+        $signatureInstructions = $storyStylePreset === 'floral_brand_system'
             ? [
-                'Signature style preset: PREMIUM FLORAL EDITORIAL.',
-                'Use a refined warm beige, blush, cream and muted mauve visual language when compatible with the real source colors.',
-                'Aim for soft natural window light, elegant editorial shadows, premium florist photography, restrained depth and a clean luxury mood.',
-                'Keep the real bouquet/product as the hero in the lower-center or lower-right portion of the Story when composition permits.',
-                'Intentionally preserve a calm low-detail negative-space area in the upper-left or upper third for later typography. Do not fill every corner with flowers, leaves, props, texture, or dramatic contrast.',
-                'The result should feel like a premium florist campaign image rather than a generic AI floral render.',
+                'Brand system: PREMIUM FLORAL. Preserve a refined florist identity, realistic flowers and premium product presentation, but DO NOT force one fixed blush/cream composition.',
+                'This Story must follow the supplied per-Story creative direction. Brand consistency comes from quality, restraint and product realism, not from repeating the same palette, lighting or layout.',
             ]
             : [
-                'Signature style preset: PREMIUM EDITORIAL.',
-                'Preserve clean negative space in the upper Story region for later typography and keep the main subject visually dominant.',
+                'Brand system: PREMIUM EDITORIAL. Preserve premium realism and brand fit while allowing meaningful variation in palette, lighting and composition.',
             ];
+
+        $directionInstructions = [
+            'PER-STORY CREATIVE DIRECTION:',
+            'Style family: '.(string) ($creativeDirection['style_family'] ?? 'editorial'),
+            'Composition family: '.(string) ($creativeDirection['composition_family'] ?? 'balanced'),
+            'Palette family: '.(string) ($creativeDirection['palette_family'] ?? 'source_driven'),
+            'Lighting family: '.(string) ($creativeDirection['lighting_family'] ?? 'natural'),
+            'Layout family: '.(string) ($creativeDirection['layout_family'] ?? 'editorial'),
+            'Art direction: '.(string) ($creativeDirection['art_direction'] ?? ''),
+            'Treat this direction as materially different from recent Story visuals while preserving the real product identity and business brand.',
+            'Do not drift back to the old repeated centered blush/cream floral template unless this exact direction explicitly requests it.',
+        ];
 
         return implode("\n", [
             'Transform the supplied real business photo into a new, premium Instagram Story creative.',
             ...$signatureInstructions,
+            ...$directionInstructions,
             'The supplied image is the factual visual reference and must remain recognizably the same real product/arrangement. Preserve the identity, flower types, dominant colors, packaging and important product details rather than replacing it with a different invented product.',
             'Do not merely resize, center-crop, blur-background, or repost the input. Create a meaningfully redesigned social-media composition around the real source subject.',
             'Output requirement: vertical 9:16 Story creative, 1024x1824. Keep the primary subject clear and away from extreme top/bottom Instagram UI zones.',
@@ -519,11 +581,11 @@ final class GenerateTenantVisualAsset
             'փունջ',
         ] as $needle) {
             if (str_contains($haystack, $needle)) {
-                return 'premium_floral_signature';
+                return 'floral_brand_system';
             }
         }
 
-        return 'premium_editorial_signature';
+        return 'editorial_brand_system';
     }
 
     private function fromSourceImage(
@@ -700,6 +762,8 @@ final class GenerateTenantVisualAsset
         ?string $targetAudience,
         array $businessFacts,
         array $revisionFeedback,
+        ?string $storyStylePreset = null,
+        array $creativeDirection = [],
     ): string {
         $businessName = trim((string) ($businessFacts['business_name'] ?? ''));
         $industry = trim((string) ($businessFacts['industry'] ?? ''));
@@ -722,8 +786,23 @@ final class GenerateTenantVisualAsset
                 );
         }
 
+        $storyDirection = $contentType === 'story'
+            ? [
+                'Story brand system: '.(string) ($storyStylePreset ?? 'editorial_brand_system').'.',
+                'Use this per-Story creative direction instead of repeating a fixed template:',
+                'Style family: '.(string) ($creativeDirection['style_family'] ?? 'editorial').'.',
+                'Composition family: '.(string) ($creativeDirection['composition_family'] ?? 'balanced').'.',
+                'Palette family: '.(string) ($creativeDirection['palette_family'] ?? 'source_driven').'.',
+                'Lighting family: '.(string) ($creativeDirection['lighting_family'] ?? 'natural').'.',
+                'Layout family: '.(string) ($creativeDirection['layout_family'] ?? 'editorial').'.',
+                'Art direction: '.(string) ($creativeDirection['art_direction'] ?? '').'.',
+                'Make this Story visually distinct from recent Stories while keeping the business identity coherent.',
+            ]
+            : [];
+
         return implode("\n", [
             'Create a polished organic Instagram marketing visual for a real business.',
+            ...$storyDirection,
             'This is a draft creative asset, not proof that any depicted product, place, person, event, or scene exists.',
             'Use only the factual business context below as authority. The visual brief and angle are creative direction, not factual evidence.',
             ...$facts,

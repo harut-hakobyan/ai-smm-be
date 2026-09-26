@@ -38,7 +38,16 @@ final class AiComposedStoryPromptTest extends TestCase
                 'poll_question' => '',
                 'poll_options' => [],
             ],
-            'premium_floral_signature',
+            'floral_brand_system',
+            [
+                'style_family' => 'dark_dramatic',
+                'composition_family' => 'right_weighted_subject',
+                'palette_family' => 'berry_plum_taupe',
+                'lighting_family' => 'moody_directional',
+                'layout_family' => 'asymmetric_right_subject',
+                'art_direction' => 'Dramatic premium floral campaign.',
+                'recently_avoided' => ['romantic_pastel'],
+            ],
             [],
         );
 
@@ -47,7 +56,15 @@ final class AiComposedStoryPromptTest extends TestCase
             $prompt,
         );
         $this->assertStringContainsString(
-            'premium luxury florist Instagram Story',
+            'Brand system: premium florist',
+            $prompt,
+        );
+        $this->assertStringContainsString(
+            'PER-STORY CREATIVE DIRECTION',
+            $prompt,
+        );
+        $this->assertStringContainsString(
+            'Style family: dark_dramatic',
             $prompt,
         );
         $this->assertStringNotContainsString(

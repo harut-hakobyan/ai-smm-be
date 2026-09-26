@@ -51,8 +51,13 @@ final class BuildAiStoryDesignPlan
             : [];
         $stylePreset = (string) (
             $metadata['story_style_preset']
-            ?? 'premium_editorial_signature'
+            ?? 'editorial_brand_system'
         );
+        $creativeDirection = is_array(
+            $metadata['creative_direction'] ?? null,
+        )
+            ? $metadata['creative_direction']
+            : [];
 
         try {
             $response = Http::withToken($this->apiKey())
@@ -77,6 +82,7 @@ final class BuildAiStoryDesignPlan
                                     'business_facts' => $businessFacts,
                                     'language' => $draft->language,
                                     'style_preset' => $stylePreset,
+                                    'creative_direction' => $creativeDirection,
                                     'overlay_plan' => $overlayPlan,
                                     'visual_brief' => $draft->visual_brief,
                                     'canvas' => [
@@ -390,6 +396,8 @@ Primary goals:
 - Preserve the product/subject as the hero.
 - Use real negative space in the supplied background; never place text or UI over the important bouquet/product/face.
 - Produce a premium designer-like hierarchy appropriate to the supplied brand/style preset.
+- Follow creative_direction.layout_family and the other creative-direction fields. The layout must feel meaningfully different when the selected family changes; do not collapse every Story into a centered headline + bottom pill.
+- Treat creative_direction as the art-direction contract for this Story, while still adapting placement to the actual visible negative space.
 - All coordinates are normalized 0-1000 across the 9:16 canvas.
 - Keep important content inside safe zones: roughly y=70..930.
 - Keep every region fully inside the canvas.
@@ -399,7 +407,8 @@ Primary goals:
 - Handle should be subtle near the bottom safe area.
 - The design renderer can draw only these UI primitives: typography, rounded CTA pill, paper-plane/arrow icon, divider line, outlined heart, and a simple poll card.
 - Choose colors that fit the background and maintain readable contrast.
-- For premium_floral_signature prefer refined blush, muted mauve, cream, warm taupe and dark plum where compatible with the image.
+- For floral_brand_system, preserve premium florist quality but let creative_direction.palette_family and lighting_family control the look. Do not automatically force blush/cream/mauve on every Story.
+- Legacy premium_floral_signature assets may still use the former blush/cream guidance.
 - For Armenian or other scripts with wider glyph metrics, reserve more width and prefer slightly smaller type rather than cramped text.
 - Do not invent or rewrite public-facing copy. The overlay_plan text is fixed content used only to estimate layout.
 - Do not request effects the deterministic renderer cannot draw.
@@ -681,9 +690,20 @@ PROMPT;
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
         $style = (string) (
             $metadata['story_style_preset']
-            ?? 'premium_editorial_signature'
+            ?? 'editorial_brand_system'
         );
-        $floral = $style === 'premium_floral_signature';
+        $direction = is_array($metadata['creative_direction'] ?? null)
+            ? $metadata['creative_direction']
+            : [];
+        $layoutFamily = (string) (
+            $direction['layout_family']
+            ?? 'headline_top_cta_bottom'
+        );
+        $floral = in_array(
+            $style,
+            ['floral_brand_system', 'premium_floral_signature'],
+            true,
+        );
         $poll = ($overlayPlan['template'] ?? null) === 'poll_cta';
         $hasCta = in_array(
             $overlayPlan['template'] ?? null,
@@ -691,56 +711,153 @@ PROMPT;
             true,
         );
 
+        $headline = [
+            'region' => ['x' => 90, 'y' => 80, 'width' => 820, 'height' => 230],
+            'align' => 'center',
+            'font' => 'serif_bold',
+            'preferred_size' => 48,
+            'minimum_size' => 28,
+            'color' => $floral ? '#8B4E54' : '#413B3C',
+        ];
+        $support = [
+            'enabled' => trim((string) ($overlayPlan['subheadline'] ?? '')) !== '',
+            'region' => ['x' => 150, 'y' => 300, 'width' => 700, 'height' => 120],
+            'align' => 'center',
+            'font' => 'sans',
+            'preferred_size' => 25,
+            'minimum_size' => 16,
+            'color' => $floral ? '#5A4A4D' : '#413B3C',
+        ];
+        $decoration = [
+            'enabled' => true,
+            'type' => $floral ? 'divider_heart' : 'divider',
+            'x' => 200,
+            'y' => 270,
+            'width' => 600,
+            'color' => $floral ? '#D8A1A0' : '#BCA58F',
+        ];
+        $cta = [
+            'enabled' => $hasCta,
+            'region' => ['x' => 180, 'y' => 815, 'width' => 640, 'height' => 80],
+            'radius' => 48,
+            'fill_color' => $floral ? '#DDA9A1' : '#DCCDBF',
+            'text_color' => $floral ? '#5A3E46' : '#3F3937',
+            'font' => 'sans',
+            'preferred_size' => 26,
+            'minimum_size' => 16,
+            'icon' => 'paper_plane',
+            'icon_side' => 'left',
+            'icon_fill_color' => $floral ? '#B96F68' : '#957A66',
+            'icon_color' => '#FFF9F6',
+        ];
+        $handle = [
+            'enabled' => trim((string) ($overlayPlan['handle'] ?? '')) !== '',
+            'region' => ['x' => 250, 'y' => 910, 'width' => 500, 'height' => 45],
+            'align' => 'center',
+            'font' => 'sans',
+            'preferred_size' => 19,
+            'minimum_size' => 13,
+            'color' => $floral ? '#5A3E46' : '#4A4442',
+        ];
+
+        switch ($layoutFamily) {
+            case 'left_aligned_editorial':
+            case 'asymmetric_right_subject':
+                $headline['region'] = ['x' => 70, 'y' => 90, 'width' => 560, 'height' => 245];
+                $headline['align'] = 'left';
+                $support['region'] = ['x' => 70, 'y' => 340, 'width' => 520, 'height' => 125];
+                $support['align'] = 'left';
+                $decoration = [
+                    ...$decoration,
+                    'x' => 70,
+                    'y' => 305,
+                    'width' => 320,
+                    'type' => 'divider',
+                ];
+                $cta['region'] = ['x' => 70, 'y' => 820, 'width' => 520, 'height' => 78];
+                $handle['region'] = ['x' => 70, 'y' => 915, 'width' => 440, 'height' => 42];
+                $handle['align'] = 'left';
+                break;
+
+            case 'centered_minimal':
+                $headline['region'] = ['x' => 155, 'y' => 115, 'width' => 690, 'height' => 225];
+                $support['enabled'] = false;
+                $decoration['enabled'] = false;
+                $cta['region'] = ['x' => 250, 'y' => 845, 'width' => 500, 'height' => 72];
+                $cta['radius'] = 36;
+                $handle['region'] = ['x' => 300, 'y' => 925, 'width' => 400, 'height' => 40];
+                break;
+
+            case 'lower_caption_focus':
+                $headline['region'] = ['x' => 110, 'y' => 650, 'width' => 780, 'height' => 160];
+                $headline['preferred_size'] = 42;
+                $support['region'] = ['x' => 130, 'y' => 790, 'width' => 740, 'height' => 85];
+                $decoration['enabled'] = false;
+                $cta['region'] = ['x' => 230, 'y' => 875, 'width' => 540, 'height' => 68];
+                $handle['region'] = ['x' => 300, 'y' => 945, 'width' => 400, 'height' => 36];
+                break;
+
+            case 'story_scene_caption':
+                $headline['region'] = ['x' => 75, 'y' => 90, 'width' => 620, 'height' => 210];
+                $headline['align'] = 'left';
+                $support['region'] = ['x' => 75, 'y' => 305, 'width' => 560, 'height' => 120];
+                $support['align'] = 'left';
+                $decoration['enabled'] = false;
+                $cta['region'] = ['x' => 75, 'y' => 820, 'width' => 560, 'height' => 76];
+                $handle['region'] = ['x' => 75, 'y' => 915, 'width' => 420, 'height' => 40];
+                $handle['align'] = 'left';
+                break;
+
+            case 'documentary_lower_third':
+                $headline['region'] = ['x' => 70, 'y' => 675, 'width' => 720, 'height' => 150];
+                $headline['align'] = 'left';
+                $headline['preferred_size'] = 40;
+                $support['region'] = ['x' => 70, 'y' => 805, 'width' => 650, 'height' => 85];
+                $support['align'] = 'left';
+                $decoration['enabled'] = false;
+                $cta['region'] = ['x' => 650, 'y' => 885, 'width' => 280, 'height' => 62];
+                $cta['preferred_size'] = 20;
+                $handle['region'] = ['x' => 70, 'y' => 925, 'width' => 420, 'height' => 38];
+                $handle['align'] = 'left';
+                break;
+
+            case 'split_editorial':
+                $headline['region'] = ['x' => 65, 'y' => 100, 'width' => 440, 'height' => 260];
+                $headline['align'] = 'left';
+                $support['region'] = ['x' => 65, 'y' => 370, 'width' => 420, 'height' => 125];
+                $support['align'] = 'left';
+                $decoration = [
+                    ...$decoration,
+                    'x' => 65,
+                    'y' => 335,
+                    'width' => 220,
+                    'type' => 'divider',
+                ];
+                $cta['region'] = ['x' => 65, 'y' => 815, 'width' => 450, 'height' => 76];
+                $handle['region'] = ['x' => 570, 'y' => 920, 'width' => 350, 'height' => 40];
+                $handle['align'] = 'right';
+                break;
+
+            case 'bold_asymmetric':
+                $headline['region'] = ['x' => 80, 'y' => 90, 'width' => 760, 'height' => 220];
+                $headline['align'] = 'left';
+                $headline['preferred_size'] = 54;
+                $support['region'] = ['x' => 80, 'y' => 320, 'width' => 560, 'height' => 115];
+                $support['align'] = 'left';
+                $decoration['enabled'] = false;
+                $cta['region'] = ['x' => 410, 'y' => 820, 'width' => 500, 'height' => 82];
+                $handle['region'] = ['x' => 520, 'y' => 920, 'width' => 380, 'height' => 42];
+                $handle['align'] = 'right';
+                break;
+        }
+
         return [
             'layout_version' => 'ai_story_design_v1',
-            'headline' => [
-                'region' => ['x' => 90, 'y' => 80, 'width' => 820, 'height' => 230],
-                'align' => 'center',
-                'font' => 'serif_bold',
-                'preferred_size' => 48,
-                'minimum_size' => 28,
-                'color' => $floral ? '#8B4E54' : '#413B3C',
-            ],
-            'support' => [
-                'enabled' => trim((string) ($overlayPlan['subheadline'] ?? '')) !== '',
-                'region' => ['x' => 150, 'y' => 300, 'width' => 700, 'height' => 120],
-                'align' => 'center',
-                'font' => 'sans',
-                'preferred_size' => 25,
-                'minimum_size' => 16,
-                'color' => $floral ? '#5A4A4D' : '#413B3C',
-            ],
-            'decoration' => [
-                'enabled' => true,
-                'type' => $floral ? 'divider_heart' : 'divider',
-                'x' => 200,
-                'y' => 270,
-                'width' => 600,
-                'color' => $floral ? '#D8A1A0' : '#BCA58F',
-            ],
-            'cta' => [
-                'enabled' => $hasCta,
-                'region' => ['x' => 180, 'y' => 815, 'width' => 640, 'height' => 80],
-                'radius' => 48,
-                'fill_color' => $floral ? '#DDA9A1' : '#DCCDBF',
-                'text_color' => $floral ? '#5A3E46' : '#3F3937',
-                'font' => 'sans',
-                'preferred_size' => 26,
-                'minimum_size' => 16,
-                'icon' => 'paper_plane',
-                'icon_side' => 'left',
-                'icon_fill_color' => $floral ? '#B96F68' : '#957A66',
-                'icon_color' => '#FFF9F6',
-            ],
-            'handle' => [
-                'enabled' => trim((string) ($overlayPlan['handle'] ?? '')) !== '',
-                'region' => ['x' => 250, 'y' => 910, 'width' => 500, 'height' => 45],
-                'align' => 'center',
-                'font' => 'sans',
-                'preferred_size' => 19,
-                'minimum_size' => 13,
-                'color' => $floral ? '#5A3E46' : '#4A4442',
-            ],
+            'headline' => $headline,
+            'support' => $support,
+            'decoration' => $decoration,
+            'cta' => $cta,
+            'handle' => $handle,
             'poll' => [
                 'enabled' => $poll,
                 'region' => ['x' => 150, 'y' => 650, 'width' => 700, 'height' => 150],
@@ -751,8 +868,9 @@ PROMPT;
                 'option_fill_right' => '#F3E4DE',
                 'option_text_color' => $floral ? '#5A3E46' : '#413B3C',
             ],
-            'rationale' => 'Safe deterministic design fallback.',
+            'rationale' => 'Safe deterministic design fallback for layout family '.$layoutFamily.'.',
             'style_preset' => $style,
+            'creative_direction' => $direction,
         ];
     }
 

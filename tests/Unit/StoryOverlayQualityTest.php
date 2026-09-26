@@ -14,7 +14,7 @@ use Tests\TestCase;
 
 final class StoryOverlayQualityTest extends TestCase
 {
-    public function test_detects_premium_floral_signature_from_tenant_context(): void
+    public function test_detects_story_brand_system_from_tenant_context(): void
     {
         $creator = (new ReflectionClass(GenerateTenantVisualAsset::class))
             ->newInstanceWithoutConstructor();
@@ -23,7 +23,7 @@ final class StoryOverlayQualityTest extends TestCase
         $method->setAccessible(true);
 
         $this->assertSame(
-            'premium_floral_signature',
+            'floral_brand_system',
             $method->invoke(
                 $creator,
                 ['description' => 'Premium flower shop and bouquet delivery'],
@@ -32,7 +32,7 @@ final class StoryOverlayQualityTest extends TestCase
         );
 
         $this->assertSame(
-            'premium_editorial_signature',
+            'editorial_brand_system',
             $method->invoke(
                 $creator,
                 ['description' => 'Private tour operator'],
