@@ -106,6 +106,9 @@ final class RunManualContentCreation
                 'generation_run_id' => $generationRun->id,
                 'calendar_item_ids' => [$item->id],
                 'requested_content_type' => $draft->content_type,
+                'story_overlay_mode' => $draft->content_type === 'story'
+                    ? (string) ($request['story_overlay_mode'] ?? 'auto')
+                    : 'none',
             ],
         ]);
 
@@ -158,6 +161,13 @@ final class RunManualContentCreation
             'visual_generation_run_id' => $visualRun->id,
             'visual_asset_id' => $visual->id,
             'visual_purpose' => $visual->purpose,
+            'story_overlay_mode' => $draft->content_type === 'story'
+                ? (string) ($request['story_overlay_mode'] ?? 'auto')
+                : 'none',
+            'overlay_rendered' => (bool) (($visual->metadata['overlay_rendered'] ?? false)),
+            'overlay_template' => is_array($visual->metadata['overlay_plan'] ?? null)
+                ? ($visual->metadata['overlay_plan']['template'] ?? null)
+                : null,
             'approval_status' => $item->approval_status,
             'post_generation_action' => $action,
             'planned_for' => $plannedFor->toIso8601String(),
