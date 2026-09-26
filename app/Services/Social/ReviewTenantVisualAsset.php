@@ -46,6 +46,30 @@ final class ReviewTenantVisualAsset
             ? $source['business_facts']
             : [];
 
+        $assetMetadata = is_array($asset->metadata) ? $asset->metadata : [];
+        $groundingSource = null;
+        $groundingSourceBytes = null;
+
+        if (is_numeric($assetMetadata['source_media_asset_id'] ?? null)) {
+            $groundingSource = \App\Models\SocialSourceAsset::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereKey((int) $assetMetadata['source_media_asset_id'])
+                ->first();
+
+            if ($groundingSource) {
+                try {
+                    $candidateBytes = Storage::disk($groundingSource->disk)
+                        ->get($groundingSource->path);
+
+                    if (is_string($candidateBytes) && strlen($candidateBytes) >= 1024) {
+                        $groundingSourceBytes = $candidateBytes;
+                    }
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
+            }
+        }
+
         $response = Http::withToken($this->apiKey())
             ->acceptJson()
             ->connectTimeout(10)
@@ -53,7 +77,7 @@ final class ReviewTenantVisualAsset
             ->post('https://api.openai.com/v1/responses', [
                 'model' => (string) config('social.openai.visual.critic_model', 'gpt-5.6'),
                 'store' => false,
-                'reasoning' => ['effort' => 'low'],
+                'reasoning' => ['effort' => 'medium'],
                 'max_output_tokens' => 2600,
                 'instructions' => $this->instructions(),
                 'input' => [[
@@ -89,6 +113,14 @@ final class ReviewTenantVisualAsset
                                     'final_render_provider' => $asset->metadata['final_render_provider'] ?? null,
                                     'ai_story_design_plan' => $asset->metadata['ai_story_design_plan'] ?? null,
                                     'ai_design_plan_applied' => $asset->metadata['ai_design_plan_applied'] ?? false,
+                                    'real_source_media' => $assetMetadata['real_source_media'] ?? false,
+                                    'inventory_grounding_required' => $assetMetadata['inventory_grounding_required'] ?? false,
+                                    'inventory_grounding_mode' => $assetMetadata['inventory_grounding_mode'] ?? null,
+                                    'source_identity_lock' => $assetMetadata['source_identity_lock'] ?? false,
+                                    'source_media_asset_id' => $assetMetadata['source_media_asset_id'] ?? null,
+                                    'source_selection_confidence' => $assetMetadata['source_selection_confidence']
+                                        ?? $assetMetadata['selection_confidence']
+                                        ?? null,
                                 ],
                                 'expected_dimensions' => [
                                     'width' => $asset->width,
@@ -100,6 +132,18 @@ final class ReviewTenantVisualAsset
                             'type' => 'input_image',
                             'image_url' => 'data:'.$asset->mime_type.';base64,'.base64_encode($bytes),
                         ],
+                        ...($groundingSourceBytes !== null && $groundingSource !== null
+                            ? [
+                                [
+                                    'type' => 'input_text',
+                                    'text' => 'INVENTORY GROUNDING REFERENCE: the next image is the real client-owned Media Library source. Compare the generated creative above against it. Product/flower/packaging identity must not drift beyond what this source visibly supports.',
+                                ],
+                                [
+                                    'type' => 'input_image',
+                                    'image_url' => 'data:'.$groundingSource->mime_type.';base64,'.base64_encode($groundingSourceBytes),
+                                ],
+                            ]
+                            : []),
                     ],
                 ]],
                 'text' => [
@@ -229,6 +273,11 @@ Score 0-100:
 - score: overall production quality and usefulness as an Instagram creative.
 - brief_alignment_score: how well the visible image matches the requested visual brief and content strategy.
 - factual_visual_safety_score: penalize visuals that appear to assert unsupported specific products, places, landmarks, services, awards, affiliations, uniforms, branded objects, events, testimonials, or other concrete business facts.
+- INVENTORY GROUNDING IS THE #1 VISUAL RULE. When asset_metadata.inventory_grounding_required is true, the real Media Library reference image is the factual authority for the sellable product/subject. Compare the generated creative to the grounding reference.
+- If the generated creative adds, substitutes, upgrades or invents flower varieties, bouquet ingredients, products, packaging styles, product colors, components or other sellable items not visibly supported by the grounding reference, factual_visual_safety_score must be 40 or lower and the asset must not be approved.
+- Presentation-only changes are allowed: crop, framing, non-product background, lighting, depth, neutral props and layout may change when they do not alter what the business appears to sell.
+- For inventory-grounded flower/florist content, preserve recognizable flower types, approximate mix, dominant colors, bouquet structure and wrapping/packaging. A more beautiful but materially different bouquet is a failure, not an improvement.
+- If inventory_grounding_required is true but no readable grounding reference is supplied, treat grounding as unverifiable and do not approve the asset.
 - brand_fit_score: whether the image feels appropriate for the stated business/industry and tone.
 - platform_fit_score: crop/composition/readability/safe-space suitability for the requested Instagram purpose.
 - If asset_purpose is carousel_cover or carousel_slide, evaluate the image against asset_metadata.slide_plan and its role in the shared carousel_theme/carousel_continuity. A later slide may intentionally be less hook-like than the cover; judge it by its assigned role.
