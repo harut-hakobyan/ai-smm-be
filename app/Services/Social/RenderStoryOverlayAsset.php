@@ -509,9 +509,14 @@ final class RenderStoryOverlayAsset
         $line = '';
 
         foreach ($words as $word) {
+            if ($line === ''
+                && mb_strwidth($word, 'UTF-8') > $maxWidth) {
+                return ['', true];
+            }
+
             $candidate = $line === '' ? $word : $line.' '.$word;
 
-            if (mb_strwidth($candidate, 'UTF-8') <= $maxWidth || $line === '') {
+            if (mb_strwidth($candidate, 'UTF-8') <= $maxWidth) {
                 $line = $candidate;
                 continue;
             }
