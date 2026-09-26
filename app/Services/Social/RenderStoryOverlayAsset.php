@@ -997,8 +997,7 @@ final class RenderStoryOverlayAsset
         );
         $handleRegion = $this->pixelRegion(
             $placement['handle_region'] ?? [],
-            ['x' => 300, 'y' => 1690, 'width' => 424, 'height' => 75],
-        );
+            ['x' => 300, 'y' => 1690, 'width' => 424, 'height' => 75],        );
 
         $headlineColor = $this->color(
             $image,
@@ -1997,8 +1996,7 @@ final class RenderStoryOverlayAsset
     /** @return array{text:string,font_size:int} */
     private function fitRequiredText(
         string $text,
-        string $font,
-        int $maxPixelWidth,
+        string $font,        int $maxPixelWidth,
         int $maxLines,
         int $preferredFontSize,
         int $minimumFontSize,
