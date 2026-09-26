@@ -92,18 +92,18 @@ jobs:
             key="$1"
             value="$2"
             if grep -q "^${key}=" .env; then
-              sed -i "s|^${key}=.*|${key}=\${value}|" .env
+              sed -i "s|^${key}=.*|${key}=${value}|" .env
             else
-              echo "${key}=\${value}" >> .env
+              echo "${key}=${value}" >> .env
             fi
           }
 
-          sed -i '/^\\${key}=/d' .env
+          # Remove malformed literal placeholder lines left by an interrupted activation deploy.
+          sed -i '/^\${key}=/d' .env
 
           set_env SOCIAL_PUBLISH_ENABLED true
           set_env SOCIAL_TREND_INTELLIGENCE_ENABLED true
           set_env SOCIAL_EXPERIMENTS_ENABLED true
-
           docker compose -f docker-compose.production.yml build --pull
           docker compose -f docker-compose.production.yml up -d --remove-orphans
           docker compose -f docker-compose.production.yml up -d --force-recreate nginx
