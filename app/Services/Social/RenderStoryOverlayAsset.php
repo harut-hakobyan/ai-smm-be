@@ -1220,12 +1220,36 @@ final class RenderStoryOverlayAsset
     ): void {
         $style = (string) (
             $placement['style_preset']
-            ?? 'premium_editorial_signature'
+            ?? 'editorial_brand_system'
         );
+        $direction = is_array($placement['creative_direction'] ?? null)
+            ? $placement['creative_direction']
+            : [];
+        $layoutFamily = (string) (
+            $direction['layout_family']
+            ?? ''
+        );
+        $styleFamily = (string) (
+            $direction['style_family']
+            ?? ''
+        );
+        $floral = in_array(
+            $style,
+            ['floral_brand_system', 'premium_floral_signature'],
+            true,
+        );
+        $leftLayouts = [
+            'left_aligned_editorial',
+            'asymmetric_right_subject',
+            'story_scene_caption',
+            'documentary_lower_third',
+            'split_editorial',
+            'bold_asymmetric',
+        ];
         $tone = (string) ($placement['text_tone'] ?? 'dark');
         $anchor = (string) (
             $placement['headline_anchor']
-            ?? ($style === 'premium_floral_signature'
+            ?? (in_array($layoutFamily, $leftLayouts, true)
                 ? 'top_left'
                 : 'top_center')
         );
@@ -1339,8 +1363,13 @@ final class RenderStoryOverlayAsset
         $shadowColor = $this->color($image, '#000000', 0.28);
         $accentColor = $this->color(
             $image,
-            $style === 'premium_floral_signature'
-                ? '#D99A9B'
+            $floral
+                ? match ($styleFamily) {
+                    'dark_dramatic' => '#B87383',
+                    'botanical_natural' => '#9BAE91',
+                    'vibrant_modern' => '#DF8997',
+                    default => '#D99A9B',
+                }
                 : '#C8A78C',
             0.9,
         );
@@ -1381,7 +1410,12 @@ final class RenderStoryOverlayAsset
         $headlineBottom = $headlineY
             + max(1, count($headlineLines)) * $headlineLineHeight;
 
-        if ($style === 'premium_floral_signature'
+        if ($floral
+            && in_array(
+                $styleFamily,
+                ['', 'romantic_pastel', 'luxury_editorial'],
+                true,
+            )
             && $anchor === 'top_left'
             && $headlineFit['text'] !== '') {
             imageline(
@@ -1448,12 +1482,14 @@ final class RenderStoryOverlayAsset
         if ($handleFit['text'] !== '') {
             $handleColor = $this->color($image, '#FFF9F6', 0.98);
             $handleShadow = $this->color($image, '#000000', 0.32);
+            $handleAlign = (string) ($signature['handle_align'] ?? 'center');
+            $handleX = (int) ($signature['handle_x'] ?? 512);
             $this->drawTextBlock(
                 $image,
                 $handleFit['text'],
-                512,
+                $handleX,
                 1752,
-                'center',
+                $handleAlign,
                 self::SANS,
                 $handleFit['font_size'],
                 $handleColor,
@@ -1470,24 +1506,97 @@ final class RenderStoryOverlayAsset
     {
         $style = (string) (
             $placement['style_preset']
-            ?? 'premium_editorial_signature'
+            ?? 'editorial_brand_system'
+        );
+        $direction = is_array($placement['creative_direction'] ?? null)
+            ? $placement['creative_direction']
+            : [];
+        $styleFamily = (string) (
+            $direction['style_family']
+            ?? ''
+        );
+        $layoutFamily = (string) (
+            $direction['layout_family']
+            ?? ''
+        );
+        $floral = in_array(
+            $style,
+            ['floral_brand_system', 'premium_floral_signature'],
+            true,
         );
 
-        return [
+        $spec = [
             'style' => $style,
             'cta_x' => 132,
             'cta_y' => 1490,
             'cta_width' => 760,
             'cta_height' => 128,
             'cta_radius' => 64,
-            'cta_fill' => $style === 'premium_floral_signature'
-                ? '#F2D4CD'
-                : '#E7DBCF',
-            'cta_circle_fill' => $style === 'premium_floral_signature'
-                ? '#B8756C'
-                : '#9A7E69',
+            'cta_fill' => $floral ? '#F2D4CD' : '#E7DBCF',
+            'cta_circle_fill' => $floral ? '#B8756C' : '#9A7E69',
             'cta_text' => '#5A3E46',
+            'handle_x' => 512,
+            'handle_align' => 'center',
         ];
+
+        if (in_array(
+            $layoutFamily,
+            [
+                'left_aligned_editorial',
+                'asymmetric_right_subject',
+                'story_scene_caption',
+                'split_editorial',
+            ],
+            true,
+        )) {
+            $spec['cta_x'] = 72;
+            $spec['cta_width'] = 650;
+            $spec['handle_x'] = 72;
+            $spec['handle_align'] = 'left';
+        } elseif ($layoutFamily === 'centered_minimal') {
+            $spec['cta_x'] = 212;
+            $spec['cta_width'] = 600;
+            $spec['cta_height'] = 108;
+            $spec['cta_radius'] = 54;
+        } elseif ($layoutFamily === 'bold_asymmetric') {
+            $spec['cta_x'] = 250;
+            $spec['cta_width'] = 690;
+            $spec['handle_x'] = 900;
+            $spec['handle_align'] = 'right';
+        }
+
+        if ($floral) {
+            match ($styleFamily) {
+                'dark_dramatic' => [
+                    $spec['cta_fill'] = '#412D38',
+                    $spec['cta_circle_fill'] = '#B96F82',
+                    $spec['cta_text'] = '#FFF8F4',
+                ],
+                'bright_daylight' => [
+                    $spec['cta_fill'] = '#F1EAE1',
+                    $spec['cta_circle_fill'] = '#91A88B',
+                    $spec['cta_text'] = '#475047',
+                ],
+                'botanical_natural' => [
+                    $spec['cta_fill'] = '#DDE5D7',
+                    $spec['cta_circle_fill'] = '#819276',
+                    $spec['cta_text'] = '#3F4B3C',
+                ],
+                'minimal_catalog' => [
+                    $spec['cta_fill'] = '#EEE8E1',
+                    $spec['cta_circle_fill'] = '#9B8778',
+                    $spec['cta_text'] = '#403B38',
+                ],
+                'vibrant_modern' => [
+                    $spec['cta_fill'] = '#EBAAB4',
+                    $spec['cta_circle_fill'] = '#A95469',
+                    $spec['cta_text'] = '#4E2834',
+                ],
+                default => null,
+            };
+        }
+
+        return $spec;
     }
 
     /** @param \GdImage|resource $image
