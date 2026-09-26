@@ -15,7 +15,7 @@ final class SocialVisualAsset extends Model
         'social_content_draft_id', 'asset_group_uuid', 'supersedes_asset_id',
         'version', 'status', 'asset_type', 'purpose', 'disk', 'path',
         'mime_type', 'width', 'height', 'bytes', 'model', 'prompt_hash',
-        'metadata', 'generated_at', 'approved_at',
+        'metadata', 'generated_at', 'approved_at', 'archived_at',
     ];
 
     protected function casts(): array
@@ -28,6 +28,7 @@ final class SocialVisualAsset extends Model
             'metadata' => 'array',
             'generated_at' => 'immutable_datetime',
             'approved_at' => 'immutable_datetime',
+            'archived_at' => 'immutable_datetime',
         ];
     }
 

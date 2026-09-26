@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\SocialContentCalendarItem;
 use App\Models\SocialContentCalendarPlan;
+use App\Models\SocialPublication;
 use App\Models\SocialVisualAsset;
 use App\Models\Tenant;
 use App\Models\User;
@@ -42,9 +43,12 @@ final class ApprovalQueueController extends Controller
             ->first();
 
         $items = $plan
-            ? $plan->items->map(fn (SocialContentCalendarItem $item): array =>
-                $this->itemRow($tenant, $item)
-            )->values()
+            ? $plan->items
+                ->whereNull('calendar_archived_at')
+                ->whereNull('approval_archived_at')
+                ->map(fn (SocialContentCalendarItem $item): array =>
+                    $this->itemRow($tenant, $item)
+                )->values()
             : collect();
 
         return response()->json([
@@ -151,6 +155,81 @@ final class ApprovalQueueController extends Controller
         ]);
     }
 
+    public function destroy(
+        Request $request,
+        Tenant $tenant,
+        int $calendarItem,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $item = SocialContentCalendarItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($calendarItem)
+            ->whereNull('approval_archived_at')
+            ->firstOrFail();
+
+        $this->archiveApprovalItem($tenant, $item);
+
+        return response()->json([
+            'data' => [
+                'calendar_item_id' => $item->id,
+                'mode' => 'archived',
+            ],
+        ]);
+    }
+
+    public function destroyAll(
+        Request $request,
+        Tenant $tenant,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $plan = SocialContentCalendarPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->latest('id')
+            ->first();
+
+        if (! $plan) {
+            return response()->json([
+                'data' => ['archived_items' => 0],
+            ]);
+        }
+
+        $items = SocialContentCalendarItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('calendar_plan_id', $plan->id)
+            ->whereNull('calendar_archived_at')
+            ->whereNull('approval_archived_at')
+            ->get();
+
+        foreach ($items as $item) {
+            $this->archiveApprovalItem($tenant, $item);
+        }
+
+        return response()->json([
+            'data' => ['archived_items' => $items->count()],
+        ]);
+    }
+
+    private function archiveApprovalItem(
+        Tenant $tenant,
+        SocialContentCalendarItem $item,
+    ): void {
+        $item->forceFill([
+            'approval_archived_at' => now(),
+        ])->save();
+
+        SocialPublication::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('calendar_item_id', $item->id)
+            ->where('status', '!=', 'published')
+            ->update([
+                'archived_at' => now(),
+                'updated_at' => now(),
+            ]);
+    }
+
     private function freshItemRow(
         Tenant $tenant,
         SocialContentCalendarItem $item,
@@ -181,6 +260,7 @@ final class ApprovalQueueController extends Controller
         $approvedVisuals = $item->visualAssets
             ->filter(static fn (SocialVisualAsset $asset): bool =>
                 $asset->status === 'approved'
+                && $asset->archived_at === null
                 && $asset->social_content_draft_id === $item->social_content_draft_id
             )
             ->sortByDesc('id')
@@ -313,6 +393,8 @@ final class ApprovalQueueController extends Controller
         return SocialContentCalendarItem::query()
             ->where('tenant_id', $tenant->id)
             ->whereKey($calendarItem)
+            ->whereNull('calendar_archived_at')
+            ->whereNull('approval_archived_at')
             ->firstOrFail();
     }
 

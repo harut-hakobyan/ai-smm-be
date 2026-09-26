@@ -28,6 +28,7 @@ final class SocialPublication extends Model
         'last_error',
         'published_at',
         'failed_at',
+        'archived_at',
     ];
 
     protected function casts(): array
@@ -39,6 +40,7 @@ final class SocialPublication extends Model
             'carousel_state' => 'array',
             'published_at' => 'immutable_datetime',
             'failed_at' => 'immutable_datetime',
+            'archived_at' => 'immutable_datetime',
         ];
     }
 

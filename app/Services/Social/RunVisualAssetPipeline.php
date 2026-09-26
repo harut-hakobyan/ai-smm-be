@@ -49,9 +49,12 @@ final class RunVisualAssetPipeline
                 ->map('intval')
                 ->unique()
                 ->values();
-            $items = $requestedItemIds->isEmpty()
+            $items = ($requestedItemIds->isEmpty()
                 ? $plan->items
-                : $plan->items->whereIn('id', $requestedItemIds->all())->values();
+                : $plan->items->whereIn('id', $requestedItemIds->all())->values())
+                ->whereNull('calendar_archived_at')
+                ->whereNull('approval_archived_at')
+                ->values();
 
             foreach ($items as $item) {
                 $draft = $item->draft;
@@ -129,6 +132,7 @@ final class RunVisualAssetPipeline
                     ->where('calendar_item_id', $item->id)
                     ->where('social_content_draft_id', $draft->id)
                     ->where('status', 'approved')
+                    ->whereNull('archived_at')
                     ->latest('version')
                     ->first();
 
@@ -294,6 +298,7 @@ final class RunVisualAssetPipeline
             ->where('social_content_draft_id', $draftId)
             ->where('purpose', 'carousel_cover')
             ->where('status', 'approved')
+            ->whereNull('archived_at')
             ->latest('id')
             ->get();
 
@@ -321,6 +326,7 @@ final class RunVisualAssetPipeline
                 ->where('social_content_draft_id', $draftId)
                 ->whereIn('id', $ids->all())
                 ->where('status', 'approved')
+                ->whereNull('archived_at')
                 ->get()
                 ->filter(static fn (SocialVisualAsset $asset): bool =>
                     is_string($setUuid)

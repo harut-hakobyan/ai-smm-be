@@ -30,10 +30,16 @@ final class DispatchDueInstagramPublications extends Command
                 'lockedDraft',
                 'lockedVisualAsset',
             ])
+            ->whereNull('calendar_archived_at')
+            ->whereNull('approval_archived_at')
+            ->whereNull('publisher_archived_at')
             ->where('approval_status', 'approved')
             ->whereNotNull('ready_to_publish_at')
             ->whereNotNull('locked_draft_id')
             ->whereNotNull('locked_visual_asset_id')
+            ->whereHas('lockedVisualAsset', fn ($query) =>
+                $query->whereNull('archived_at')
+            )
             ->where('planned_for', '<=', now())
             ->whereHas('plan', fn ($query) => $query->where('status', 'active'))
             ->orderBy('id');
@@ -111,7 +117,8 @@ final class DispatchDueInstagramPublications extends Command
                     ->where('calendar_item_id', $item->id)
                     ->first();
 
-                if ($publication?->status === 'published') {
+                if ($publication?->archived_at !== null
+                    || $publication?->status === 'published') {
                     continue;
                 }
 

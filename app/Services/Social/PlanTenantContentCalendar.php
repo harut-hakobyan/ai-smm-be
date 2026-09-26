@@ -114,8 +114,13 @@ final class PlanTenantContentCalendar
             ->latest('id')
             ->first();
 
+        $activeHasArchivedItems = $active
+            ? $active->items()->whereNotNull('calendar_archived_at')->exists()
+            : false;
+
         if (! $force
             && $active
+            && ! $activeHasArchivedItems
             && $active->smm_director_run_id === $directorRun->id
             && $active->generation_run_id === $generationRun->id
             && ($active->planning_snapshot['approved_draft_ids'] ?? []) === $draftIds) {

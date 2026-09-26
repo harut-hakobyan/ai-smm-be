@@ -46,10 +46,16 @@ final class PublishInstagramPublicationJob implements ShouldQueue
         $publication = SocialPublication::query()
             ->where('tenant_id', $this->tenantId)
             ->whereKey($this->publicationId)
-            ->with('lockedDraft')
+            ->whereNull('archived_at')
+            ->with(['lockedDraft', 'lockedVisualAsset', 'calendarItem'])
             ->first();
 
-        if (! $publication || $publication->status === 'published') {
+        if (! $publication
+            || $publication->status === 'published'
+            || $publication->calendarItem?->calendar_archived_at !== null
+            || $publication->calendarItem?->approval_archived_at !== null
+            || $publication->calendarItem?->publisher_archived_at !== null
+            || $publication->lockedVisualAsset?->archived_at !== null) {
             return;
         }
 
@@ -134,6 +140,7 @@ final class PublishInstagramPublicationJob implements ShouldQueue
         $publication = SocialPublication::query()
             ->where('tenant_id', $this->tenantId)
             ->whereKey($this->publicationId)
+            ->whereNull('archived_at')
             ->first();
 
         if ($publication && $publication->status !== 'published') {

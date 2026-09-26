@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\SocialContentCalendarItem;
 use App\Models\SocialContentCalendarPlan;
 use App\Models\Tenant;
 use App\Services\Social\PlanTenantContentCalendar;
@@ -81,10 +82,70 @@ final class ContentCalendarController extends Controller
         ]);
     }
 
+    public function destroy(
+        Request $request,
+        Tenant $tenant,
+        int $calendarItem,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $item = SocialContentCalendarItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($calendarItem)
+            ->firstOrFail();
+
+        $item->forceFill([
+            'calendar_archived_at' => now(),
+        ])->save();
+
+        return response()->json([
+            'data' => [
+                'calendar_item_id' => $item->id,
+                'mode' => 'archived',
+            ],
+        ]);
+    }
+
+    public function destroyAll(
+        Request $request,
+        Tenant $tenant,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $plan = SocialContentCalendarPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->latest('id')
+            ->first();
+
+        if (! $plan) {
+            return response()->json([
+                'data' => ['archived_items' => 0],
+            ]);
+        }
+
+        $count = SocialContentCalendarItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('calendar_plan_id', $plan->id)
+            ->whereNull('calendar_archived_at')
+            ->update([
+                'calendar_archived_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        return response()->json([
+            'data' => ['archived_items' => $count],
+        ]);
+    }
+
     /** @return array<string,mixed> */
     private function planRow(SocialContentCalendarPlan $plan): array
     {
         $plan->loadMissing(['items.draft.review']);
+
+        $visibleItems = $plan->items
+            ->whereNull('calendar_archived_at')
+            ->values();
 
         return [
             'id' => $plan->id,
@@ -96,12 +157,12 @@ final class ContentCalendarController extends Controller
             'starts_on' => $plan->starts_on?->toDateString(),
             'ends_on' => $plan->ends_on?->toDateString(),
             'recommended_posts_per_week' => $plan->recommended_posts_per_week,
-            'planned_items' => $plan->planned_items,
+            'planned_items' => $visibleItems->count(),
             'confidence' => $plan->confidence,
             'rationale' => $plan->rationale,
             'evidence' => $plan->evidence ?? [],
             'planned_at' => $plan->planned_at?->toIso8601String(),
-            'items' => $plan->items->map(function ($item) use ($plan): array {
+            'items' => $visibleItems->map(function ($item) use ($plan): array {
                 $draft = $item->draft;
 
                 return [

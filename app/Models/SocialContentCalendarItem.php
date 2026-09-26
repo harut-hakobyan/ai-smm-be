@@ -23,6 +23,9 @@ final class SocialContentCalendarItem extends Model
         'approval_status',
         'approved_at',
         'ready_to_publish_at',
+        'calendar_archived_at',
+        'approval_archived_at',
+        'publisher_archived_at',
         'slot_source',
         'slot_confidence',
         'rationale',
@@ -36,6 +39,9 @@ final class SocialContentCalendarItem extends Model
             'planned_for' => 'immutable_datetime',
             'approved_at' => 'immutable_datetime',
             'ready_to_publish_at' => 'immutable_datetime',
+            'calendar_archived_at' => 'immutable_datetime',
+            'approval_archived_at' => 'immutable_datetime',
+            'publisher_archived_at' => 'immutable_datetime',
             'evidence' => 'array',
         ];
     }
@@ -88,7 +94,10 @@ final class SocialContentCalendarItem extends Model
 
     public function isReadyToPublish(): bool
     {
-        return $this->approval_status === 'approved'
+        return $this->calendar_archived_at === null
+            && $this->approval_archived_at === null
+            && $this->publisher_archived_at === null
+            && $this->approval_status === 'approved'
             && $this->locked_draft_id !== null
             && $this->locked_visual_asset_id !== null
             && $this->ready_to_publish_at !== null;

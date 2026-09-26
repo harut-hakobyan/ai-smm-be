@@ -26,10 +26,16 @@ final class PublisherController extends Controller
 
         $ready = SocialContentCalendarItem::query()
             ->where('tenant_id', $tenant->id)
+            ->whereNull('calendar_archived_at')
+            ->whereNull('approval_archived_at')
+            ->whereNull('publisher_archived_at')
             ->where('approval_status', 'approved')
             ->whereNotNull('ready_to_publish_at')
             ->whereNotNull('locked_draft_id')
             ->whereNotNull('locked_visual_asset_id')
+            ->whereHas('lockedVisualAsset', fn ($query) =>
+                $query->whereNull('archived_at')
+            )
             ->whereHas('plan', fn ($query) => $query->where('status', 'active'));
 
         $photoReady = (clone $ready)
@@ -127,6 +133,7 @@ final class PublisherController extends Controller
 
         $publications = SocialPublication::query()
             ->where('tenant_id', $tenant->id)
+            ->whereNull('archived_at')
             ->with([
                 'calendarItem:id,planned_for,status,approval_status',
                 'lockedDraft:id,headline,content_type,language,version',
@@ -206,6 +213,7 @@ final class PublisherController extends Controller
         $row = SocialPublication::query()
             ->where('tenant_id', $tenant->id)
             ->whereKey($publication)
+            ->whereNull('archived_at')
             ->firstOrFail();
 
         abort_unless(
@@ -220,6 +228,13 @@ final class PublisherController extends Controller
         abort_if($row->instagram_media_id !== null, 422, 'Publication is already linked to Instagram media.');
 
         $row->loadMissing('calendarItem.plan');
+        abort_unless(
+            $row->calendarItem?->calendar_archived_at === null
+                && $row->calendarItem?->approval_archived_at === null
+                && $row->calendarItem?->publisher_archived_at === null,
+            422,
+            'Publication workflow item has been archived.',
+        );
         abort_unless(
             $row->calendarItem?->plan?->status === 'active',
             422,
@@ -262,6 +277,66 @@ final class PublisherController extends Controller
         );
 
         return response()->json(['data' => $row->refresh()]);
+    }
+
+    public function destroy(
+        Request $request,
+        Tenant $tenant,
+        int $publication,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $row = SocialPublication::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($publication)
+            ->whereNull('archived_at')
+            ->firstOrFail();
+
+        $this->archivePublication($row);
+
+        return response()->json([
+            'data' => [
+                'publication_id' => $row->id,
+                'mode' => 'archived',
+                'published_record_preserved' => $row->status === 'published',
+            ],
+        ]);
+    }
+
+    public function destroyAll(
+        Request $request,
+        Tenant $tenant,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $rows = SocialPublication::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereNull('archived_at')
+            ->get();
+
+        foreach ($rows as $row) {
+            $this->archivePublication($row);
+        }
+
+        return response()->json([
+            'data' => ['archived_publications' => $rows->count()],
+        ]);
+    }
+
+    private function archivePublication(SocialPublication $publication): void
+    {
+        $publication->forceFill([
+            'archived_at' => now(),
+            'next_attempt_at' => null,
+        ])->save();
+
+        SocialContentCalendarItem::query()
+            ->where('tenant_id', $publication->tenant_id)
+            ->whereKey($publication->calendar_item_id)
+            ->update([
+                'publisher_archived_at' => now(),
+                'updated_at' => now(),
+            ]);
     }
 
     private function ensureCanManage(Request $request, Tenant $tenant): void

@@ -84,11 +84,15 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('content-drafts/{draftGroupUuid}', [ContentDraftController::class, 'destroy']);
             Route::get('manual-content', [ManualContentController::class, 'index']);
             Route::post('manual-content', [ManualContentController::class, 'store']);
+            Route::delete('manual-content', [ManualContentController::class, 'destroyAll']);
             Route::get('manual-content/{generationRun}', [ManualContentController::class, 'show']);
+            Route::delete('manual-content/{generationRun}', [ManualContentController::class, 'destroy']);
             Route::get('content-campaign', [SocialCampaignPlanController::class, 'show']);
             Route::post('content-campaign/plan', [SocialCampaignPlanController::class, 'plan']);
             Route::get('content-calendar', [ContentCalendarController::class, 'show']);
             Route::post('content-calendar/plan', [ContentCalendarController::class, 'plan']);
+            Route::delete('content-calendar', [ContentCalendarController::class, 'destroyAll']);
+            Route::delete('content-calendar/{calendarItem}', [ContentCalendarController::class, 'destroy']);
             Route::get('source-assets', [SocialSourceAssetController::class, 'index']);
             Route::post('source-assets', [SocialSourceAssetController::class, 'store']);
             Route::patch('source-assets/{sourceAsset}', [SocialSourceAssetController::class, 'update']);
@@ -96,12 +100,18 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('source-assets/{sourceAsset}', [SocialSourceAssetController::class, 'destroy']);
             Route::get('visual-assets', [VisualAssetController::class, 'index']);
             Route::post('visual-assets/generate', [VisualAssetController::class, 'generate']);
+            Route::delete('visual-assets', [VisualAssetController::class, 'destroyAll']);
             Route::get('visual-assets/{asset}/file', [VisualAssetController::class, 'file']);
+            Route::delete('visual-assets/{assetGroupUuid}', [VisualAssetController::class, 'destroy']);
             Route::get('approval-queue', [ApprovalQueueController::class, 'index']);
+            Route::delete('approval-queue', [ApprovalQueueController::class, 'destroyAll']);
+            Route::delete('approval-queue/{calendarItem}', [ApprovalQueueController::class, 'destroy']);
             Route::post('approval-queue/{calendarItem}/approve', [ApprovalQueueController::class, 'approve']);
             Route::post('approval-queue/{calendarItem}/request-changes', [ApprovalQueueController::class, 'requestChanges']);
             Route::post('approval-queue/{calendarItem}/reject', [ApprovalQueueController::class, 'reject']);
             Route::get('publisher', [PublisherController::class, 'index']);
+            Route::delete('publisher', [PublisherController::class, 'destroyAll']);
+            Route::delete('publisher/{publication}', [PublisherController::class, 'destroy']);
             Route::get('conversation-intelligence', [ConversationIntelligenceController::class, 'index']);
             Route::post(
                 'conversation-intelligence/{inboundEvent}/reply/send',
