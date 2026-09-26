@@ -221,6 +221,33 @@ final class ApprovalQueueController extends Controller
                 }
             });
 
+        $approvalVisuals = $approvedVisuals->take(5);
+
+        if ($draft?->content_type === 'carousel' && $recommendedVisual) {
+            $manifestIds = collect(
+                is_array($recommendedVisual->metadata)
+                    ? ($recommendedVisual->metadata['carousel_asset_ids'] ?? [])
+                    : [],
+            )
+                ->filter(static fn ($value): bool => is_numeric($value))
+                ->map('intval')
+                ->values()
+                ->all();
+
+            if (count($manifestIds) === 4) {
+                $approvalVisuals = $approvedVisuals
+                    ->filter(static fn (SocialVisualAsset $asset): bool =>
+                        in_array((int) $asset->id, $manifestIds, true)
+                    )
+                    ->sortBy(static function (SocialVisualAsset $asset) use ($manifestIds): int {
+                        $position = array_search((int) $asset->id, $manifestIds, true);
+
+                        return $position === false ? PHP_INT_MAX : $position;
+                    })
+                    ->values();
+            }
+        }
+
         return [
             'id' => $item->id,
             'calendar_plan_id' => $item->calendar_plan_id,
@@ -254,8 +281,7 @@ final class ApprovalQueueController extends Controller
             'recommended_visual' => $recommendedVisual
                 ? $this->visualRow($tenant, $recommendedVisual)
                 : null,
-            'approved_visuals' => $approvedVisuals
-                ->take(5)
+            'approved_visuals' => $approvalVisuals
                 ->map(fn (SocialVisualAsset $asset): array =>
                     $this->visualRow($tenant, $asset)
                 )
@@ -297,6 +323,10 @@ final class ApprovalQueueController extends Controller
             'version' => $asset->version,
             'status' => $asset->status,
             'purpose' => $asset->purpose,
+            'slide_index' => is_array($asset->metadata)
+                && is_numeric($asset->metadata['slide_index'] ?? null)
+                    ? (int) $asset->metadata['slide_index']
+                    : null,
             'width' => $asset->width,
             'height' => $asset->height,
             'review_score' => $asset->review?->score,
