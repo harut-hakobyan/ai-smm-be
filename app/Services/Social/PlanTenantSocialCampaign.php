@@ -60,7 +60,7 @@ final class PlanTenantSocialCampaign
         )
             ->filter(static fn ($format): bool =>
                 is_string($format)
-                && in_array($format, ['photo', 'carousel', 'reel'], true)
+                && in_array($format, ['photo', 'carousel', 'story', 'reel'], true)
             )
             ->unique()
             ->values()
@@ -275,7 +275,7 @@ final class PlanTenantSocialCampaign
                             ],
                             'preferred_format' => [
                                 'type' => 'string',
-                                'enum' => ['photo', 'carousel', 'reel'],
+                                'enum' => ['photo', 'carousel', 'story', 'reel'],
                             ],
                             'language' => ['type' => 'string'],
                             'content_pillar' => ['type' => 'string'],
@@ -335,6 +335,9 @@ Requirements:
 - Only use formats listed in campaign_constraints.allowed_formats. This is a hard execution constraint.
 - A Reel requires source_media_inventory.usable_reel_sources > 0 and execution_capabilities.reel_generation_available = true.
 - Carousel may be requested only when execution_capabilities.carousel_publish_supported is true and carousel is present in execution_capabilities.generatable_content_types.
+- Story may be requested only when execution_capabilities.story_publish_supported and execution_capabilities.story_generation_available are true and story is present in execution_capabilities.generatable_content_types.
+- Use Story intentionally for concise, timely, engagement-oriented or supporting campaign moments. Do not invent urgency, availability, offers or expiring conditions.
+- When Story is available, include it when it materially improves the campaign mix; do not force it when the campaign evidence clearly favors another allowed format.
 - Mix allowed formats intentionally; do not request Reels merely for variety if evidence or creative need does not justify them.
 - Each item must have a distinct content_role and contribution to the campaign story.
 - Evidence strings should name the concrete supplied signal behind the choice, or explicitly state "exploratory" when data is weak.
