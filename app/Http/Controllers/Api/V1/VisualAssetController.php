@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\RunVisualAssetPipelineJob;
+use App\Models\SocialContentCalendarItem;
 use App\Models\SocialContentCalendarPlan;
+use App\Models\SocialPublication;
 use App\Models\SocialVisualAsset;
 use App\Models\SocialVisualGenerationRun;
 use App\Models\Tenant;
@@ -29,6 +31,7 @@ final class VisualAssetController extends Controller
 
         $assets = SocialVisualAsset::query()
             ->where('tenant_id', $tenant->id)
+            ->whereNull('archived_at')
             ->with(['review', 'draft:id,headline,content_type,language'])
             ->latest('id')
             ->limit(80)
@@ -99,7 +102,11 @@ final class VisualAssetController extends Controller
 
         abort_unless($plan !== null, 422, 'Plan the content calendar before generating visuals.');
         abort_unless(
-            $plan->items->contains(fn ($item): bool => $item->draft?->status === 'approved'),
+            $plan->items->contains(
+                fn ($item): bool =>
+                    $item->calendar_archived_at === null
+                    && $item->draft?->status === 'approved'
+            ),
             422,
             'The active calendar has no Critic-approved drafts.',
         );
@@ -139,6 +146,127 @@ final class VisualAssetController extends Controller
         RunVisualAssetPipelineJob::dispatch((int) $tenant->id, (int) $run->id);
 
         return response()->json(['data' => $run], 202);
+    }
+
+    public function destroy(
+        Request $request,
+        Tenant $tenant,
+        string $assetGroupUuid,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $assets = SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('asset_group_uuid', $assetGroupUuid)
+            ->get();
+
+        abort_if($assets->isEmpty(), 404, 'Visual asset group was not found.');
+
+        $setUuid = $assets
+            ->map(fn (SocialVisualAsset $asset): mixed =>
+                is_array($asset->metadata)
+                    ? ($asset->metadata['carousel_set_uuid'] ?? null)
+                    : null
+            )
+            ->filter(fn ($value): bool => is_string($value) && $value !== '')
+            ->first();
+
+        $query = SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id);
+
+        if (is_string($setUuid) && $setUuid !== '') {
+            $query->where('metadata->carousel_set_uuid', $setUuid);
+        } else {
+            $query->where('asset_group_uuid', $assetGroupUuid);
+        }
+
+        $assetIds = (clone $query)->pluck('id')->map('intval')->values()->all();
+
+        $query->update([
+            'archived_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->invalidateUnpublishedLocks($tenant, $assetIds);
+
+        return response()->json([
+            'data' => [
+                'asset_group_uuid' => $assetGroupUuid,
+                'archived_assets' => count($assetIds),
+                'mode' => 'archived',
+            ],
+        ]);
+    }
+
+    public function destroyAll(
+        Request $request,
+        Tenant $tenant,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $assetIds = SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereNull('archived_at')
+            ->pluck('id')
+            ->map('intval')
+            ->values()
+            ->all();
+
+        if ($assetIds === []) {
+            return response()->json([
+                'data' => ['archived_assets' => 0],
+            ]);
+        }
+
+        SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('id', $assetIds)
+            ->update([
+                'archived_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        $this->invalidateUnpublishedLocks($tenant, $assetIds);
+
+        return response()->json([
+            'data' => ['archived_assets' => count($assetIds)],
+        ]);
+    }
+
+    /** @param list<int> $assetIds */
+    private function invalidateUnpublishedLocks(
+        Tenant $tenant,
+        array $assetIds,
+    ): void {
+        if ($assetIds === []) {
+            return;
+        }
+
+        $items = SocialContentCalendarItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('locked_visual_asset_id', $assetIds)
+            ->where('status', '!=', 'published')
+            ->get();
+
+        foreach ($items as $item) {
+            SocialPublication::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('calendar_item_id', $item->id)
+                ->where('status', '!=', 'published')
+                ->update([
+                    'archived_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+            $item->forceFill([
+                'approval_status' => 'pending',
+                'locked_draft_id' => null,
+                'locked_visual_asset_id' => null,
+                'approved_by_user_id' => null,
+                'approved_at' => null,
+                'ready_to_publish_at' => null,
+            ])->save();
+        }
     }
 
     public function file(Tenant $tenant, int $asset): StreamedResponse
