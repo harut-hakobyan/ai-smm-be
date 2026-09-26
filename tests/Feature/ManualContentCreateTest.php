@@ -34,6 +34,7 @@ final class ManualContentCreateTest extends TestCase
                 'target_audience' => 'People looking for a thoughtful flower gift',
                 'funnel_stage' => 'consideration',
                 'cta' => 'Send us a message',
+                'story_overlay_mode' => 'poll',
                 'generation_mode' => 'autopilot_like',
                 'use_latest_director_context' => true,
                 'post_generation_action' => 'approval',
@@ -45,6 +46,7 @@ final class ManualContentCreateTest extends TestCase
             ->assertJsonPath('data.status', 'queued')
             ->assertJsonPath('data.content_type', 'story')
             ->assertJsonPath('data.generation_mode', 'autopilot_like')
+            ->assertJsonPath('data.story_overlay_mode', 'poll')
             ->assertJsonPath('data.post_generation_action', 'approval');
 
         $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
@@ -52,6 +54,7 @@ final class ManualContentCreateTest extends TestCase
         $this->assertSame($tenant->id, $run->tenant_id);
         $this->assertSame($director->id, $run->smm_director_run_id);
         $this->assertSame('manual_create', $run->request['trigger'] ?? null);
+        $this->assertSame('poll', $run->request['story_overlay_mode'] ?? null);
         $this->assertSame('story', $run->request['manual_direction']['content_type'] ?? null);
         $this->assertSame(
             'Show today\'s flower arrangement in an elegant way',
@@ -64,6 +67,25 @@ final class ManualContentCreateTest extends TestCase
                 $job->tenantId === $tenant->id
                 && $job->generationRunId === $run->id,
         );
+    }
+
+    public function test_invalid_story_overlay_mode_is_rejected(): void
+    {
+        Bus::fake();
+        [$user, $tenant] = $this->fixture('manual-invalid-overlay');
+        $this->enableGeneration();
+
+        $this->actingAs($user)
+            ->postJson('/api/v1/tenants/'.$tenant->slug.'/manual-content', [
+                'content_type' => 'story',
+                'topic' => 'Create a bouquet Story',
+                'language' => 'en',
+                'story_overlay_mode' => 'fake-sticker-mode',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['story_overlay_mode']);
+
+        Bus::assertNotDispatched(RunManualContentCreationJob::class);
     }
 
     public function test_video_story_is_rejected_without_usable_source_video(): void
