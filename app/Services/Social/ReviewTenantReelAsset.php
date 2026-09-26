@@ -19,8 +19,10 @@ final class ReviewTenantReelAsset
     {
         if ($asset->tenant_id !== $tenant->id
             || $asset->asset_type !== 'video'
-            || $asset->purpose !== 'reel') {
-            throw new RuntimeException('Reel asset does not belong to this tenant or is not a Reel.');
+            || ! in_array($asset->purpose, ['reel', 'story_video'], true)) {
+            throw new RuntimeException(
+                'Video asset does not belong to this tenant or is not a supported Reel/Story video.',
+            );
         }
 
         $existing = $asset->review()->first();
@@ -32,7 +34,7 @@ final class ReviewTenantReelAsset
         $draft = $asset->draft;
 
         if (! $draft) {
-            throw new RuntimeException('Reel draft context is missing.');
+            throw new RuntimeException('Short-form video draft context is missing.');
         }
 
         $source = is_array($draft->source_snapshot)
@@ -67,7 +69,7 @@ final class ReviewTenantReelAsset
             }
 
             if ($frames === []) {
-                throw new RuntimeException('Reel Critic could not sample rendered frames.');
+                throw new RuntimeException('Short-form Video Critic could not sample rendered frames.');
             }
 
             $content = [[
@@ -75,6 +77,7 @@ final class ReviewTenantReelAsset
                 'text' => json_encode([
                     'business_facts' => $businessFacts,
                     'draft' => [
+                        'content_type' => $draft->content_type,
                         'language' => $draft->language,
                         'funnel_stage' => $draft->funnel_stage,
                         'content_pillar' => $draft->content_pillar,
@@ -84,7 +87,8 @@ final class ReviewTenantReelAsset
                         'cta' => $draft->cta,
                         'visual_brief' => $draft->visual_brief,
                     ],
-                    'reel' => [
+                    'video_asset' => [
+                        'purpose' => $asset->purpose,
                         'duration_seconds' => round($duration, 2),
                         'width' => $asset->width,
                         'height' => $asset->height,
@@ -136,7 +140,7 @@ final class ReviewTenantReelAsset
 
             if (! $response->successful() || $response->json('status') !== 'completed') {
                 throw new RuntimeException(
-                    $this->failure('Reel Critic review failed', $response),
+                    $this->failure('Short-form Video Critic review failed', $response),
                 );
             }
 
@@ -203,14 +207,14 @@ final class ReviewTenantReelAsset
         $stream = Storage::disk($asset->disk)->readStream($asset->path);
 
         if (! is_resource($stream)) {
-            throw new RuntimeException('Unable to read rendered Reel.');
+            throw new RuntimeException('Unable to read rendered short-form video.');
         }
 
         $target = fopen($path, 'wb');
 
         if (! is_resource($target)) {
             fclose($stream);
-            throw new RuntimeException('Unable to create Reel review file.');
+            throw new RuntimeException('Unable to create short-form video review file.');
         }
 
         try {
@@ -234,7 +238,7 @@ final class ReviewTenantReelAsset
         $process->run();
 
         if (! $process->isSuccessful()) {
-            throw new RuntimeException('ffprobe could not inspect rendered Reel.');
+            throw new RuntimeException('ffprobe could not inspect rendered short-form video.');
         }
 
         return max(1.0, (float) trim($process->getOutput()));
@@ -309,9 +313,9 @@ final class ReviewTenantReelAsset
     private function instructions(): string
     {
         return <<<'PROMPT'
-Act as a conservative Instagram Reel Critic.
+Act as a conservative Instagram short-form Video Critic.
 
-You receive business facts, the intended Reel draft/blueprint, and ordered sampled frames from the rendered opening, middle and ending.
+You receive business facts, the intended Reel or video Story draft/blueprint, and ordered sampled frames from the rendered opening, middle and ending.
 
 Judge only visible and supplied evidence.
 
@@ -320,7 +324,7 @@ Score 0-100:
 - brief_alignment_score: fit with the requested content strategy, angle, hook and visual brief.
 - factual_visual_safety_score: penalize unsupported specific products, places, landmarks, services, awards, affiliations, events, testimonials or other concrete business claims.
 - brand_fit_score: appropriateness for the stated business, industry and tone.
-- platform_fit_score: vertical composition, legibility, safe-space, visual pacing and suitability for an Instagram Reel based on the sampled frames and blueprint.
+- platform_fit_score: vertical composition, legibility, safe-space, visual pacing and suitability for the requested Instagram Reel or Story based on the sampled frames and blueprint. For story_video, keep important content away from extreme top/bottom Story UI zones and favor a concise self-contained moment.
 - text_safety_score: correctness and legibility of visible overlay text; strongly penalize gibberish, malformed text, unintended logos/watermarks or fabricated branding.
 
 Important:
@@ -407,7 +411,7 @@ PROMPT;
         $key = config('social.openai.api_key');
 
         if (! is_string($key) || trim($key) === '') {
-            throw new RuntimeException('OpenAI API key is not configured for Reel Critic.');
+            throw new RuntimeException('OpenAI API key is not configured for Short-form Video Critic.');
         }
 
         return $key;
