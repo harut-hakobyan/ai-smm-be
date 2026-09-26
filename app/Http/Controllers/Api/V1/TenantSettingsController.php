@@ -30,6 +30,11 @@ final class TenantSettingsController extends Controller
         $validated = $request->validate([
             'autopilot_enabled' => ['sometimes', 'boolean'],
             'publishing_enabled' => ['sometimes', 'boolean'],
+            'allow_ai_story_images' => ['sometimes', 'boolean'],
+            'story_visual_mode' => [
+                'sometimes',
+                'in:smart_real_media,ai_enhance,ai_full_creative',
+            ],
             'conversation_intelligence_enabled' => ['sometimes', 'boolean'],
             'reply_drafts_enabled' => ['sometimes', 'boolean'],
             'reply_sending_enabled' => ['sometimes', 'boolean'],
@@ -39,6 +44,19 @@ final class TenantSettingsController extends Controller
             'agent_overrides' => ['sometimes', 'array'],
             'agent_overrides.*' => ['boolean'],
         ]);
+
+        if (array_key_exists('story_visual_mode', $validated)) {
+            if ($validated['story_visual_mode'] === 'smart_real_media') {
+                $validated['allow_ai_story_images'] = false;
+            } elseif (($validated['allow_ai_story_images'] ?? null) !== false) {
+                $validated['allow_ai_story_images'] = true;
+            }
+        }
+
+        if (array_key_exists('allow_ai_story_images', $validated)
+            && $validated['allow_ai_story_images'] === false) {
+            $validated['story_visual_mode'] = 'smart_real_media';
+        }
 
         if (array_key_exists('agent_overrides', $validated)) {
             $validated['agent_overrides'] = collect($validated['agent_overrides'])
