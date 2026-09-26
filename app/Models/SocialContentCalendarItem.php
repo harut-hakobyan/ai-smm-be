@@ -94,7 +94,10 @@ final class SocialContentCalendarItem extends Model
 
     public function isReadyToPublish(): bool
     {
-        return $this->approval_status === 'approved'
+        return $this->calendar_archived_at === null
+            && $this->approval_archived_at === null
+            && $this->publisher_archived_at === null
+            && $this->approval_status === 'approved'
             && $this->locked_draft_id !== null
             && $this->locked_visual_asset_id !== null
             && $this->ready_to_publish_at !== null;
