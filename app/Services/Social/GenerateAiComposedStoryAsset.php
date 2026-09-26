@@ -66,8 +66,13 @@ final class GenerateAiComposedStoryAsset
         );
         $stylePreset = (string) (
             $metadata['story_style_preset']
-            ?? 'premium_editorial_signature'
+            ?? 'editorial_brand_system'
         );
+        $creativeDirection = is_array(
+            $metadata['creative_direction'] ?? null,
+        )
+            ? $metadata['creative_direction']
+            : [];
         $prompt = $this->prompt(
             $draft->language,
             $draft->visual_brief,
@@ -75,6 +80,7 @@ final class GenerateAiComposedStoryAsset
             $draft->target_audience,
             $plan,
             $stylePreset,
+            $creativeDirection,
             is_array($metadata['revision_feedback'] ?? null)
                 ? $metadata['revision_feedback']
                 : [],
@@ -182,6 +188,7 @@ final class GenerateAiComposedStoryAsset
                     'overlay_rendered' => false,
                     'overlay_plan' => $plan,
                     'story_style_preset' => $stylePreset,
+                    'creative_direction' => $creativeDirection,
                     'text_policy' => 'ai_background_only',
                     'publishing_allowed' => false,
                     'shadow_mode' => true,
@@ -224,6 +231,7 @@ final class GenerateAiComposedStoryAsset
         ?string $targetAudience,
         array $plan,
         string $stylePreset,
+        array $creativeDirection,
         array $revisionFeedback,
     ): string {
         $headline = trim((string) ($plan['headline'] ?? ''));
@@ -236,22 +244,43 @@ final class GenerateAiComposedStoryAsset
             ? array_values($plan['poll_options'])
             : [];
 
-        $style = $stylePreset === 'premium_floral_signature'
+        $floralBrand = in_array(
+            $stylePreset,
+            ['floral_brand_system', 'premium_floral_signature'],
+            true,
+        );
+        $style = $floralBrand
             ? [
-                'Art direction: premium luxury florist editorial photography for Instagram Story.',
-                'Keep the real bouquet/product as the hero. Preserve the recognizable arrangement, flower types, dominant colors, wrapping and product identity from the supplied reference image.',
-                'Use warm natural window light, blush/cream/beige tones, soft editorial shadows, refined depth and premium florist campaign styling.',
-                'Compose the bouquet mainly in the middle/lower portion when natural, leaving genuine calm low-detail negative space in the upper safe area for later headline typography.',
-                'Also leave a clean lower safe area that can accept a deterministic CTA and handle without covering the bouquet.',
+                'Brand system: premium florist. Keep the real bouquet/product as the hero and preserve recognizable flower types, dominant colors, wrapping and product identity.',
+                'Do NOT force a single blush/cream template. Follow the per-Story creative direction below even when it calls for darker, brighter, macro, documentary, minimal, lifestyle or bolder styling.',
+                'Brand consistency comes from realism, restraint and premium product presentation rather than repeating one palette, crop or lighting setup.',
                 'Generate photography/composition only. Do not add graphic design UI.',
             ]
             : [
-                'Art direction: premium editorial photography for Instagram Story.',
-                'Keep the real subject/product as the hero and preserve its identity from the supplied reference image.',
-                'Use refined negative space, restrained natural styling and a polished premium campaign photograph.',
-                'Leave genuine upper and lower safe negative-space zones for later deterministic graphic design.',
+                'Brand system: premium editorial photography. Keep the real subject/product recognizable and brand-appropriate.',
+                'Follow the per-Story creative direction below instead of reverting to a generic repeated template.',
                 'Generate photography/composition only. Do not add graphic design UI.',
             ];
+
+        $direction = [
+            'PER-STORY CREATIVE DIRECTION:',
+            'Style family: '.(string) ($creativeDirection['style_family'] ?? 'editorial'),
+            'Composition family: '.(string) ($creativeDirection['composition_family'] ?? 'balanced'),
+            'Palette family: '.(string) ($creativeDirection['palette_family'] ?? 'source_driven'),
+            'Lighting family: '.(string) ($creativeDirection['lighting_family'] ?? 'natural'),
+            'Layout family: '.(string) ($creativeDirection['layout_family'] ?? 'editorial'),
+            'Art direction: '.(string) ($creativeDirection['art_direction'] ?? ''),
+            'Recent styles intentionally avoided: '.implode(
+                ', ',
+                array_values(array_filter(
+                    is_array($creativeDirection['recently_avoided'] ?? null)
+                        ? $creativeDirection['recently_avoided']
+                        : [],
+                    static fn ($value): bool => is_string($value) && $value !== '',
+                )),
+            ),
+            'Make the photographic result materially distinct from recent Stories while preserving brand identity and source-product truth.',
+        ];
 
         $copyRules = [
             'CRITICAL: generate the BACKGROUND PHOTOGRAPH ONLY.',
@@ -277,6 +306,7 @@ final class GenerateAiComposedStoryAsset
             'Transform the supplied 9:16 Story reference into a premium Story BACKGROUND PHOTOGRAPH for a deterministic design renderer.',
             'Output: one vertical 1024x1824 premium photograph. It should be complete in subject composition, lighting, styling and negative-space balance, but must contain no graphic-design UI or typography.',
             ...$style,
+            ...$direction,
             ...$copyRules,
             ...$copy,
             'Creative angle: '.mb_substr(trim((string) $angle), 0, 800),
