@@ -112,6 +112,9 @@ final class RunManualContentCreation
                 'story_rendering_mode' => $draft->content_type === 'story'
                     ? (string) ($request['story_rendering_mode'] ?? 'system')
                     : 'system',
+                'allow_ai_images' => (bool) (
+                    $request['allow_ai_images'] ?? true
+                ),
                 'image_generation_provider' =>
                     (string) ($request['image_generation_provider'] ?? 'openai'),
                 'image_generation_model' =>
