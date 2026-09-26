@@ -41,6 +41,25 @@ final class PublisherController extends Controller
             )
             ->count();
 
+        $storyReady = (clone $ready)
+            ->whereHas('lockedDraft', fn ($query) =>
+                $query->where('status', 'approved')->where('content_type', 'story')
+            )
+            ->whereHas('lockedVisualAsset', fn ($query) =>
+                $query
+                    ->where('status', 'approved')
+                    ->where('asset_type', 'image')
+                    ->where('purpose', 'story_image')
+                    ->where('mime_type', 'image/jpeg')
+            )
+            ->with('lockedVisualAsset')
+            ->get()
+            ->filter(static fn (SocialContentCalendarItem $item): bool =>
+                (int) ($item->lockedVisualAsset?->height ?? 0)
+                    > (int) ($item->lockedVisualAsset?->width ?? 0)
+            )
+            ->count();
+
         $reelReady = (clone $ready)
             ->whereHas('lockedDraft', fn ($query) =>
                 $query->where('status', 'approved')->where('content_type', 'reel')
@@ -82,7 +101,7 @@ final class PublisherController extends Controller
             })
             ->count();
 
-        $supportedReady = $photoReady + $reelReady + $carouselReady;
+        $supportedReady = $photoReady + $storyReady + $reelReady + $carouselReady;
         $unsupportedReady = max(0, (clone $ready)->count() - $supportedReady);
 
         $publications = SocialPublication::query()
@@ -136,6 +155,7 @@ final class PublisherController extends Controller
                     )
                     : false,
                 'photo_ready' => $photoReady,
+                'story_ready' => $storyReady,
                 'reel_ready' => $reelReady,
                 'carousel_ready' => $carouselReady,
                 'supported_ready' => $supportedReady,
@@ -144,7 +164,7 @@ final class PublisherController extends Controller
                     ->where('planned_for', '<=', now())
                     ->count(),
                 'publications' => $publications,
-                'supported_content_types' => ['photo', 'reel', 'carousel'],
+                'supported_content_types' => ['photo', 'story', 'reel', 'carousel'],
                 'publishing_active' =>
                     config('social.publish_enabled') === true
                     && $settings?->publishing_enabled === true
