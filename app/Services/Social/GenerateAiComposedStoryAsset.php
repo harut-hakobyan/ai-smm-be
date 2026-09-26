@@ -16,7 +16,6 @@ final class GenerateAiComposedStoryAsset
 {
     public function __construct(
         private readonly BuildStoryOverlayPlan $overlayPlanner,
-        private readonly BuildAiStoryDesignPlan $designPlanner,
         private readonly GenerateVisualImage $imageGenerator,
     ) {}
 
@@ -171,12 +170,12 @@ final class GenerateAiComposedStoryAsset
                 'prompt_hash' => hash('sha256', $prompt),
                 'metadata' => [
                     ...$metadata,
-                    'origin' => 'ai_full_creative_background',
+                    'origin' => 'ai_full_creative',
                     'story_rendering_mode' => 'ai_full_creative',
                     'final_render_provider' =>
-                        'openai_background_plus_design_json_plus_gd_pending',
+                        $generated['provider'].'_ai_full_creative',
                     'ai_full_creative' => true,
-                    'ai_design_background' => true,
+                    'ai_design_background' => false,
                     'ai_design_skeleton' => false,
                     'ai_full_creative_quality' => $quality,
                     'image_generation_provider' => $generated['provider'],
@@ -185,11 +184,18 @@ final class GenerateAiComposedStoryAsset
                         $generated['provider_metadata'] ?? [],
                     'ai_full_creative_base_asset_id' => $baseAsset->id,
                     'overlay_mode' => $overlayMode,
-                    'overlay_rendered' => false,
+                    'overlay_rendered' => true,
+                    'overlay_renderer' => 'ai_image_model',
                     'overlay_plan' => $plan,
                     'story_style_preset' => $stylePreset,
                     'creative_direction' => $creativeDirection,
-                    'text_policy' => 'ai_background_only',
+                    'text_policy' => 'ai_composed_overlay',
+                    'ai_design_text_applied' => true,
+                    'ai_design_plan_applied' => false,
+                    'story_safe_zones' => [
+                        'top_reserved_px' => 105,
+                        'bottom_reserved_px' => 70,
+                    ],
                     'publishing_allowed' => false,
                     'shadow_mode' => true,
                     'revised_prompt' =>
@@ -197,21 +203,6 @@ final class GenerateAiComposedStoryAsset
                 ],
                 'generated_at' => now(),
             ]);
-
-            $designPlan = $this->designPlanner->build(
-                $tenant,
-                $asset,
-                $plan,
-            );
-
-            $asset->forceFill([
-                'metadata' => [
-                    ...(is_array($asset->metadata)
-                        ? $asset->metadata
-                        : []),
-                    'ai_story_design_plan' => $designPlan,
-                ],
-            ])->save();
 
             return $asset->refresh();
         } catch (Throwable $exception) {
@@ -241,7 +232,11 @@ final class GenerateAiComposedStoryAsset
         $eyebrow = trim((string) ($plan['eyebrow'] ?? ''));
         $pollQuestion = trim((string) ($plan['poll_question'] ?? ''));
         $pollOptions = is_array($plan['poll_options'] ?? null)
-            ? array_values($plan['poll_options'])
+            ? array_values(array_filter(
+                $plan['poll_options'],
+                static fn ($value): bool =>
+                    is_string($value) && trim($value) !== '',
+            ))
             : [];
 
         $floralBrand = in_array(
@@ -252,14 +247,12 @@ final class GenerateAiComposedStoryAsset
         $style = $floralBrand
             ? [
                 'Brand system: premium florist. Keep the real bouquet/product as the hero and preserve recognizable flower types, dominant colors, wrapping and product identity.',
-                'Do NOT force a single blush/cream template. Follow the per-Story creative direction below even when it calls for darker, brighter, macro, documentary, minimal, lifestyle or bolder styling.',
-                'Brand consistency comes from realism, restraint and premium product presentation rather than repeating one palette, crop or lighting setup.',
-                'Generate photography/composition only. Do not add graphic design UI.',
+                'Do NOT force a single blush/cream template. Follow the per-Story creative direction even when it calls for darker, brighter, macro, documentary, minimal, lifestyle or bolder styling.',
+                'Brand consistency comes from realism, restraint, premium product presentation and excellent typography rather than repeating one palette, crop or lighting setup.',
             ]
             : [
-                'Brand system: premium editorial photography. Keep the real subject/product recognizable and brand-appropriate.',
-                'Follow the per-Story creative direction below instead of reverting to a generic repeated template.',
-                'Generate photography/composition only. Do not add graphic design UI.',
+                'Brand system: premium editorial creative. Keep the real subject/product recognizable and brand-appropriate.',
+                'Follow the per-Story creative direction instead of reverting to a generic repeated template.',
             ];
 
         $direction = [
@@ -276,39 +269,48 @@ final class GenerateAiComposedStoryAsset
                     is_array($creativeDirection['recently_avoided'] ?? null)
                         ? $creativeDirection['recently_avoided']
                         : [],
-                    static fn ($value): bool => is_string($value) && $value !== '',
+                    static fn ($value): bool =>
+                        is_string($value) && $value !== '',
                 )),
             ),
-            'Make the photographic result materially distinct from recent Stories while preserving brand identity and source-product truth.',
+            'Make the result materially distinct from recent Stories while preserving brand identity and source-product truth.',
         ];
 
-        $copyRules = [
-            'CRITICAL: generate the BACKGROUND PHOTOGRAPH ONLY.',
-            'DO NOT render letters, words, numbers, usernames, logos, pseudo-text, fake glyphs, captions, labels or readable signage anywhere in the image.',
-            'DO NOT draw CTA pills, buttons, boxes, cards, borders, hearts, divider lines, arrows, icons, poll controls, frames, typography containers or other graphic-design UI.',
-            'Do not invent public-facing claims, prices, discounts, urgency, links, awards or delivery promises.',
-            'Preserve clean natural negative space instead of drawing placeholders.',
-            'Respect Instagram Story top and bottom UI safe zones.',
-        ];
+        $copy = array_values(array_filter([
+            $eyebrow !== '' ? 'EYEBROW: '.$eyebrow : null,
+            $headline !== '' ? 'HEADLINE: '.$headline : null,
+            $subheadline !== '' ? 'SUPPORT: '.$subheadline : null,
+            $cta !== '' ? 'CTA: '.$cta : null,
+            $handle !== '' ? 'HANDLE: '.$handle : null,
+            $pollQuestion !== '' ? 'POLL QUESTION: '.$pollQuestion : null,
+            ...array_map(
+                static fn (string $option, int $index): string =>
+                    'POLL OPTION '.($index + 1).': '.trim($option),
+                $pollOptions,
+                array_keys($pollOptions),
+            ),
+        ]));
 
-        $copy = [
-            'Text script/language that will be added later: '.$language,
-            'Headline character count: '.mb_strlen($headline),
-            'Support-line character count: '.mb_strlen($subheadline),
-            'CTA character count: '.mb_strlen($cta),
-            'Handle character count: '.mb_strlen($handle),
-            'Poll-question character count: '.mb_strlen($pollQuestion),
-            'Poll option count: '.count($pollOptions),
-            'Reserve enough NATURAL empty photographic space for these lengths. Do not draw placeholder boxes or UI.',
+        $textRules = [
+            'AI FULL CREATIVE MODE: create the FINAL finished Instagram Story in one image. Do not leave typography for a later renderer.',
+            'Render every non-empty requested text field below visibly and exactly once, verbatim. Preserve Unicode characters, punctuation, capitalization, spacing, @handles and Armenian letters exactly as supplied.',
+            'Do not translate, paraphrase, shorten, autocorrect, invent or replace any requested wording.',
+            'Do not add any extra readable text, fake glyphs, prices, discounts, claims, watermarks, logos or usernames that are not explicitly supplied below.',
+            'Treat text placement as part of the art direction: choose natural negative space, clear hierarchy, strong contrast and balanced spacing. Never place copy across the main bouquet/product/face/focal subject.',
+            'Respect Instagram Story UI safe zones: keep important text away from the extreme top and bottom edges.',
+            'The CTA may be designed as an integrated elegant button/pill/card only when CTA copy is present. It must look native to the overall creative, not like a pasted system overlay.',
+            'If Armenian text is supplied, render proper Armenian script. Do not imitate Armenian with Latin/Cyrillic lookalikes or pseudo-letters.',
         ];
 
         return implode("\n", [
-            'Transform the supplied 9:16 Story reference into a premium Story BACKGROUND PHOTOGRAPH for a deterministic design renderer.',
-            'Output: one vertical 1024x1824 premium photograph. It should be complete in subject composition, lighting, styling and negative-space balance, but must contain no graphic-design UI or typography.',
+            'Transform the supplied 9:16 reference into one premium, fully composed Instagram Story.',
+            'Output: one vertical 1024x1824 FINAL creative containing both the visual design and all requested typography. No later GD/FFmpeg/local text overlay will be applied.',
             ...$style,
             ...$direction,
-            ...$copyRules,
-            ...$copy,
+            ...$textRules,
+            'CONTENT LANGUAGE: '.$language,
+            'EXACT COPY TO RENDER:',
+            ...($copy !== [] ? $copy : ['NO VISIBLE COPY REQUESTED.']),
             'Creative angle: '.mb_substr(trim((string) $angle), 0, 800),
             'Target audience: '.mb_substr(
                 trim((string) $targetAudience),
@@ -321,15 +323,14 @@ final class GenerateAiComposedStoryAsset
                 1400,
             ),
             $revisionFeedback !== []
-                ? 'Visual Critic revision feedback from the previous attempt. Use it only to improve photographic composition, product presentation, lighting and negative space. Never reproduce UI or quoted text from this feedback: '.
+                ? 'Visual Critic revision feedback from the previous attempt. Correct these issues while keeping the exact requested copy unchanged: '.
                     json_encode(
                         $revisionFeedback,
                         JSON_UNESCAPED_UNICODE
                         | JSON_UNESCAPED_SLASHES,
                     )
                 : '',
-            'Preserve realism. Do not fabricate extra products, people, logos, brand marks, watermarks, prices or operational claims.',
-            'The photograph should reserve generous upper and lower negative space while keeping the product as hero. A separate structured design planner will decide every graphic/text element afterward.',
+            'Preserve realism and product truth. The final result should look intentionally art-directed, not like a photograph with text pasted on afterward.',
         ]);
     }
 
