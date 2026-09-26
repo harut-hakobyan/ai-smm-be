@@ -137,20 +137,22 @@ final class StoryOverlayQualityTest extends TestCase
 
     public function test_renderer_fits_complete_copy_without_dropping_words(): void
     {
-        $renderer = (new ReflectionClass(RenderStoryOverlayAsset::class))
-            ->newInstanceWithoutConstructor();
+        $reflection = new ReflectionClass(RenderStoryOverlayAsset::class);
+        $renderer = $reflection->newInstanceWithoutConstructor();
 
-        $method = new ReflectionMethod(RenderStoryOverlayAsset::class, 'fitText');
+        $method = new ReflectionMethod(RenderStoryOverlayAsset::class, 'fitTextByPixels');
         $method->setAccessible(true);
+        $font = (string) $reflection->getConstant('SANS');
 
         $original = 'Reply with the occasion and preferred colors';
         $result = $method->invoke(
             $renderer,
             $original,
-            36,
+            $font,
+            540,
             2,
             29,
-            23,
+            17,
         );
 
         $this->assertIsArray($result);
@@ -158,24 +160,76 @@ final class StoryOverlayQualityTest extends TestCase
             $original,
             preg_replace('/\s+/u', ' ', str_replace("\n", ' ', $result['text'])),
         );
-        $this->assertGreaterThanOrEqual(23, $result['font_size']);
+        $this->assertGreaterThanOrEqual(17, $result['font_size']);
         $this->assertLessThanOrEqual(29, $result['font_size']);
     }
 
-    public function test_renderer_refuses_impossible_copy_instead_of_clipping(): void
+    public function test_renderer_fits_armenian_copy_using_real_font_metrics(): void
     {
-        $renderer = (new ReflectionClass(RenderStoryOverlayAsset::class))
-            ->newInstanceWithoutConstructor();
+        $reflection = new ReflectionClass(RenderStoryOverlayAsset::class);
+        $renderer = $reflection->newInstanceWithoutConstructor();
 
-        $method = new ReflectionMethod(RenderStoryOverlayAsset::class, 'fitText');
+        $method = new ReflectionMethod(RenderStoryOverlayAsset::class, 'fitTextByPixels');
         $method->setAccessible(true);
+        $font = (string) $reflection->getConstant('SERIF_BOLD');
+
+        $original = 'Փունջ, որը խոսում է քո փոխարեն։';
+        $result = $method->invoke(
+            $renderer,
+            $original,
+            $font,
+            500,
+            3,
+            44,
+            28,
+        );
+
+        $this->assertSame(
+            $original,
+            preg_replace('/\s+/u', ' ', str_replace("\n", ' ', $result['text'])),
+        );
+        $this->assertGreaterThanOrEqual(28, $result['font_size']);
+    }
+
+    public function test_optional_overlay_copy_hides_instead_of_failing_pipeline(): void
+    {
+        $reflection = new ReflectionClass(RenderStoryOverlayAsset::class);
+        $renderer = $reflection->newInstanceWithoutConstructor();
+
+        $method = new ReflectionMethod(RenderStoryOverlayAsset::class, 'fitOptionalText');
+        $method->setAccessible(true);
+        $font = (string) $reflection->getConstant('SANS');
+
+        $result = $method->invoke(
+            $renderer,
+            str_repeat('extraordinarywordwithoutspaces', 8),
+            $font,
+            80,
+            1,
+            24,
+            18,
+        );
+
+        $this->assertSame('', $result['text']);
+        $this->assertSame(18, $result['font_size']);
+    }
+
+    public function test_renderer_refuses_impossible_required_copy_before_safe_fallback(): void
+    {
+        $reflection = new ReflectionClass(RenderStoryOverlayAsset::class);
+        $renderer = $reflection->newInstanceWithoutConstructor();
+
+        $method = new ReflectionMethod(RenderStoryOverlayAsset::class, 'fitTextByPixels');
+        $method->setAccessible(true);
+        $font = (string) $reflection->getConstant('SANS');
 
         $this->expectException(RuntimeException::class);
 
         $method->invoke(
             $renderer,
             str_repeat('extraordinarywordwithoutspaces', 8),
-            10,
+            $font,
+            80,
             1,
             30,
             28,
