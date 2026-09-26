@@ -47,7 +47,7 @@ final class AnalyzeStoryOverlayPlacement
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
         $preferredStyle = (string) (
             $metadata['story_style_preset']
-            ?? 'premium_editorial_signature'
+            ?? 'editorial_brand_system'
         );
 
         try {
@@ -74,6 +74,8 @@ final class AnalyzeStoryOverlayPlacement
                                     'language' => $draft->language,
                                     'content_type' => $draft->content_type,
                                     'preferred_style' => $preferredStyle,
+                                    'creative_direction' =>
+                                        $metadata['creative_direction'] ?? [],
                                     'ai_design_skeleton' => (bool) ($metadata['ai_design_skeleton'] ?? false),
                                     'overlay_plan' => $overlayPlan,
                                     'canvas' => [
@@ -144,6 +146,8 @@ final class AnalyzeStoryOverlayPlacement
                 'style_preset' => [
                     'type' => 'string',
                     'enum' => [
+                        'floral_brand_system',
+                        'editorial_brand_system',
                         'premium_floral_signature',
                         'premium_editorial_signature',
                     ],
@@ -208,7 +212,9 @@ Goals:
 - subject_region, negative_space_region, cta_region and handle_region use normalized 0-1000 coordinates across the image.
 - When the asset is an AI Full Creative design skeleton, locate the actual blank CTA container/pill created by the image model. cta_region should describe the INNER text-safe rectangle of that blank CTA container, excluding any icon circle. If no clear container exists, return the lower safe centered fallback region.
 - handle_region should describe the clean bottom area reserved for the exact account handle.
-- premium_floral_signature is appropriate only when the image/business clearly relates to flowers, bouquets, floristry, or floral gifting. Otherwise use premium_editorial_signature.
+- preferred_style=floral_brand_system is appropriate for floral businesses and allows varied palettes/layouts. preferred_style=editorial_brand_system is the generic premium system. Legacy premium_floral_signature/premium_editorial_signature may still appear on older assets.
+- When creative_direction is provided, respect its layout_family when choosing headline placement and negative space. left_aligned_editorial, asymmetric_right_subject, story_scene_caption, split_editorial, documentary_lower_third and bold_asymmetric should generally favor left/asymmetric placement when the image permits; centered_minimal should favor top_center. Do not force every Story back to the same top-left floral signature.
+- creative_direction.palette_family and lighting_family describe intentional variation; placement should support that direction rather than normalize it away.
 - Do not judge marketing claims or rewrite copy. This task is only visual placement/style selection.
 - Keep top and bottom Instagram UI-safe zones clear.
 
@@ -224,13 +230,18 @@ PROMPT;
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
         $style = in_array(
             $raw['style_preset'] ?? null,
-            ['premium_floral_signature', 'premium_editorial_signature'],
+            [
+                'floral_brand_system',
+                'editorial_brand_system',
+                'premium_floral_signature',
+                'premium_editorial_signature',
+            ],
             true,
         )
             ? (string) $raw['style_preset']
             : (string) (
                 $metadata['story_style_preset']
-                ?? 'premium_editorial_signature'
+                ?? 'editorial_brand_system'
             );
 
         return [
@@ -240,7 +251,21 @@ PROMPT;
                 ['top_left', 'top_center', 'top_right'],
                 true,
             ) ? (string) $raw['headline_anchor'] : (
-                $style === 'premium_floral_signature'
+                in_array(
+                    (string) (
+                        $metadata['creative_direction']['layout_family']
+                        ?? ''
+                    ),
+                    [
+                        'left_aligned_editorial',
+                        'asymmetric_right_subject',
+                        'story_scene_caption',
+                        'documentary_lower_third',
+                        'split_editorial',
+                        'bold_asymmetric',
+                    ],
+                    true,
+                )
                     ? 'top_left'
                     : 'top_center'
             ),
@@ -268,6 +293,10 @@ PROMPT;
             'handle_region' => $this->region($raw['handle_region'] ?? [
                 'x' => 280, 'y' => 930, 'width' => 440, 'height' => 45,
             ]),
+            'creative_direction' =>
+                is_array($metadata['creative_direction'] ?? null)
+                    ? $metadata['creative_direction']
+                    : [],
             'rationale' => mb_substr(
                 trim((string) ($raw['rationale'] ?? '')),
                 0,
@@ -295,12 +324,31 @@ PROMPT;
         $metadata = is_array($asset->metadata) ? $asset->metadata : [];
         $style = (string) (
             $metadata['story_style_preset']
-            ?? 'premium_editorial_signature'
+            ?? 'editorial_brand_system'
         );
+        $direction = is_array($metadata['creative_direction'] ?? null)
+            ? $metadata['creative_direction']
+            : [];
+        $layoutFamily = (string) (
+            $direction['layout_family']
+            ?? ''
+        );
+        $leftLayouts = [
+            'left_aligned_editorial',
+            'asymmetric_right_subject',
+            'story_scene_caption',
+            'documentary_lower_third',
+            'split_editorial',
+            'bold_asymmetric',
+        ];
 
         return [
             'style_preset' => $style,
-            'headline_anchor' => $style === 'premium_floral_signature'
+            'headline_anchor' => in_array(
+                $layoutFamily,
+                $leftLayouts,
+                true,
+            )
                 ? 'top_left'
                 : 'top_center',
             'headline_scale' => 'compact',
@@ -311,6 +359,7 @@ PROMPT;
             'negative_space_region' => ['x' => 50, 'y' => 70, 'width' => 500, 'height' => 300],
             'cta_region' => ['x' => 255, 'y' => 815, 'width' => 540, 'height' => 75],
             'handle_region' => ['x' => 280, 'y' => 930, 'width' => 440, 'height' => 45],
+            'creative_direction' => $direction,
             'rationale' => 'Safe deterministic fallback placement.',
         ];
     }
