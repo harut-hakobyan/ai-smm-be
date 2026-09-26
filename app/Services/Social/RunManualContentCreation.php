@@ -112,6 +112,16 @@ final class RunManualContentCreation
                 'story_rendering_mode' => $draft->content_type === 'story'
                     ? (string) ($request['story_rendering_mode'] ?? 'system')
                     : 'system',
+                'image_generation_provider' =>
+                    (string) ($request['image_generation_provider'] ?? 'openai'),
+                'image_generation_model' =>
+                    (string) (
+                        $request['image_generation_model']
+                        ?? config(
+                            'social.openai.visual.image_model',
+                            'gpt-image-2.5-sunburst',
+                        )
+                    ),
             ],
         ]);
 
@@ -170,6 +180,12 @@ final class RunManualContentCreation
             'story_rendering_mode' => $draft->content_type === 'story'
                 ? (string) ($request['story_rendering_mode'] ?? 'system')
                 : 'system',
+            'image_generation_provider' =>
+                $visual->metadata['image_generation_provider']
+                    ?? ($request['image_generation_provider'] ?? 'openai'),
+            'image_generation_model' =>
+                $visual->metadata['image_generation_model']
+                    ?? ($request['image_generation_model'] ?? $visual->model),
             'final_render_provider' =>
                 $visual->metadata['final_render_provider'] ?? 'local_renderer',
             'overlay_rendered' => (bool) (($visual->metadata['overlay_rendered'] ?? false)),
