@@ -10,7 +10,7 @@ use Tests\TestCase;
 
 final class AiComposedStoryPromptTest extends TestCase
 {
-    public function test_prompt_requests_finished_premium_story_with_exact_armenian_copy(): void
+    public function test_prompt_requests_text_free_premium_story_skeleton(): void
     {
         $service = (new ReflectionClass(
             GenerateAiComposedStoryAsset::class,
@@ -43,27 +43,35 @@ final class AiComposedStoryPromptTest extends TestCase
         );
 
         $this->assertStringContainsString(
-            'FINAL FINISHED STORY CREATIVE',
+            'VISUAL DESIGN SKELETON',
             $prompt,
         );
         $this->assertStringContainsString(
             'premium luxury florist Instagram Story',
             $prompt,
         );
-        $this->assertStringContainsString(
+        $this->assertStringNotContainsString(
             'Հատուկ պահերի համար',
             $prompt,
         );
-        $this->assertStringContainsString(
+        $this->assertStringNotContainsString(
             'Գրեք մեզ՝ առիթն ու գույները նշելով։',
             $prompt,
         );
-        $this->assertStringContainsString(
+        $this->assertStringNotContainsString(
             '@muse_flower_shop',
             $prompt,
         );
         $this->assertStringContainsString(
-            'Do not translate, paraphrase, shorten',
+            'DO NOT render any letters, words, numbers',
+            $prompt,
+        );
+        $this->assertStringContainsString(
+            'Headline character count:',
+            $prompt,
+        );
+        $this->assertStringContainsString(
+            'blank rounded CTA pill',
             $prompt,
         );
     }
