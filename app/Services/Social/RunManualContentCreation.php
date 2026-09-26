@@ -115,6 +115,14 @@ final class RunManualContentCreation
                 'allow_ai_images' => (bool) (
                     $request['allow_ai_images'] ?? true
                 ),
+                'allow_ai_story_images' => (bool) (
+                    $request['allow_ai_story_images'] ?? false
+                ),
+                'story_visual_mode' =>
+                    (string) (
+                        $request['story_visual_mode']
+                        ?? 'smart_real_media'
+                    ),
                 'image_generation_provider' =>
                     (string) ($request['image_generation_provider'] ?? 'openai'),
                 'image_generation_model' =>
@@ -183,6 +191,14 @@ final class RunManualContentCreation
             'story_rendering_mode' => $draft->content_type === 'story'
                 ? (string) ($request['story_rendering_mode'] ?? 'system')
                 : 'system',
+            'allow_ai_story_images' => $draft->content_type === 'story'
+                && (bool) ($request['allow_ai_story_images'] ?? false),
+            'story_visual_mode' => $draft->content_type === 'story'
+                ? (string) (
+                    $request['story_visual_mode']
+                    ?? 'smart_real_media'
+                )
+                : null,
             'image_generation_provider' =>
                 $visual->metadata['image_generation_provider']
                     ?? ($request['image_generation_provider'] ?? 'openai'),
