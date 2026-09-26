@@ -74,6 +74,7 @@ final class AnalyzeStoryOverlayPlacement
                                     'language' => $draft->language,
                                     'content_type' => $draft->content_type,
                                     'preferred_style' => $preferredStyle,
+                                    'ai_design_skeleton' => (bool) ($metadata['ai_design_skeleton'] ?? false),
                                     'overlay_plan' => $overlayPlan,
                                     'canvas' => [
                                         'width' => $asset->width,
@@ -169,6 +170,8 @@ final class AnalyzeStoryOverlayPlacement
                 ],
                 'subject_region' => $region,
                 'negative_space_region' => $region,
+                'cta_region' => $region,
+                'handle_region' => $region,
                 'rationale' => ['type' => 'string', 'maxLength' => 500],
             ],
             'required' => [
@@ -180,6 +183,8 @@ final class AnalyzeStoryOverlayPlacement
                 'cta_anchor',
                 'subject_region',
                 'negative_space_region',
+                'cta_region',
+                'handle_region',
                 'rationale',
             ],
             'additionalProperties' => false,
@@ -200,7 +205,9 @@ Goals:
 - Choose compact headline scale when the selected language/script needs extra room, when the headline is long, or when the negative-space region is narrow.
 - text_tone=dark when the chosen negative-space area is light enough for dark plum/charcoal typography; text_tone=light when that area is dark or visually heavy.
 - support_position=under_headline only when there is enough clean area. Otherwise hide the support line rather than covering the subject.
-- subject_region and negative_space_region use normalized 0-1000 coordinates across the image.
+- subject_region, negative_space_region, cta_region and handle_region use normalized 0-1000 coordinates across the image.
+- When the asset is an AI Full Creative design skeleton, locate the actual blank CTA container/pill created by the image model. cta_region should describe the INNER text-safe rectangle of that blank CTA container, excluding any icon circle. If no clear container exists, return the lower safe centered fallback region.
+- handle_region should describe the clean bottom area reserved for the exact account handle.
 - premium_floral_signature is appropriate only when the image/business clearly relates to flowers, bouquets, floristry, or floral gifting. Otherwise use premium_editorial_signature.
 - Do not judge marketing claims or rewrite copy. This task is only visual placement/style selection.
 - Keep top and bottom Instagram UI-safe zones clear.
@@ -255,6 +262,12 @@ PROMPT;
             'cta_anchor' => 'bottom_center',
             'subject_region' => $this->region($raw['subject_region'] ?? []),
             'negative_space_region' => $this->region($raw['negative_space_region'] ?? []),
+            'cta_region' => $this->region($raw['cta_region'] ?? [
+                'x' => 255, 'y' => 815, 'width' => 540, 'height' => 75,
+            ]),
+            'handle_region' => $this->region($raw['handle_region'] ?? [
+                'x' => 280, 'y' => 930, 'width' => 440, 'height' => 45,
+            ]),
             'rationale' => mb_substr(
                 trim((string) ($raw['rationale'] ?? '')),
                 0,
@@ -296,6 +309,8 @@ PROMPT;
             'cta_anchor' => 'bottom_center',
             'subject_region' => ['x' => 250, 'y' => 300, 'width' => 700, 'height' => 650],
             'negative_space_region' => ['x' => 50, 'y' => 70, 'width' => 500, 'height' => 300],
+            'cta_region' => ['x' => 255, 'y' => 815, 'width' => 540, 'height' => 75],
+            'handle_region' => ['x' => 280, 'y' => 930, 'width' => 440, 'height' => 45],
             'rationale' => 'Safe deterministic fallback placement.',
         ];
     }
