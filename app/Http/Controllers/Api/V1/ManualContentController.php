@@ -23,6 +23,7 @@ final class ManualContentController extends Controller
         $runs = SocialContentGenerationRun::query()
             ->where('tenant_id', $tenant->id)
             ->where('request->trigger', 'manual_create')
+            ->whereNull('manual_archived_at')
             ->with(['drafts' => fn ($query) => $query->latest('id')])
             ->latest('id')
             ->limit(10)
@@ -44,6 +45,7 @@ final class ManualContentController extends Controller
 
         abort_unless(
             $generationRun->tenant_id === $tenant->id
+            && $generationRun->manual_archived_at === null
             && ($generationRun->request['trigger'] ?? null) === 'manual_create',
             404,
         );
@@ -52,6 +54,59 @@ final class ManualContentController extends Controller
 
         return response()->json([
             'data' => $this->row($generationRun),
+        ]);
+    }
+
+    public function destroy(
+        Request $request,
+        Tenant $tenant,
+        SocialContentGenerationRun $generationRun,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        abort_unless(
+            $generationRun->tenant_id === $tenant->id
+            && ($generationRun->request['trigger'] ?? null) === 'manual_create'
+            && $generationRun->manual_archived_at === null,
+            404,
+        );
+
+        abort_if(
+            in_array($generationRun->status, ['queued', 'running'], true),
+            422,
+            'An active manual generation run cannot be removed.',
+        );
+
+        $generationRun->forceFill([
+            'manual_archived_at' => now(),
+        ])->save();
+
+        return response()->json([
+            'data' => [
+                'generation_run_id' => $generationRun->id,
+                'mode' => 'archived',
+            ],
+        ]);
+    }
+
+    public function destroyAll(
+        Request $request,
+        Tenant $tenant,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $count = SocialContentGenerationRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('request->trigger', 'manual_create')
+            ->whereNull('manual_archived_at')
+            ->whereNotIn('status', ['queued', 'running'])
+            ->update([
+                'manual_archived_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        return response()->json([
+            'data' => ['archived_runs' => $count],
         ]);
     }
 
