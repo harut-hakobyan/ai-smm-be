@@ -56,11 +56,27 @@ final class GenerateTenantCarouselAssets
             $revisionFeedback,
         );
 
-        $sourceSelections = $this->sourceSelector->select(
+        $explicitSourceSelection = $this->explicitSourceSelection(
             $tenant,
-            $calendarItem,
-            $plan,
+            $draft->visual_brief,
         );
+
+        $sourceSelections = $explicitSourceSelection !== null
+            ? collect($plan['slides'] ?? [])
+                ->filter(static fn ($slide): bool => is_array($slide))
+                ->mapWithKeys(static function (array $slide) use ($explicitSourceSelection): array {
+                    $index = (int) ($slide['slide_index'] ?? 0);
+
+                    return $index > 0
+                        ? [$index => $explicitSourceSelection]
+                        : [];
+                })
+                ->all()
+            : $this->sourceSelector->select(
+                $tenant,
+                $calendarItem,
+                $plan,
+            );
 
         $previous = $supersedes ?? collect();
 
@@ -71,16 +87,23 @@ final class GenerateTenantCarouselAssets
             ->values();
 
         $missingGroundedSlides = $requiredSlideIndexes
-            ->reject(function (int $index) use ($tenant, $previous, $sourceSelections): bool {
+            ->reject(function (int $index) use (
+                $tenant,
+                $previous,
+                $sourceSelections,
+                $explicitSourceSelection,
+            ): bool {
                 $superseded = $previous->first(
                     static fn (SocialVisualAsset $asset): bool =>
                         (int) (($asset->metadata['slide_index'] ?? 0)) === $index,
                 );
 
-                $selection = $this->preservedSourceSelection(
-                    $tenant,
-                    $superseded,
-                ) ?? ($sourceSelections[$index] ?? null);
+                $selection = $explicitSourceSelection
+                    ?? $this->preservedSourceSelection(
+                        $tenant,
+                        $superseded,
+                    )
+                    ?? ($sourceSelections[$index] ?? null);
 
                 return is_array($selection)
                     && ($selection['asset'] ?? null) instanceof SocialSourceAsset;
@@ -118,10 +141,12 @@ final class GenerateTenantCarouselAssets
                         (int) (($asset->metadata['slide_index'] ?? 0)) === $slideIndex
                     );
 
-                $sourceSelection = $this->preservedSourceSelection(
-                    $tenant,
-                    $superseded,
-                ) ?? ($sourceSelections[$slideIndex] ?? null);
+                $sourceSelection = $explicitSourceSelection
+                    ?? $this->preservedSourceSelection(
+                        $tenant,
+                        $superseded,
+                    )
+                    ?? ($sourceSelections[$slideIndex] ?? null);
 
                 $created->push(
                     $this->generateSlide(
@@ -382,6 +407,55 @@ final class GenerateTenantCarouselAssets
         }
     }
 
+
+    /**
+     * Honor an explicit Media Library asset requested by the approved brief.
+     *
+     * @return array{asset:SocialSourceAsset,confidence:string,rationale:string,score:float}|null
+     */
+    private function explicitSourceSelection(
+        Tenant $tenant,
+        ?string $visualBrief,
+    ): ?array {
+        if (! is_string($visualBrief) || trim($visualBrief) === '') {
+            return null;
+        }
+
+        if (! preg_match(
+            '/\\b(?:uploaded\\s+|media\\s+library\\s+)?asset\\s*#?\\s*(\\d+)\\b/i',
+            $visualBrief,
+            $matches,
+        )) {
+            return null;
+        }
+
+        $assetId = (int) ($matches[1] ?? 0);
+        if ($assetId <= 0) {
+            return null;
+        }
+
+        $asset = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($assetId)
+            ->where('status', 'active')
+            ->where('ai_enabled', true)
+            ->where('asset_type', 'image')
+            ->first();
+
+        if (! $asset) {
+            return null;
+        }
+
+        return [
+            'asset' => $asset,
+            'confidence' => 'high',
+            'score' => 100.0,
+            'rationale' => sprintf(
+                'The approved carousel brief explicitly requires Media Library asset #%d, so every slide remains grounded to that exact tenant-owned source.',
+                $asset->id,
+            ),
+        ];
+    }
 
     /**
      * Keep the original real product reference during carousel revisions.
