@@ -160,7 +160,7 @@ final class PublishInstagramStory
         $payload = [
             'media_type' => 'STORIES',
             'access_token' => (string) $publication->connection->access_token,
-            $isVideo ? 'video_url' : 'image_url' => $assetUrl,
+            ($isVideo ? 'video_url' : 'image_url') => $assetUrl,
         ];
 
         try {
