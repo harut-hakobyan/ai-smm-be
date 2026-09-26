@@ -346,7 +346,7 @@ final class RunSmmDirector
                             'type' => 'array',
                             'minItems' => 1,
                             'maxItems' => 3,
-                            'items' => ['type' => 'string', 'enum' => ['photo', 'carousel', 'reel']],
+                            'items' => ['type' => 'string', 'enum' => ['photo', 'carousel', 'story', 'reel']],
                         ],
                         'rationale' => ['type' => 'string'],
                     ],
@@ -368,7 +368,7 @@ final class RunSmmDirector
                             'content_pillar' => ['type' => 'string'],
                             'content_type' => [
                                 'type' => 'string',
-                                'enum' => ['photo', 'carousel', 'reel'],
+                                'enum' => ['photo', 'carousel', 'story', 'reel'],
                             ],
                             'language' => ['type' => 'string'],
                             'angle' => ['type' => 'string'],
