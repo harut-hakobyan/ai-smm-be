@@ -200,11 +200,12 @@ final class ResolveTenantSmmCapabilities
             'content_generation' => [
                 'photo_generation_available' => true,
                 'story_generation_available' => true,
+                'story_video_generation_available' => $usableReelSources > 0,
                 'reel_generation_available' => $usableReelSources > 0,
                 'usable_reel_sources' => $usableReelSources,
                 'carousel_generation_available' => true,
                 'generatable_content_types' => $usableReelSources > 0
-                    ? ['photo', 'carousel', 'story', 'reel']
+                    ? ['photo', 'carousel', 'story', 'story_video', 'reel']
                     : ['photo', 'carousel', 'story'],
             ],
             'instagram' => [

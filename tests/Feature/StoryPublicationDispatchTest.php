@@ -52,6 +52,43 @@ final class StoryPublicationDispatchTest extends TestCase
         );
     }
 
+    public function test_due_approved_vertical_video_story_is_dispatched(): void
+    {
+        Bus::fake();
+        config()->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+        config()->set('social.publish_enabled', true);
+
+        $fixture = $this->fixture(
+            'story-video-ready',
+            1080,
+            1920,
+            'story_video',
+            'video',
+            'story_video',
+            'video/mp4',
+            'mp4',
+        );
+
+        $this->artisan('social:publish-due')
+            ->expectsOutput('Dispatched 1 Instagram publication job(s).')
+            ->assertExitCode(0);
+
+        $publication = SocialPublication::query()
+            ->where('calendar_item_id', $fixture['item']->id)
+            ->firstOrFail();
+
+        $this->assertSame('pending', $publication->status);
+        $this->assertSame($fixture['draft']->id, $publication->locked_draft_id);
+        $this->assertSame($fixture['visual']->id, $publication->locked_visual_asset_id);
+
+        Bus::assertDispatched(
+            PublishInstagramPublicationJob::class,
+            static fn (PublishInstagramPublicationJob $job): bool =>
+                $job->tenantId === $fixture['tenant']->id
+                && $job->publicationId === $publication->id,
+        );
+    }
+
     public function test_horizontal_story_visual_is_not_dispatched(): void
     {
         Bus::fake();
@@ -79,7 +116,16 @@ final class StoryPublicationDispatchTest extends TestCase
      *   visual:SocialVisualAsset
      * }
      */
-    private function fixture(string $slug, int $width, int $height): array
+    private function fixture(
+        string $slug,
+        int $width,
+        int $height,
+        string $contentType = 'story',
+        string $assetType = 'image',
+        string $purpose = 'story_image',
+        string $mimeType = 'image/jpeg',
+        string $extension = 'jpg',
+    ): array
     {
         $tenant = Tenant::query()->create([
             'name' => ucfirst($slug),
@@ -136,7 +182,7 @@ final class StoryPublicationDispatchTest extends TestCase
             'version' => 1,
             'status' => 'approved',
             'language' => 'en',
-            'content_type' => 'story',
+            'content_type' => $contentType,
             'funnel_stage' => 'discovery',
             'target_audience' => 'prospective customers',
             'content_pillar' => 'engagement',
@@ -146,7 +192,7 @@ final class StoryPublicationDispatchTest extends TestCase
             'caption' => 'A concise verified Story concept.',
             'cta' => 'Learn more',
             'hashtags' => [],
-            'visual_brief' => 'Vertical editorial Story image with safe space.',
+            'visual_brief' => 'Vertical editorial Story creative with safe space.',
             'source_snapshot' => [],
             'approved_at' => now(),
         ]);
@@ -202,19 +248,19 @@ final class StoryPublicationDispatchTest extends TestCase
             'asset_group_uuid' => (string) Str::uuid(),
             'version' => 1,
             'status' => 'approved',
-            'asset_type' => 'image',
-            'purpose' => 'story_image',
+            'asset_type' => $assetType,
+            'purpose' => $purpose,
             'disk' => 'local',
-            'path' => 'tests/'.$slug.'/story.jpg',
-            'mime_type' => 'image/jpeg',
+            'path' => 'tests/'.$slug.'/story.'.$extension,
+            'mime_type' => $mimeType,
             'width' => $width,
             'height' => $height,
             'bytes' => 2048,
             'model' => 'test-model',
             'prompt_hash' => hash('sha256', $slug),
             'metadata' => [
-                'content_type' => 'story',
-                'purpose' => 'story_image',
+                'content_type' => $contentType,
+                'purpose' => $purpose,
             ],
             'generated_at' => now(),
             'approved_at' => now(),

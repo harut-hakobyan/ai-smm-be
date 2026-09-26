@@ -669,6 +669,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $representativePurpose = match ($draft->content_type) {
                     'photo' => 'post_image',
                     'story' => 'story_image',
+                    'story_video' => 'story_video',
                     'reel' => 'reel',
                     'carousel' => 'carousel_cover',
                     default => null,
@@ -728,7 +729,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 continue;
             }
 
-            if (! in_array($draft->content_type, ['photo', 'story', 'reel', 'carousel'], true)) {
+            if (! in_array($draft->content_type, ['photo', 'story', 'story_video', 'reel', 'carousel'], true)) {
                 $unsupported++;
                 continue;
             }
@@ -740,6 +741,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
 
             $representativePurpose = match ($draft->content_type) {
                 'story' => 'story_image',
+                'story_video' => 'story_video',
                 'reel' => 'reel',
                 'carousel' => 'carousel_cover',
                 default => 'post_image',
@@ -811,7 +813,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
 
         $ready = $plan->items->filter(
             static fn ($item): bool => $item->isReadyToPublish()
-                && in_array($item->lockedDraft?->content_type, ['photo', 'story', 'reel', 'carousel'], true)
+                && in_array($item->lockedDraft?->content_type, ['photo', 'story', 'story_video', 'reel', 'carousel'], true)
         );
 
         return [

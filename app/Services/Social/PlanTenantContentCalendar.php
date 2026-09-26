@@ -330,7 +330,7 @@ final class PlanTenantContentCalendar
 
         foreach ($drafts->values() as $index => $draft) {
             $remaining = $draftCount - $index - 1;
-            $format = in_array($draft->content_type, ['photo', 'carousel', 'story', 'reel'], true)
+            $format = in_array($draft->content_type, ['photo', 'carousel', 'story', 'story_video', 'reel'], true)
                 ? $draft->content_type
                 : 'photo';
 

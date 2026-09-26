@@ -41,7 +41,7 @@ final class PublisherController extends Controller
             )
             ->count();
 
-        $storyReady = (clone $ready)
+        $storyImageReady = (clone $ready)
             ->whereHas('lockedDraft', fn ($query) =>
                 $query->where('status', 'approved')->where('content_type', 'story')
             )
@@ -59,6 +59,27 @@ final class PublisherController extends Controller
                     > (int) ($item->lockedVisualAsset?->width ?? 0)
             )
             ->count();
+
+        $storyVideoReady = (clone $ready)
+            ->whereHas('lockedDraft', fn ($query) =>
+                $query->where('status', 'approved')->where('content_type', 'story_video')
+            )
+            ->whereHas('lockedVisualAsset', fn ($query) =>
+                $query
+                    ->where('status', 'approved')
+                    ->where('asset_type', 'video')
+                    ->where('purpose', 'story_video')
+                    ->where('mime_type', 'video/mp4')
+            )
+            ->with('lockedVisualAsset')
+            ->get()
+            ->filter(static fn (SocialContentCalendarItem $item): bool =>
+                (int) ($item->lockedVisualAsset?->height ?? 0)
+                    > (int) ($item->lockedVisualAsset?->width ?? 0)
+            )
+            ->count();
+
+        $storyReady = $storyImageReady + $storyVideoReady;
 
         $reelReady = (clone $ready)
             ->whereHas('lockedDraft', fn ($query) =>
@@ -156,6 +177,8 @@ final class PublisherController extends Controller
                     : false,
                 'photo_ready' => $photoReady,
                 'story_ready' => $storyReady,
+                'story_image_ready' => $storyImageReady,
+                'story_video_ready' => $storyVideoReady,
                 'reel_ready' => $reelReady,
                 'carousel_ready' => $carouselReady,
                 'supported_ready' => $supportedReady,
@@ -164,7 +187,7 @@ final class PublisherController extends Controller
                     ->where('planned_for', '<=', now())
                     ->count(),
                 'publications' => $publications,
-                'supported_content_types' => ['photo', 'story', 'reel', 'carousel'],
+                'supported_content_types' => ['photo', 'story', 'story_video', 'reel', 'carousel'],
                 'publishing_active' =>
                     config('social.publish_enabled') === true
                     && $settings?->publishing_enabled === true

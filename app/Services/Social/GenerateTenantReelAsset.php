@@ -31,12 +31,19 @@ final class GenerateTenantReelAsset
 
         $draft = $calendarItem->draft;
         if (! $draft || $draft->tenant_id !== $tenant->id) {
-            throw new RuntimeException('Calendar item draft is unavailable for Reel generation.');
+            throw new RuntimeException('Calendar item draft is unavailable for short-form video generation.');
         }
 
-        if ($draft->status !== 'approved' || $draft->content_type !== 'reel') {
-            throw new RuntimeException('Only approved Reel drafts can produce Reel assets.');
+        if ($draft->status !== 'approved'
+            || ! in_array($draft->content_type, ['reel', 'story_video'], true)) {
+            throw new RuntimeException(
+                'Only approved Reel or video Story drafts can produce short-form video assets.',
+            );
         }
+
+        $purpose = $draft->content_type === 'story_video'
+            ? 'story_video'
+            : 'reel';
 
         $blueprint = $this->planner->plan(
             $tenant,
@@ -53,7 +60,7 @@ final class GenerateTenantReelAsset
             ->first();
 
         if (! $source) {
-            throw new RuntimeException('Selected Reel source video is unavailable.');
+            throw new RuntimeException('Selected source video is unavailable.');
         }
 
         $segments = is_array($blueprint['segments'] ?? null)
@@ -61,7 +68,7 @@ final class GenerateTenantReelAsset
             : [];
 
         if (count($segments) < 2) {
-            throw new RuntimeException('Reel blueprint requires at least two segments.');
+            throw new RuntimeException('Video blueprint requires at least two segments.');
         }
 
         $sourcePath = tempnam(sys_get_temp_dir(), 'smm-reel-src-');
@@ -69,7 +76,7 @@ final class GenerateTenantReelAsset
         $subtitlePath = null;
 
         if ($sourcePath === false || $outputPath === false) {
-            throw new RuntimeException('Unable to create temporary Reel files.');
+            throw new RuntimeException('Unable to create temporary short-form video files.');
         }
 
         @unlink($outputPath);
@@ -120,11 +127,11 @@ final class GenerateTenantReelAsset
                     $hasAudio,
                     null,
                 )) {
-                throw new RuntimeException('FFmpeg could not render the structured Reel.');
+                throw new RuntimeException('FFmpeg could not render the structured short-form video.');
             }
 
             if (! is_file($outputPath) || filesize($outputPath) < 1024) {
-                throw new RuntimeException('Rendered Reel output is empty.');
+                throw new RuntimeException('Rendered short-form video output is empty.');
             }
 
             $groupUuid = $supersedes?->asset_group_uuid ?? (string) Str::uuid();
@@ -147,12 +154,12 @@ final class GenerateTenantReelAsset
             $stream = fopen($outputPath, 'rb');
 
             if (! is_resource($stream)) {
-                throw new RuntimeException('Unable to open rendered Reel.');
+                throw new RuntimeException('Unable to open rendered short-form video.');
             }
 
             try {
                 if (! $disk->put($path, $stream)) {
-                    throw new RuntimeException('Unable to persist rendered Reel.');
+                    throw new RuntimeException('Unable to persist rendered short-form video.');
                 }
             } finally {
                 fclose($stream);
@@ -174,7 +181,7 @@ final class GenerateTenantReelAsset
                     'version' => $version,
                     'status' => 'generated',
                     'asset_type' => 'video',
-                    'purpose' => 'reel',
+                    'purpose' => $purpose,
                     'disk' => $diskName,
                     'path' => $path,
                     'mime_type' => 'video/mp4',
@@ -191,8 +198,8 @@ final class GenerateTenantReelAsset
                     ),
                     'prompt_hash' => hash('sha256', $blueprintJson),
                     'metadata' => [
-                        'content_type' => 'reel',
-                        'purpose' => 'reel',
+                        'content_type' => $draft->content_type,
+                        'purpose' => $purpose,
                         'builder' => 'ffmpeg_structured_edit',
                         'source_media_asset_id' => $source->id,
                         'source_media_uuid' => $source->uuid,

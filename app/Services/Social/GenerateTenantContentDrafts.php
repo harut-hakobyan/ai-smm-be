@@ -125,7 +125,7 @@ final class GenerateTenantContentDrafts
             ->exists();
 
         $allowedContentTypes = $reelGenerationAvailable
-            ? ['photo', 'carousel', 'story', 'reel']
+            ? ['photo', 'carousel', 'story', 'story_video', 'reel']
             : ['photo', 'carousel', 'story'];
 
         foreach ($directions as $direction) {
@@ -240,6 +240,7 @@ final class GenerateTenantContentDrafts
                     'reel_generation_available' => $reelGenerationAvailable,
                     'carousel_generation_available' => true,
                     'story_generation_available' => true,
+                    'story_video_generation_available' => $reelGenerationAvailable,
                 ],
                 'rules' => [
                     'draft_only' => true,
@@ -312,7 +313,7 @@ final class GenerateTenantContentDrafts
                 }
 
                 $contentType = (string) ($direction['content_type'] ?? 'photo');
-                if (! in_array($contentType, ['photo', 'carousel', 'story', 'reel'], true)) {
+                if (! in_array($contentType, ['photo', 'carousel', 'story', 'story_video', 'reel'], true)) {
                     $contentType = 'photo';
                 }
 
@@ -461,8 +462,9 @@ Requirements:
 - The requested content type has already been validated against execution_constraints. Never change it to another format.
 - Reel drafts are only possible when execution_constraints.reel_generation_available is true.
 - Carousel drafts are allowed when execution_constraints.carousel_generation_available is true and must preserve the requested carousel format.
-- Story drafts are allowed when execution_constraints.story_generation_available is true. Keep Story concepts concise and designed for a vertical 9:16 frame with the key subject and safe visual space away from the top/bottom UI zones.
-- For Story drafts, headline/hook/CTA are planning copy for the Story creative. The base visual remains text-safe; do not assume Instagram stickers, links, polls or other interactive elements exist unless the downstream Story renderer explicitly supports them.
+- Image Story drafts use content type story and are allowed when execution_constraints.story_generation_available is true. Keep them concise and designed for a vertical 9:16 frame with the key subject and safe visual space away from the top/bottom UI zones.
+- Video Story drafts use content type story_video and are allowed only when execution_constraints.story_video_generation_available is true. Make the visual brief describe a short vertical motion sequence that can be assembled from tenant-owned source video.
+- For Story drafts, headline/hook/CTA are planning copy for the Story creative. Do not assume Instagram stickers, links, polls or other interactive elements exist unless the downstream Story renderer explicitly supports them.
 - Never invent products, services, prices, discounts, dates, availability, locations, features, statistics, testimonials, reviews, awards, opening hours, guarantees, urgency or operational claims.
 - If a proposed strategy would require an unsupported fact, write around it conservatively.
 - Make the hook specific and scroll-stopping without clickbait.
