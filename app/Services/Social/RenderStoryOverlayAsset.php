@@ -52,6 +52,10 @@ final class RenderStoryOverlayAsset
 
         $asset->loadMissing(['draft', 'supersedes']);
         $aiDesignSkeleton = ($metadata['ai_design_skeleton'] ?? false) === true;
+        $aiDesignBackground = ($metadata['ai_design_background'] ?? false) === true;
+        $aiStoryDesignPlan = is_array($metadata['ai_story_design_plan'] ?? null)
+            ? $metadata['ai_story_design_plan']
+            : null;
         $currentPlan = is_array($metadata['overlay_plan'] ?? null)
             ? $metadata['overlay_plan']
             : null;
@@ -76,11 +80,13 @@ final class RenderStoryOverlayAsset
             return $asset->refresh();
         }
 
-        $placement = $this->placementAnalyzer->analyze(
-            $tenant,
-            $asset,
-            $plan,
-        );
+        $placement = $aiDesignBackground && $aiStoryDesignPlan
+            ? []
+            : $this->placementAnalyzer->analyze(
+                $tenant,
+                $asset,
+                $plan,
+            );
 
         $disk = Storage::disk($asset->disk);
         if (! $disk->exists($asset->path)) {
@@ -113,7 +119,14 @@ final class RenderStoryOverlayAsset
             imagealphablending($image, true);
             imagesavealpha($image, true);
 
-            if ($aiDesignSkeleton) {
+            if ($aiDesignBackground && $aiStoryDesignPlan) {
+                $this->drawAiStoryDesignPlan(
+                    $image,
+                    $plan,
+                    $aiStoryDesignPlan,
+                    (string) ($asset->draft?->language ?? 'en'),
+                );
+            } elseif ($aiDesignSkeleton) {
                 $this->drawAiDesignText(
                     $image,
                     $plan,
@@ -166,26 +179,35 @@ final class RenderStoryOverlayAsset
                     json_encode([
                         'overlay_plan' => $plan,
                         'overlay_placement' => $placement,
+                        'ai_story_design_plan' => $aiStoryDesignPlan,
                     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ),
                 'metadata' => [
                     ...$metadata,
                     'overlay_mode' => $mode,
                     'overlay_rendered' => true,
-                    'overlay_renderer' => $aiDesignSkeleton
-                        ? 'gd_ai_design_text_v1'
-                        : 'gd_signature_v3',
+                    'overlay_renderer' => $aiDesignBackground
+                        ? 'gd_ai_design_json_v1'
+                        : ($aiDesignSkeleton
+                            ? 'gd_ai_design_text_v1'
+                            : 'gd_signature_v3'),
                     'overlay_plan' => $plan,
                     'overlay_placement' => $placement,
                     'story_style_preset' =>
-                        $placement['style_preset']
+                        ($aiDesignBackground
+                            ? ($aiStoryDesignPlan['style_preset'] ?? null)
+                            : ($placement['style_preset'] ?? null))
                         ?? ($metadata['story_style_preset']
                             ?? 'premium_editorial_signature'),
                     'text_policy' => 'verified_story_overlay',
-                    'final_render_provider' => $aiDesignSkeleton
-                        ? 'openai_image_plus_gd_text'
-                        : ($metadata['final_render_provider'] ?? 'local_renderer'),
-                    'ai_design_text_applied' => $aiDesignSkeleton,
+                    'final_render_provider' => $aiDesignBackground
+                        ? 'openai_background_plus_design_json_plus_gd'
+                        : ($aiDesignSkeleton
+                            ? 'openai_image_plus_gd_text'
+                            : ($metadata['final_render_provider'] ?? 'local_renderer')),
+                    'ai_design_text_applied' =>
+                        $aiDesignSkeleton || $aiDesignBackground,
+                    'ai_design_plan_applied' => $aiDesignBackground,
                     'story_safe_zones' => [
                         'top_reserved_px' => 105,
                         'bottom_reserved_px' => 70,
@@ -273,6 +295,661 @@ final class RenderStoryOverlayAsset
         }
 
         return false;
+    }
+
+    /** @param \GdImage|resource $image
+     *  @param array<string,mixed> $plan
+     *  @param array<string,mixed> $design
+     */
+    private function drawAiStoryDesignPlan(
+        $image,
+        array $plan,
+        array $design,
+        string $language,
+    ): void {
+        $headline = is_array($design['headline'] ?? null)
+            ? $design['headline']
+            : [];
+        $support = is_array($design['support'] ?? null)
+            ? $design['support']
+            : [];
+        $decoration = is_array($design['decoration'] ?? null)
+            ? $design['decoration']
+            : [];
+        $cta = is_array($design['cta'] ?? null)
+            ? $design['cta']
+            : [];
+        $handle = is_array($design['handle'] ?? null)
+            ? $design['handle']
+            : [];
+        $poll = is_array($design['poll'] ?? null)
+            ? $design['poll']
+            : [];
+
+        $headlineRegion = $this->pixelRegion(
+            is_array($headline['region'] ?? null)
+                ? $headline['region']
+                : [],
+            ['x' => 92, 'y' => 145, 'width' => 840, 'height' => 350],
+        );
+        $headlineFont = $this->designFont(
+            (string) ($headline['font'] ?? 'serif_bold'),
+        );
+        $headlineFit = $this->fitRequiredText(
+            (string) ($plan['headline'] ?? ''),
+            $headlineFont,
+            max(220, $headlineRegion['width']),
+            3,
+            (int) ($headline['preferred_size'] ?? 48),
+            (int) ($headline['minimum_size'] ?? 26),
+            $this->safeHeadlineFallback($language),
+        );
+        $headlineColor = $this->color(
+            $image,
+            $this->safeHex((string) ($headline['color'] ?? '#8B4E54'), '#8B4E54'),
+            1.0,
+        );
+        $headlineAlign = $this->safeAlign(
+            (string) ($headline['align'] ?? 'center'),
+        );
+        $headlineX = $this->alignedX(
+            $headlineRegion,
+            $headlineAlign,
+        );
+        $headlineLines = max(
+            1,
+            count(explode("\n", $headlineFit['text'])),
+        );
+        $headlineLineHeight = $headlineFit['font_size'] + 10;
+        $headlineBlockHeight = $headlineLines * $headlineLineHeight;
+        $headlineY = $headlineRegion['y']
+            + max(
+                $headlineFit['font_size'],
+                (int) round(
+                    ($headlineRegion['height'] - $headlineBlockHeight) / 2,
+                ) + $headlineFit['font_size'],
+            );
+
+        $this->drawTextBlock(
+            $image,
+            $headlineFit['text'],
+            $headlineX,
+            $headlineY,
+            $headlineAlign,
+            $headlineFont,
+            $headlineFit['font_size'],
+            $headlineColor,
+            null,
+            $headlineLineHeight,
+        );
+
+        if (($support['enabled'] ?? false) === true
+            && trim((string) ($plan['subheadline'] ?? '')) !== '') {
+            $supportRegion = $this->pixelRegion(
+                is_array($support['region'] ?? null)
+                    ? $support['region']
+                    : [],
+                ['x' => 154, 'y' => 520, 'width' => 716, 'height' => 170],
+            );
+            $supportFont = $this->designFont(
+                (string) ($support['font'] ?? 'sans'),
+            );
+            $supportFit = $this->fitOptionalText(
+                (string) ($plan['subheadline'] ?? ''),
+                $supportFont,
+                max(220, $supportRegion['width']),
+                3,
+                (int) ($support['preferred_size'] ?? 25),
+                (int) ($support['minimum_size'] ?? 15),
+            );
+            if ($supportFit['text'] !== '') {
+                $supportAlign = $this->safeAlign(
+                    (string) ($support['align'] ?? 'center'),
+                );
+                $supportColor = $this->color(
+                    $image,
+                    $this->safeHex(
+                        (string) ($support['color'] ?? '#5A4A4D'),
+                        '#5A4A4D',
+                    ),
+                    1.0,
+                );
+                $this->drawTextBlock(
+                    $image,
+                    $supportFit['text'],
+                    $this->alignedX($supportRegion, $supportAlign),
+                    $supportRegion['y']
+                        + (int) round($supportRegion['height'] * 0.45),
+                    $supportAlign,
+                    $supportFont,
+                    $supportFit['font_size'],
+                    $supportColor,
+                    null,
+                    $supportFit['font_size'] + 8,
+                );
+            }
+        }
+
+        if (($decoration['enabled'] ?? false) === true
+            && ($decoration['type'] ?? 'none') !== 'none') {
+            $this->drawPlannedDecoration(
+                $image,
+                $decoration,
+            );
+        }
+
+        if (($poll['enabled'] ?? false) === true
+            && ($plan['template'] ?? null) === 'poll_cta') {
+            $this->drawPlannedPoll(
+                $image,
+                $plan,
+                $poll,
+                $language,
+            );
+        }
+
+        if (($cta['enabled'] ?? false) === true
+            && trim((string) ($plan['cta'] ?? '')) !== '') {
+            $this->drawPlannedCta(
+                $image,
+                (string) $plan['cta'],
+                $cta,
+                $language,
+            );
+        }
+
+        if (($handle['enabled'] ?? false) === true
+            && trim((string) ($plan['handle'] ?? '')) !== '') {
+            $handleRegion = $this->pixelRegion(
+                is_array($handle['region'] ?? null)
+                    ? $handle['region']
+                    : [],
+                ['x' => 256, 'y' => 1660, 'width' => 512, 'height' => 82],
+            );
+            $handleFont = $this->designFont(
+                (string) ($handle['font'] ?? 'sans'),
+            );
+            $handleFit = $this->fitOptionalText(
+                (string) $plan['handle'],
+                $handleFont,
+                max(180, $handleRegion['width']),
+                1,
+                (int) ($handle['preferred_size'] ?? 19),
+                (int) ($handle['minimum_size'] ?? 12),
+            );
+            if ($handleFit['text'] !== '') {
+                $handleAlign = $this->safeAlign(
+                    (string) ($handle['align'] ?? 'center'),
+                );
+                $handleColor = $this->color(
+                    $image,
+                    $this->safeHex(
+                        (string) ($handle['color'] ?? '#5A3E46'),
+                        '#5A3E46',
+                    ),
+                    1.0,
+                );
+                $this->drawTextBlock(
+                    $image,
+                    $handleFit['text'],
+                    $this->alignedX($handleRegion, $handleAlign),
+                    $handleRegion['y']
+                        + (int) round($handleRegion['height'] * 0.68),
+                    $handleAlign,
+                    $handleFont,
+                    $handleFit['font_size'],
+                    $handleColor,
+                    null,
+                    $handleFit['font_size'] + 4,
+                );
+            }
+        }
+    }
+
+    /** @param \GdImage|resource $image
+     *  @param array<string,mixed> $decoration
+     */
+    private function drawPlannedDecoration(
+        $image,
+        array $decoration,
+    ): void {
+        $x = (int) round(
+            max(0, min(1000, (int) ($decoration['x'] ?? 200))) * 1.024,
+        );
+        $y = (int) round(
+            max(0, min(1000, (int) ($decoration['y'] ?? 270))) * 1.824,
+        );
+        $width = (int) round(
+            max(0, min(1000, (int) ($decoration['width'] ?? 600))) * 1.024,
+        );
+        $color = $this->color(
+            $image,
+            $this->safeHex(
+                (string) ($decoration['color'] ?? '#D8A1A0'),
+                '#D8A1A0',
+            ),
+            0.9,
+        );
+
+        if ($width < 40) {
+            return;
+        }
+
+        $type = (string) ($decoration['type'] ?? 'divider');
+        if ($type === 'divider_heart') {
+            $gap = 70;
+            $middle = $x + (int) round($width / 2);
+            imageline(
+                $image,
+                $x,
+                $y,
+                max($x, $middle - $gap),
+                $y,
+                $color,
+            );
+            imageline(
+                $image,
+                min($x + $width, $middle + $gap),
+                $y,
+                $x + $width,
+                $y,
+                $color,
+            );
+            imagettftext(
+                $image,
+                34,
+                0,
+                $middle - 22,
+                $y + 16,
+                $color,
+                self::SANS,
+                '♡',
+            );
+
+            return;
+        }
+
+        imageline(
+            $image,
+            $x,
+            $y,
+            $x + $width,
+            $y,
+            $color,
+        );
+    }
+
+    /** @param \GdImage|resource $image
+     *  @param array<string,mixed> $cta
+     */
+    private function drawPlannedCta(
+        $image,
+        string $text,
+        array $cta,
+        string $language,
+    ): void {
+        $region = $this->pixelRegion(
+            is_array($cta['region'] ?? null)
+                ? $cta['region']
+                : [],
+            ['x' => 184, 'y' => 1486, 'width' => 656, 'height' => 146],
+        );
+        $radius = (int) round(
+            max(0, min(500, (int) ($cta['radius'] ?? 48))) * 1.024,
+        );
+        $fill = $this->color(
+            $image,
+            $this->safeHex(
+                (string) ($cta['fill_color'] ?? '#DDA9A1'),
+                '#DDA9A1',
+            ),
+            0.96,
+        );
+        $textColor = $this->color(
+            $image,
+            $this->safeHex(
+                (string) ($cta['text_color'] ?? '#5A3E46'),
+                '#5A3E46',
+            ),
+            1.0,
+        );
+        $iconFill = $this->color(
+            $image,
+            $this->safeHex(
+                (string) ($cta['icon_fill_color'] ?? '#B96F68'),
+                '#B96F68',
+            ),
+            0.98,
+        );
+        $iconColor = $this->color(
+            $image,
+            $this->safeHex(
+                (string) ($cta['icon_color'] ?? '#FFF9F6'),
+                '#FFF9F6',
+            ),
+            1.0,
+        );
+
+        $this->roundedRectangle(
+            $image,
+            $region['x'],
+            $region['y'],
+            $region['width'],
+            $region['height'],
+            min(
+                (int) floor(min($region['width'], $region['height']) / 2),
+                max(1, $radius),
+            ),
+            $fill,
+        );
+
+        $icon = (string) ($cta['icon'] ?? 'paper_plane');
+        $iconSide = (string) ($cta['icon_side'] ?? 'left');
+        $iconDiameter = min(
+            max(48, (int) round($region['height'] * 0.72)),
+            104,
+        );
+        $iconCenterY = $region['y']
+            + (int) round($region['height'] / 2);
+        $iconCenterX = $iconSide === 'right'
+            ? $region['x'] + $region['width']
+                - (int) round($region['height'] / 2)
+            : $region['x'] + (int) round($region['height'] / 2);
+
+        $textLeft = $region['x'] + 34;
+        $textRight = $region['x'] + $region['width'] - 34;
+
+        if ($icon !== 'none' && $iconSide !== 'none') {
+            imagefilledellipse(
+                $image,
+                $iconCenterX,
+                $iconCenterY,
+                $iconDiameter,
+                $iconDiameter,
+                $iconFill,
+            );
+            $this->drawPlannedIcon(
+                $image,
+                $icon,
+                $iconCenterX,
+                $iconCenterY,
+                $iconDiameter,
+                $iconColor,
+            );
+
+            if ($iconSide === 'left') {
+                $textLeft = $iconCenterX
+                    + (int) round($iconDiameter / 2)
+                    + 24;
+            } else {
+                $textRight = $iconCenterX
+                    - (int) round($iconDiameter / 2)
+                    - 24;
+            }
+        }
+
+        $textWidth = max(160, $textRight - $textLeft);
+        $font = $this->designFont(
+            (string) ($cta['font'] ?? 'sans'),
+        );
+        $fit = $this->fitRequiredText(
+            $text,
+            $font,
+            $textWidth,
+            2,
+            (int) ($cta['preferred_size'] ?? 26),
+            (int) ($cta['minimum_size'] ?? 15),
+            $this->safeCtaFallback($language),
+        );
+        $lines = max(1, count(explode("\n", $fit['text'])));
+        $lineHeight = $fit['font_size'] + 7;
+        $blockHeight = $lines * $lineHeight;
+        $baseline = $region['y']
+            + (int) round(($region['height'] - $blockHeight) / 2)
+            + $fit['font_size'];
+
+        $this->drawTextBlock(
+            $image,
+            $fit['text'],
+            $textLeft + (int) round($textWidth / 2),
+            $baseline,
+            'center',
+            $font,
+            $fit['font_size'],
+            $textColor,
+            null,
+            $lineHeight,
+        );
+    }
+
+    /** @param \GdImage|resource $image */
+    private function drawPlannedIcon(
+        $image,
+        string $icon,
+        int $cx,
+        int $cy,
+        int $diameter,
+        int $color,
+    ): void {
+        $half = max(12, (int) round($diameter * 0.23));
+
+        if ($icon === 'arrow') {
+            imageline(
+                $image,
+                $cx - $half,
+                $cy,
+                $cx + $half,
+                $cy,
+                $color,
+            );
+            imageline(
+                $image,
+                $cx + $half,
+                $cy,
+                $cx + (int) round($half * 0.25),
+                $cy - (int) round($half * 0.65),
+                $color,
+            );
+            imageline(
+                $image,
+                $cx + $half,
+                $cy,
+                $cx + (int) round($half * 0.25),
+                $cy + (int) round($half * 0.65),
+                $color,
+            );
+
+            return;
+        }
+
+        $points = [
+            $cx - $half, $cy - (int) round($half * 0.2),
+            $cx + $half, $cy - $half,
+            $cx + (int) round($half * 0.45), $cy + $half,
+            $cx, $cy + (int) round($half * 0.25),
+            $cx - (int) round($half * 0.35), $cy + (int) round($half * 0.65),
+        ];
+        imagepolygon($image, $points, $color);
+    }
+
+    /** @param \GdImage|resource $image
+     *  @param array<string,mixed> $plan
+     *  @param array<string,mixed> $poll
+     */
+    private function drawPlannedPoll(
+        $image,
+        array $plan,
+        array $poll,
+        string $language,
+    ): void {
+        $question = trim((string) ($plan['poll_question'] ?? ''));
+        $options = array_values(array_filter(
+            is_array($plan['poll_options'] ?? null)
+                ? $plan['poll_options']
+                : [],
+            static fn ($value): bool =>
+                is_string($value) && trim($value) !== '',
+        ));
+        if ($question === '' || count($options) < 2) {
+            return;
+        }
+
+        $region = $this->pixelRegion(
+            is_array($poll['region'] ?? null)
+                ? $poll['region']
+                : [],
+            ['x' => 154, 'y' => 1186, 'width' => 716, 'height' => 274],
+        );
+        $radius = (int) round(
+            max(0, min(500, (int) ($poll['radius'] ?? 28))) * 1.024,
+        );
+        $fill = $this->color(
+            $image,
+            $this->safeHex(
+                (string) ($poll['fill_color'] ?? '#FFF8F3'),
+                '#FFF8F3',
+            ),
+            0.94,
+        );
+        $questionColor = $this->color(
+            $image,
+            $this->safeHex(
+                (string) ($poll['question_color'] ?? '#5A3E46'),
+                '#5A3E46',
+            ),
+            1.0,
+        );
+        $optionText = $this->color(
+            $image,
+            $this->safeHex(
+                (string) ($poll['option_text_color'] ?? '#5A3E46'),
+                '#5A3E46',
+            ),
+            1.0,
+        );
+
+        $this->roundedRectangle(
+            $image,
+            $region['x'],
+            $region['y'],
+            $region['width'],
+            $region['height'],
+            min(
+                (int) floor(min($region['width'], $region['height']) / 2),
+                max(1, $radius),
+            ),
+            $fill,
+        );
+
+        $questionFit = $this->fitOptionalText(
+            $question,
+            self::SERIF_BOLD,
+            max(220, $region['width'] - 80),
+            2,
+            str_starts_with(strtolower($language), 'hy') ? 22 : 24,
+            15,
+        );
+        $this->drawTextBlock(
+            $image,
+            $questionFit['text'],
+            $region['x'] + (int) round($region['width'] / 2),
+            $region['y'] + 64,
+            'center',
+            self::SERIF_BOLD,
+            $questionFit['font_size'],
+            $questionColor,
+            null,
+            $questionFit['font_size'] + 7,
+        );
+
+        $gap = 24;
+        $optionY = $region['y'] + $region['height'] - 86;
+        $optionWidth = (int) floor(
+            ($region['width'] - 72 - $gap) / 2,
+        );
+        foreach ([0, 1] as $index) {
+            $optionX = $region['x'] + 36
+                + ($index * ($optionWidth + $gap));
+            $optionFill = $this->color(
+                $image,
+                $this->safeHex(
+                    (string) (
+                        $index === 0
+                            ? ($poll['option_fill_left'] ?? '#EAB9BC')
+                            : ($poll['option_fill_right'] ?? '#F3E4DE')
+                    ),
+                    $index === 0 ? '#EAB9BC' : '#F3E4DE',
+                ),
+                0.96,
+            );
+            $this->roundedRectangle(
+                $image,
+                $optionX,
+                $optionY,
+                $optionWidth,
+                58,
+                29,
+                $optionFill,
+            );
+            $fit = $this->fitOptionalText(
+                (string) $options[$index],
+                self::SANS_BOLD,
+                max(80, $optionWidth - 30),
+                1,
+                19,
+                12,
+            );
+            $this->drawTextBlock(
+                $image,
+                $fit['text'],
+                $optionX + (int) round($optionWidth / 2),
+                $optionY + 38,
+                'center',
+                self::SANS_BOLD,
+                $fit['font_size'],
+                $optionText,
+                null,
+                $fit['font_size'] + 4,
+            );
+        }
+    }
+
+    /** @param array{x:int,y:int,width:int,height:int} $region */
+    private function alignedX(
+        array $region,
+        string $align,
+    ): int {
+        return match ($align) {
+            'left' => $region['x'],
+            'right' => $region['x'] + $region['width'],
+            default => $region['x']
+                + (int) round($region['width'] / 2),
+        };
+    }
+
+    private function designFont(string $font): string
+    {
+        return match ($font) {
+            'sans_bold' => self::SANS_BOLD,
+            'sans' => self::SANS,
+            default => self::SERIF_BOLD,
+        };
+    }
+
+    private function safeAlign(string $align): string
+    {
+        return in_array($align, ['left', 'center', 'right'], true)
+            ? $align
+            : 'center';
+    }
+
+    private function safeHex(
+        string $value,
+        string $fallback,
+    ): string {
+        return preg_match('/^#[0-9A-Fa-f]{6}$/', $value) === 1
+            ? strtoupper($value)
+            : strtoupper($fallback);
     }
 
     /** @param \GdImage|resource $image

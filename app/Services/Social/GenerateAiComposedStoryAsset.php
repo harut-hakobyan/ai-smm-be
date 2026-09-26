@@ -16,6 +16,7 @@ final class GenerateAiComposedStoryAsset
 {
     public function __construct(
         private readonly BuildStoryOverlayPlan $overlayPlanner,
+        private readonly BuildAiStoryDesignPlan $designPlanner,
     ) {}
 
     public function generate(
@@ -164,7 +165,7 @@ final class GenerateAiComposedStoryAsset
         }
 
         try {
-            return SocialVisualAsset::query()->create([
+            $asset = SocialVisualAsset::query()->create([
                 'tenant_id' => $tenant->id,
                 'visual_generation_run_id' =>
                     $baseAsset->visual_generation_run_id,
@@ -187,18 +188,20 @@ final class GenerateAiComposedStoryAsset
                 'prompt_hash' => hash('sha256', $prompt),
                 'metadata' => [
                     ...$metadata,
-                    'origin' => 'ai_full_creative_design',
+                    'origin' => 'ai_full_creative_background',
                     'story_rendering_mode' => 'ai_full_creative',
-                    'final_render_provider' => 'openai_image_plus_gd_text_pending',
+                    'final_render_provider' =>
+                        'openai_background_plus_design_json_plus_gd_pending',
                     'ai_full_creative' => true,
-                    'ai_design_skeleton' => true,
+                    'ai_design_background' => true,
+                    'ai_design_skeleton' => false,
                     'ai_full_creative_quality' => $quality,
                     'ai_full_creative_base_asset_id' => $baseAsset->id,
                     'overlay_mode' => $overlayMode,
                     'overlay_rendered' => false,
                     'overlay_plan' => $plan,
                     'story_style_preset' => $stylePreset,
-                    'text_policy' => 'ai_design_base',
+                    'text_policy' => 'ai_background_only',
                     'publishing_allowed' => false,
                     'shadow_mode' => true,
                     'revised_prompt' =>
@@ -206,6 +209,23 @@ final class GenerateAiComposedStoryAsset
                 ],
                 'generated_at' => now(),
             ]);
+
+            $designPlan = $this->designPlanner->build(
+                $tenant,
+                $asset,
+                $plan,
+            );
+
+            $asset->forceFill([
+                'metadata' => [
+                    ...(is_array($asset->metadata)
+                        ? $asset->metadata
+                        : []),
+                    'ai_story_design_plan' => $designPlan,
+                ],
+            ])->save();
+
+            return $asset->refresh();
         } catch (Throwable $exception) {
             $targetDisk->delete($path);
             throw $exception;
@@ -237,27 +257,27 @@ final class GenerateAiComposedStoryAsset
 
         $style = $stylePreset === 'premium_floral_signature'
             ? [
-                'Art direction: premium luxury florist Instagram Story.',
+                'Art direction: premium luxury florist editorial photography for Instagram Story.',
                 'Keep the real bouquet/product as the hero. Preserve the recognizable arrangement, flower types, dominant colors, wrapping and product identity from the supplied reference image.',
-                'Use warm natural window light, blush/cream/beige tones, soft editorial shadows, elegant negative space, refined depth and premium florist campaign styling.',
-                'Reserve an elegant high-fashion/editorial headline zone in the upper safe area, with enough blank low-detail space for later serif typography. Do not draw any letters there.',
-                'Use a subtle decorative divider/accent near the blank headline zone when it improves balance.',
-                'Create a premium rounded blush/cream CTA pill in the lower safe area, visually integrated into the design. It may include a tasteful paper-plane/message icon, but the pill interior must remain blank and text-free.',
-                'Reserve a subtle clean handle zone centered near the bottom safe area, with no letters or username rendered.',
+                'Use warm natural window light, blush/cream/beige tones, soft editorial shadows, refined depth and premium florist campaign styling.',
+                'Compose the bouquet mainly in the middle/lower portion when natural, leaving genuine calm low-detail negative space in the upper safe area for later headline typography.',
+                'Also leave a clean lower safe area that can accept a deterministic CTA and handle without covering the bouquet.',
+                'Generate photography/composition only. Do not add graphic design UI.',
             ]
             : [
-                'Art direction: premium editorial Instagram Story.',
+                'Art direction: premium editorial photography for Instagram Story.',
                 'Keep the real subject/product as the hero and preserve its identity from the supplied reference image.',
-                'Use refined negative space, restrained color accents and a polished premium campaign look with clearly reserved blank typography zones.',
-                'Create an integrated rounded premium CTA pill rather than a generic caption box, but keep it completely blank and free of text.',
+                'Use refined negative space, restrained natural styling and a polished premium campaign photograph.',
+                'Leave genuine upper and lower safe negative-space zones for later deterministic graphic design.',
+                'Generate photography/composition only. Do not add graphic design UI.',
             ];
 
         $copyRules = [
-            'CRITICAL TYPOGRAPHY RULE: DO NOT render any letters, words, numbers, handles, logos, pseudo-text, fake glyphs, placeholder characters or readable signage anywhere in the image.',
-            'This stage creates the premium VISUAL DESIGN SKELETON only. Exact verified Unicode copy will be added later by a deterministic font renderer.',
-            'You may create purely decorative non-text elements such as a divider line, heart outline, blank rounded CTA pill, blank poll cards, icon shapes, borders, shadows and empty typography zones.',
+            'CRITICAL: generate the BACKGROUND PHOTOGRAPH ONLY.',
+            'DO NOT render letters, words, numbers, usernames, logos, pseudo-text, fake glyphs, captions, labels or readable signage anywhere in the image.',
+            'DO NOT draw CTA pills, buttons, boxes, cards, borders, hearts, divider lines, arrows, icons, poll controls, frames, typography containers or other graphic-design UI.',
             'Do not invent public-facing claims, prices, discounts, urgency, links, awards or delivery promises.',
-            'Do not place decorative typography containers over the bouquet/product focal area.',
+            'Preserve clean natural negative space instead of drawing placeholders.',
             'Respect Instagram Story top and bottom UI safe zones.',
         ];
 
@@ -269,12 +289,12 @@ final class GenerateAiComposedStoryAsset
             'Handle character count: '.mb_strlen($handle),
             'Poll-question character count: '.mb_strlen($pollQuestion),
             'Poll option count: '.count($pollOptions),
-            'Reserve enough empty room for these lengths, but DO NOT render the actual text.',
+            'Reserve enough NATURAL empty photographic space for these lengths. Do not draw placeholder boxes or UI.',
         ];
 
         return implode("\n", [
-            'Transform the supplied 9:16 Story reference into a professionally designed Instagram Story VISUAL SKELETON for final deterministic typography.',
-            'Output: one vertical 1024x1824 image. It should already look like a premium designer-made Story in composition, lighting, decorative treatment and layout, but every area intended for text must remain blank and free of glyphs.',
+            'Transform the supplied 9:16 Story reference into a premium Story BACKGROUND PHOTOGRAPH for a deterministic design renderer.',
+            'Output: one vertical 1024x1824 premium photograph. It should be complete in subject composition, lighting, styling and negative-space balance, but must contain no graphic-design UI or typography.',
             ...$style,
             ...$copyRules,
             ...$copy,
@@ -290,7 +310,7 @@ final class GenerateAiComposedStoryAsset
                 1400,
             ),
             $revisionFeedback !== []
-                ? 'Visual Critic revision feedback from the previous attempt. Use it only to improve composition/layout/style. Never copy or render any quoted text from this feedback: '.
+                ? 'Visual Critic revision feedback from the previous attempt. Use it only to improve photographic composition, product presentation, lighting and negative space. Never reproduce UI or quoted text from this feedback: '.
                     json_encode(
                         $revisionFeedback,
                         JSON_UNESCAPED_UNICODE
@@ -298,7 +318,7 @@ final class GenerateAiComposedStoryAsset
                     )
                 : '',
             'Preserve realism. Do not fabricate extra products, people, logos, brand marks, watermarks, prices or operational claims.',
-            'The composition hierarchy should already reserve a strong elegant headline zone, product as hero, lower CTA zone, subtle handle zone and generous breathing room, while containing zero rendered text.',
+            'The photograph should reserve generous upper and lower negative space while keeping the product as hero. A separate structured design planner will decide every graphic/text element afterward.',
         ]);
     }
 
