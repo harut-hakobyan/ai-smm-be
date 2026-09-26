@@ -266,7 +266,7 @@ final class GenerateTenantContentDrafts
                 ],
             ],
             (string) config('social.openai.creator.model', 'gpt-5.6'),
-            'low',
+            'medium',
             5000,
         );
 
@@ -486,7 +486,18 @@ Requirements:
 - Never invent products, services, prices, discounts, dates, availability, locations, features, statistics, testimonials, reviews, awards, opening hours, guarantees, urgency or operational claims.
 - If a proposed strategy would require an unsupported fact, write around it conservatively.
 - Make the hook specific and scroll-stopping without clickbait.
-- Caption should be useful, human, concise and native-sounding for its requested language.
+- Caption realism is a primary quality requirement. Write like the real person running this tenant's social account, not like an advertising copywriter, translator or AI.
+- Use recent_caption_samples as a HOUSE-STYLE reference for length, rhythm, directness, emoji density, level of emotion and formality. Never copy them verbatim; learn the style while keeping the new caption distinct.
+- Before returning each caption, silently consider several alternatives and choose the one that sounds most natural, least translated and least AI-generated.
+- Prefer ordinary contemporary language, short natural sentences, broadly relatable thoughts, useful observations, light emotion and simple questions when appropriate.
+- For short promotional/lifestyle posts, favor a compact core caption when that matches the tenant's history. Longer captions are appropriate only when the content genuinely needs education, explanation or useful detail.
+- Avoid generic marketing filler, slogans, corporate phrasing, literary/overly poetic language, abstract emotional language, forced cleverness and descriptions of what the viewer can already see.
+- Never invent a specific customer story, relationship, occasion, reaction, quote or scenario unless it is explicitly supported by business_facts or the content direction.
+- Do not repeat the headline or hook as the opening caption sentence unless repetition is deliberately required by the direction.
+- Use one natural CTA rather than stacking multiple CTAs. If verified contact/order wording is present in business_facts, it may be used exactly.
+- Emoji use must follow the tenant's real house style. If recent captions use tasteful emojis, normally use one context-appropriate emoji and occasionally two when natural; do not stack decorative emojis.
+- For Armenian consumer-facing captions, when the tenant's brand voice does not explicitly require formal address, prefer informal singular second-person forms such as դու, քո, քեզ, ուզում ես, կուզեիր, չգիտես, կընտրեիր and կուղարկեիր instead of formal/plural դուք, ձեր, ձեզ, ուզում եք, կուզեիք, չգիտեք, կընտրեիք and կուղարկեիք. Never mix informal and formal second-person address in the same caption.
+- The final caption should be believable enough that a native speaker seeing it on the actual business account would not suspect it was AI-generated.
 - CTA must not claim a booking path or website action unless supported by business_facts.
 - Hashtags must start with #, contain no spaces, and must not invent places/products.
 - visual_brief is a proposed creative concept only. Never claim the business already owns specific footage or photography.
