@@ -6,12 +6,17 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Jobs\RunCreatorCriticPipelineJob;
 use App\Models\SmmDirectorRun;
+use App\Models\SocialContentApprovalEvent;
+use App\Models\SocialContentCalendarItem;
 use App\Models\SocialContentDraft;
 use App\Models\SocialContentGenerationRun;
+use App\Models\SocialPublication;
+use App\Models\SocialVisualAsset;
 use App\Models\Tenant;
 use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 final class ContentDraftController extends Controller
 {
@@ -27,6 +32,7 @@ final class ContentDraftController extends Controller
 
         $drafts = SocialContentDraft::query()
             ->where('tenant_id', $tenant->id)
+            ->whereNull('archived_at')
             ->with('review')
             ->latest('id')
             ->limit(60)
@@ -141,6 +147,166 @@ final class ContentDraftController extends Controller
         RunCreatorCriticPipelineJob::dispatch((int) $tenant->id, (int) $run->id);
 
         return response()->json(['data' => $run], 202);
+    }
+
+    public function destroy(
+        Request $request,
+        Tenant $tenant,
+        string $draftGroupUuid,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $drafts = SocialContentDraft::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('draft_group_uuid', $draftGroupUuid)
+            ->get();
+
+        abort_if($drafts->isEmpty(), 404, 'Draft group was not found.');
+
+        $result = DB::transaction(
+            fn (): array => $this->removeGroup($tenant, $draftGroupUuid),
+        );
+
+        return response()->json(['data' => $result]);
+    }
+
+    public function destroyAll(
+        Request $request,
+        Tenant $tenant,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $groupUuids = SocialContentDraft::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereNull('archived_at')
+            ->distinct()
+            ->pluck('draft_group_uuid')
+            ->filter()
+            ->values();
+
+        $summary = DB::transaction(function () use ($tenant, $groupUuids): array {
+            $deleted = 0;
+            $archived = 0;
+            $removed = 0;
+
+            foreach ($groupUuids as $groupUuid) {
+                $result = $this->removeGroup($tenant, (string) $groupUuid);
+                $removed++;
+
+                if ($result['mode'] === 'deleted') {
+                    $deleted++;
+                } else {
+                    $archived++;
+                }
+            }
+
+            return [
+                'removed_groups' => $removed,
+                'deleted_groups' => $deleted,
+                'archived_groups' => $archived,
+            ];
+        });
+
+        return response()->json(['data' => $summary]);
+    }
+
+    /**
+     * @return array{
+     *   draft_group_uuid:string,
+     *   mode:string,
+     *   removed_versions:int
+     * }
+     */
+    private function removeGroup(
+        Tenant $tenant,
+        string $draftGroupUuid,
+    ): array {
+        $drafts = SocialContentDraft::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('draft_group_uuid', $draftGroupUuid)
+            ->get();
+
+        if ($drafts->isEmpty()) {
+            return [
+                'draft_group_uuid' => $draftGroupUuid,
+                'mode' => 'deleted',
+                'removed_versions' => 0,
+            ];
+        }
+
+        $ids = $drafts->pluck('id')->map('intval')->values()->all();
+        $referenced = $this->groupIsReferenced($tenant, $ids);
+
+        if ($referenced) {
+            SocialContentDraft::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('draft_group_uuid', $draftGroupUuid)
+                ->update([
+                    'archived_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+            return [
+                'draft_group_uuid' => $draftGroupUuid,
+                'mode' => 'archived',
+                'removed_versions' => count($ids),
+            ];
+        }
+
+        SocialContentDraft::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('id', $ids)
+            ->delete();
+
+        return [
+            'draft_group_uuid' => $draftGroupUuid,
+            'mode' => 'deleted',
+            'removed_versions' => count($ids),
+        ];
+    }
+
+    /**
+     * @param list<int> $draftIds
+     */
+    private function groupIsReferenced(
+        Tenant $tenant,
+        array $draftIds,
+    ): bool {
+        if ($draftIds === []) {
+            return false;
+        }
+
+        $calendarReferenced = SocialContentCalendarItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->where(function ($query) use ($draftIds): void {
+                $query
+                    ->whereIn('social_content_draft_id', $draftIds)
+                    ->orWhereIn('locked_draft_id', $draftIds);
+            })
+            ->exists();
+
+        if ($calendarReferenced) {
+            return true;
+        }
+
+        if (SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('social_content_draft_id', $draftIds)
+            ->exists()) {
+            return true;
+        }
+
+        if (SocialContentApprovalEvent::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('locked_draft_id', $draftIds)
+            ->exists()) {
+            return true;
+        }
+
+        return SocialPublication::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('locked_draft_id', $draftIds)
+            ->exists();
     }
 
     /** @return array<string,mixed> */
