@@ -80,6 +80,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('director/run', [SmmDirectorController::class, 'run']);
             Route::get('content-drafts', [ContentDraftController::class, 'index']);
             Route::post('content-drafts/generate', [ContentDraftController::class, 'generate']);
+            Route::delete('content-drafts', [ContentDraftController::class, 'destroyAll']);
+            Route::delete('content-drafts/{draftGroupUuid}', [ContentDraftController::class, 'destroy']);
             Route::get('manual-content', [ManualContentController::class, 'index']);
             Route::post('manual-content', [ManualContentController::class, 'store']);
             Route::get('manual-content/{generationRun}', [ManualContentController::class, 'show']);
