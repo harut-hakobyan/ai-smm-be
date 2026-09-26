@@ -60,6 +60,7 @@ final class PlanTenantContentCalendar
             ->where('tenant_id', $tenant->id)
             ->where('generation_run_id', $generationRun->id)
             ->where('status', 'approved')
+            ->whereNull('archived_at')
             ->with('review')
             ->orderBy('id')
             ->get()
