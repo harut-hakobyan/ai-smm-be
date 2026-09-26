@@ -44,62 +44,77 @@ final class GenerateTenantVisualAsset
             throw new RuntimeException('Only Critic-approved drafts can produce visual assets.');
         }
 
-        if ($draft->content_type === 'story'
-            && $supersedes !== null
-            && is_array($supersedes->metadata)
-            && ($supersedes->metadata['source_transform'] ?? false) === true
-            && is_numeric($supersedes->metadata['source_media_asset_id'] ?? null)) {
-            $revisionSource = SocialSourceAsset::query()
-                ->where('tenant_id', $tenant->id)
-                ->whereKey((int) $supersedes->metadata['source_media_asset_id'])
-                ->where('status', 'active')
-                ->where('ai_enabled', true)
-                ->where('asset_type', 'image')
-                ->first();
+        if (in_array($draft->content_type, ['photo', 'story'], true)) {
+            $selection = null;
 
-            if ($revisionSource) {
-                return $this->transformStoryFromSourceImage(
-                    $tenant,
-                    $calendarItem,
-                    $generationRun,
-                    $revisionSource,
-                    (string) ($supersedes->metadata['selection_confidence'] ?? 'medium'),
-                    (string) ($supersedes->metadata['selection_rationale'] ?? ''),
-                    $supersedes,
-                    $revisionFeedback,
+            if ($supersedes !== null
+                && is_array($supersedes->metadata)
+                && is_numeric($supersedes->metadata['source_media_asset_id'] ?? null)) {
+                $revisionSource = SocialSourceAsset::query()
+                    ->where('tenant_id', $tenant->id)
+                    ->whereKey((int) $supersedes->metadata['source_media_asset_id'])
+                    ->where('status', 'active')
+                    ->where('ai_enabled', true)
+                    ->where('asset_type', 'image')
+                    ->first();
+
+                if ($revisionSource) {
+                    $selection = [
+                        'asset' => $revisionSource,
+                        'confidence' => (string) (
+                            $supersedes->metadata['selection_confidence']
+                            ?? $supersedes->metadata['source_selection_confidence']
+                            ?? 'medium'
+                        ),
+                        'rationale' => (string) (
+                            $supersedes->metadata['selection_rationale']
+                            ?? $supersedes->metadata['source_selection_rationale']
+                            ?? 'Preserved the original real Media Library source during visual revision.'
+                        ),
+                    ];
+                }
+            }
+
+            $selection ??= $this->sourceSelector->select($tenant, $calendarItem);
+
+            if (! is_array($selection)
+                || ! ($selection['asset'] ?? null) instanceof SocialSourceAsset) {
+                throw new RuntimeException(
+                    'Inventory-grounded visual required: no suitable real Media Library image matched this '.
+                    $draft->content_type.
+                    ' draft. Visual Creator will not invent a product or subject that the business may not offer.',
                 );
             }
-        }
 
-        if ($supersedes === null && in_array($draft->content_type, ['photo', 'story'], true)) {
-            $selection = $this->sourceSelector->select($tenant, $calendarItem);
-
-            if (is_array($selection)
-                && ($selection['asset'] ?? null) instanceof SocialSourceAsset) {
-                try {
-                    if ($draft->content_type === 'story') {
-                        return $this->transformStoryFromSourceImage(
-                            $tenant,
-                            $calendarItem,
-                            $generationRun,
-                            $selection['asset'],
-                            (string) ($selection['confidence'] ?? 'low'),
-                            (string) ($selection['rationale'] ?? ''),
-                        );
-                    }
-
-                    return $this->fromSourceImage(
+            try {
+                if ($draft->content_type === 'story') {
+                    return $this->transformStoryFromSourceImage(
                         $tenant,
                         $calendarItem,
                         $generationRun,
                         $selection['asset'],
                         (string) ($selection['confidence'] ?? 'low'),
                         (string) ($selection['rationale'] ?? ''),
+                        $supersedes,
+                        $revisionFeedback,
                     );
-                } catch (Throwable $exception) {
-                    report($exception);
-                    // Fall back to generated media rather than failing the whole visual cycle.
                 }
+
+                return $this->fromSourceImage(
+                    $tenant,
+                    $calendarItem,
+                    $generationRun,
+                    $selection['asset'],
+                    (string) ($selection['confidence'] ?? 'low'),
+                    (string) ($selection['rationale'] ?? ''),
+                    $supersedes,
+                );
+            } catch (Throwable $exception) {
+                throw new RuntimeException(
+                    'Inventory-grounded visual generation failed. The system will not fall back to an invented product image: '.
+                    $exception->getMessage(),
+                    previous: $exception,
+                );
             }
         }
 
@@ -403,6 +418,9 @@ final class GenerateTenantVisualAsset
                     'purpose' => 'story_image',
                     'origin' => 'source_media_transformed',
                     'real_source_media' => true,
+                    'inventory_grounding_required' => true,
+                    'inventory_grounding_mode' => 'reference_locked_transform',
+                    'source_identity_lock' => true,
                     'source_media_asset_id' => $source->id,
                     'source_media_uuid' => $source->uuid,
                     'source_transform' => true,
@@ -512,8 +530,11 @@ final class GenerateTenantVisualAsset
             'Transform the supplied real business photo into a new, premium Instagram Story creative.',
             ...$signatureInstructions,
             ...$directionInstructions,
-            'The supplied image is the factual visual reference and must remain recognizably the same real product/arrangement. Preserve the identity, flower types, dominant colors, packaging and important product details rather than replacing it with a different invented product.',
-            'Do not merely resize, center-crop, blur-background, or repost the input. Create a meaningfully redesigned social-media composition around the real source subject.',
+            'INVENTORY GROUNDING IS THE #1 RULE. The supplied image is the factual visual reference and must remain recognizably the same real product/arrangement.',
+            'Preserve the exact visible product identity, flower/product types, dominant colors, wrapping/packaging, proportions and important distinctive details.',
+            'Do NOT add, substitute, upgrade or invent flower varieties, bouquet ingredients, products, packaging styles or sellable items that are not visibly supported by the source image.',
+            'You may change only presentation-level elements such as crop, framing, background treatment, lighting and non-product decorative atmosphere. If uncertain whether an element is part of the sellable product, preserve it rather than redesigning it.',
+            'Do not merely resize, center-crop, blur-background, or repost the input. Create a meaningfully redesigned social-media composition around the real source subject without changing what the business appears to sell.',
             'Output requirement: vertical 9:16 Story creative, 1024x1824. Keep the primary subject clear and away from extreme top/bottom Instagram UI zones.',
             'Creative objective: high-engagement, contemporary Instagram Story aesthetics with strong visual hierarchy, depth, tasteful editorial lighting, modern composition, and scroll-stopping framing. There is no guarantee of virality; optimize the creative treatment for attention and brand fit.',
             'Use trend context only as visual inspiration when reliable trends are supplied. Never render trend claims or invent facts because a topic is trending.',
@@ -545,7 +566,7 @@ final class GenerateTenantVisualAsset
                 : '',
             'Keep the base image text-free. Do not render captions, logos, watermarks, prices, fake UI, stickers, polls, links, gibberish, pseudo-letters or fabricated brand marks.',
             'Leave intentional safe negative space where a later verified overlay could be added, but the generated image itself must contain no text.',
-            'Do not fabricate extra products, awards, testimonials, celebrities, locations, promotions or operational claims.',
+            'Do not fabricate extra products, flowers, bouquet ingredients, packaging, awards, testimonials, celebrities, locations, promotions or operational claims.',
             'The result should clearly look like a designed Story creative derived from the source photo, not the unchanged uploaded photo.',
         ]);
     }
@@ -595,6 +616,7 @@ final class GenerateTenantVisualAsset
         SocialSourceAsset $source,
         string $selectionConfidence,
         string $selectionRationale,
+        ?SocialVisualAsset $supersedes = null,
     ): SocialVisualAsset {
         $draft = $calendarItem->draft;
         if (! $draft) {
@@ -678,11 +700,18 @@ final class GenerateTenantVisualAsset
                 throw new RuntimeException('Prepared source image is unreadable.');
             }
 
-            $groupUuid = (string) Str::uuid();
+            $groupUuid = $supersedes?->asset_group_uuid ?? (string) Str::uuid();
+            $version = $supersedes
+                ? (int) SocialVisualAsset::query()
+                    ->where('tenant_id', $tenant->id)
+                    ->where('asset_group_uuid', $groupUuid)
+                    ->max('version') + 1
+                : 1;
             $path = sprintf(
-                'tenants/%d/visuals/%s/v1.jpg',
+                'tenants/%d/visuals/%s/v%d.jpg',
                 $tenant->id,
                 $groupUuid,
+                $version,
             );
 
             $disk = Storage::disk('local');
@@ -697,8 +726,8 @@ final class GenerateTenantVisualAsset
                     'calendar_item_id' => $calendarItem->id,
                     'social_content_draft_id' => $draft->id,
                     'asset_group_uuid' => $groupUuid,
-                    'supersedes_asset_id' => null,
-                    'version' => 1,
+                    'supersedes_asset_id' => $supersedes?->id,
+                    'version' => $version,
                     'status' => 'generated',
                     'asset_type' => 'image',
                     'purpose' => $draft->content_type === 'story'
@@ -721,6 +750,9 @@ final class GenerateTenantVisualAsset
                             ? 'story_image'
                             : 'post_image',
                         'real_source_media' => true,
+                        'inventory_grounding_required' => true,
+                        'inventory_grounding_mode' => 'exact_real_source',
+                        'source_identity_lock' => true,
                         'source_media_asset_id' => $source->id,
                         'source_media_uuid' => $source->uuid,
                         'selection_confidence' => $selectionConfidence,
