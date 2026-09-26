@@ -51,7 +51,7 @@ final class ReviewTenantReelAsset
         $localPath = tempnam(sys_get_temp_dir(), 'smm-reel-review-');
 
         if ($localPath === false) {
-            throw new RuntimeException('Unable to create temporary Reel review file.');
+            throw new RuntimeException('Unable to create temporary short-form video review file.');
         }
 
         $frames = [];
