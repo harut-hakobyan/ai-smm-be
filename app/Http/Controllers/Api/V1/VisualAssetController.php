@@ -105,6 +105,7 @@ final class VisualAssetController extends Controller
             $plan->items->contains(
                 fn ($item): bool =>
                     $item->calendar_archived_at === null
+                    && $item->approval_archived_at === null
                     && $item->draft?->status === 'approved'
             ),
             422,
