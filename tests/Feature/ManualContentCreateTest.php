@@ -38,6 +38,7 @@ final class ManualContentCreateTest extends TestCase
                 'story_rendering_mode' => 'ai_full_creative',
                 'image_generation_provider' => 'gemini',
                 'image_generation_model' => 'gemini-3.1-flash-image',
+                'allow_ai_images' => true,
                 'generation_mode' => 'autopilot_like',
                 'use_latest_director_context' => true,
                 'post_generation_action' => 'approval',
@@ -53,6 +54,7 @@ final class ManualContentCreateTest extends TestCase
             ->assertJsonPath('data.story_rendering_mode', 'ai_full_creative')
             ->assertJsonPath('data.image_generation_provider', 'gemini')
             ->assertJsonPath('data.image_generation_model', 'gemini-3.1-flash-image')
+            ->assertJsonPath('data.allow_ai_images', true)
             ->assertJsonPath('data.post_generation_action', 'approval');
 
         $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
@@ -73,6 +75,7 @@ final class ManualContentCreateTest extends TestCase
             'gemini-3.1-flash-image',
             $run->request['image_generation_model'] ?? null,
         );
+        $this->assertTrue((bool) ($run->request['allow_ai_images'] ?? false));
         $this->assertSame('story', $run->request['manual_direction']['content_type'] ?? null);
         $this->assertSame(
             'Show today\'s flower arrangement in an elegant way',
@@ -85,6 +88,40 @@ final class ManualContentCreateTest extends TestCase
                 $job->tenantId === $tenant->id
                 && $job->generationRunId === $run->id,
         );
+    }
+
+    public function test_manual_story_can_disable_ai_image_editing(): void
+    {
+        Bus::fake();
+        [$user, $tenant] = $this->fixture('manual-real-media-only');
+        $this->enableGeneration();
+
+        $response = $this->actingAs($user)->postJson(
+            '/api/v1/tenants/'.$tenant->slug.'/manual-content',
+            [
+                'content_type' => 'story',
+                'topic' => 'Use a real bouquet photo without AI image edits',
+                'language' => 'en',
+                'story_rendering_mode' => 'ai_full_creative',
+                'allow_ai_images' => false,
+                'post_generation_action' => 'draft',
+            ],
+        );
+
+        $response
+            ->assertStatus(202)
+            ->assertJsonPath('data.allow_ai_images', false)
+            ->assertJsonPath('data.story_rendering_mode', 'system');
+
+        $run = SocialContentGenerationRun::query()->latest('id')->firstOrFail();
+
+        $this->assertFalse((bool) ($run->request['allow_ai_images'] ?? true));
+        $this->assertSame(
+            'system',
+            $run->request['story_rendering_mode'] ?? null,
+        );
+
+        Bus::assertDispatched(RunManualContentCreationJob::class);
     }
 
     public function test_invalid_image_provider_model_pair_is_rejected(): void
