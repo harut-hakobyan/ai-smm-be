@@ -155,6 +155,10 @@ final class AnalyzeStoryOverlayPlacement
                     'type' => 'string',
                     'enum' => ['compact', 'standard'],
                 ],
+                'text_tone' => [
+                    'type' => 'string',
+                    'enum' => ['dark', 'light'],
+                ],
                 'support_position' => [
                     'type' => 'string',
                     'enum' => ['under_headline', 'hidden'],
@@ -171,6 +175,7 @@ final class AnalyzeStoryOverlayPlacement
                 'style_preset',
                 'headline_anchor',
                 'headline_scale',
+                'text_tone',
                 'support_position',
                 'cta_anchor',
                 'subject_region',
@@ -193,6 +198,7 @@ Goals:
 - Prefer genuine negative space in the upper safe area. For premium floral/editorial images, prefer top_left when it is genuinely clean; otherwise top_right or top_center.
 - The CTA remains bottom_center and must stay clear of the primary subject when possible.
 - Choose compact headline scale when the selected language/script needs extra room, when the headline is long, or when the negative-space region is narrow.
+- text_tone=dark when the chosen negative-space area is light enough for dark plum/charcoal typography; text_tone=light when that area is dark or visually heavy.
 - support_position=under_headline only when there is enough clean area. Otherwise hide the support line rather than covering the subject.
 - subject_region and negative_space_region use normalized 0-1000 coordinates across the image.
 - premium_floral_signature is appropriate only when the image/business clearly relates to flowers, bouquets, floristry, or floral gifting. Otherwise use premium_editorial_signature.
@@ -236,6 +242,11 @@ PROMPT;
                 ['compact', 'standard'],
                 true,
             ) ? (string) $raw['headline_scale'] : 'compact',
+            'text_tone' => in_array(
+                $raw['text_tone'] ?? null,
+                ['dark', 'light'],
+                true,
+            ) ? (string) $raw['text_tone'] : 'dark',
             'support_position' => in_array(
                 $raw['support_position'] ?? null,
                 ['under_headline', 'hidden'],
@@ -280,6 +291,7 @@ PROMPT;
                 ? 'top_left'
                 : 'top_center',
             'headline_scale' => 'compact',
+            'text_tone' => 'dark',
             'support_position' => 'under_headline',
             'cta_anchor' => 'bottom_center',
             'subject_region' => ['x' => 250, 'y' => 300, 'width' => 700, 'height' => 650],
