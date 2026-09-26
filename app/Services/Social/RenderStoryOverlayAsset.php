@@ -322,45 +322,55 @@ final class RenderStoryOverlayAsset
             ],
         };
 
-        $widthChars = max(
-            22,
-            min(34, (int) round(($regionWidth / 1024) * 42)),
+        $headlinePixelWidth = max(
+            340,
+            min(650, $regionWidth - 44),
         );
+        if ($anchor === 'top_center') {
+            $headlinePixelWidth = max($headlinePixelWidth, 520);
+        }
 
-        $headlineFit = $this->fitText(
+        $headlineFit = $this->fitRequiredText(
             (string) ($plan['headline'] ?? ''),
-            $widthChars,
+            self::SERIF_BOLD,
+            $headlinePixelWidth,
             3,
             $headlinePreferred,
-            36,
+            $isArmenian ? 28 : 30,
+            $this->safeHeadlineFallback($language),
         );
-        $eyebrowFit = $this->fitText(
+        $eyebrowFit = $this->fitOptionalText(
             (string) ($plan['eyebrow'] ?? ''),
-            28,
+            self::SANS_BOLD,
+            min(520, $headlinePixelWidth),
             1,
             22,
-            18,
+            16,
         );
-        $supportFit = $this->fitText(
+        $supportFit = $this->fitOptionalText(
             (string) ($plan['subheadline'] ?? ''),
-            max(26, min(38, $widthChars + 5)),
-            2,
+            self::SANS,
+            min(620, $headlinePixelWidth + 70),
+            $isArmenian ? 3 : 2,
             $isArmenian ? 25 : 27,
-            20,
+            17,
         );
-        $ctaFit = $this->fitText(
+        $ctaFit = $this->fitRequiredText(
             (string) ($plan['cta'] ?? ''),
-            34,
+            self::SANS,
+            540,
             2,
             $isArmenian ? 25 : 27,
-            20,
+            17,
+            $this->safeCtaFallback($language),
         );
-        $handleFit = $this->fitText(
+        $handleFit = $this->fitOptionalText(
             (string) ($plan['handle'] ?? ''),
-            42,
+            self::SANS,
+            760,
             1,
             21,
-            17,
+            15,
         );
 
         $headlineColor = $this->color(
@@ -636,12 +646,13 @@ final class RenderStoryOverlayAsset
         bool $isArmenian,
         array $signature,
     ): void {
-        $questionFit = $this->fitText(
+        $questionFit = $this->fitOptionalText(
             (string) ($plan['poll_question'] ?? ''),
-            34,
+            self::SERIF_BOLD,
+            620,
             2,
             $isArmenian ? 23 : 25,
-            19,
+            17,
         );
         $options = array_values(array_filter(
             is_array($plan['poll_options'] ?? null)
@@ -655,8 +666,22 @@ final class RenderStoryOverlayAsset
             return;
         }
 
-        $left = $this->fitText((string) $options[0], 16, 1, 22, 17);
-        $right = $this->fitText((string) $options[1], 16, 1, 22, 17);
+        $left = $this->fitOptionalText(
+            (string) $options[0],
+            self::SANS_BOLD,
+            255,
+            1,
+            22,
+            15,
+        );
+        $right = $this->fitOptionalText(
+            (string) $options[1],
+            self::SANS_BOLD,
+            255,
+            1,
+            22,
+            15,
+        );
 
         $card = $this->color($image, '#FFF8F3', 0.91);
         $leftFill = $this->color($image, '#EAB9BC', 0.92);
@@ -890,14 +915,73 @@ final class RenderStoryOverlayAsset
     }
 
     /** @return array{text:string,font_size:int} */
-    private function fitText(
+    private function fitRequiredText(
         string $text,
-        int $baseWidth,
+        string $font,
+        int $maxPixelWidth,
+        int $maxLines,
+        int $preferredFontSize,
+        int $minimumFontSize,
+        string $fallback,
+    ): array {
+        try {
+            return $this->fitTextByPixels(
+                $text,
+                $font,
+                $maxPixelWidth,
+                $maxLines,
+                $preferredFontSize,
+                $minimumFontSize,
+            );
+        } catch (RuntimeException) {
+            return $this->fitTextByPixels(
+                $fallback,
+                $font,
+                $maxPixelWidth,
+                $maxLines,
+                min($preferredFontSize, 24),
+                min($minimumFontSize, 15),
+            );
+        }
+    }
+
+    /** @return array{text:string,font_size:int} */
+    private function fitOptionalText(
+        string $text,
+        string $font,
+        int $maxPixelWidth,
         int $maxLines,
         int $preferredFontSize,
         int $minimumFontSize,
     ): array {
-        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+        if (trim($text) === '') {
+            return ['text' => '', 'font_size' => $preferredFontSize];
+        }
+
+        try {
+            return $this->fitTextByPixels(
+                $text,
+                $font,
+                $maxPixelWidth,
+                $maxLines,
+                $preferredFontSize,
+                $minimumFontSize,
+            );
+        } catch (RuntimeException) {
+            return ['text' => '', 'font_size' => $minimumFontSize];
+        }
+    }
+
+    /** @return array{text:string,font_size:int} */
+    private function fitTextByPixels(
+        string $text,
+        string $font,
+        int $maxPixelWidth,
+        int $maxLines,
+        int $preferredFontSize,
+        int $minimumFontSize,
+    ): array {
+        $text = trim(preg_replace('/\\s+/u', ' ', $text) ?? $text);
 
         if ($text === '') {
             return ['text' => '', 'font_size' => $preferredFontSize];
@@ -906,17 +990,13 @@ final class RenderStoryOverlayAsset
         for (
             $fontSize = $preferredFontSize;
             $fontSize >= $minimumFontSize;
-            $fontSize -= 2
+            $fontSize -= 1
         ) {
-            $effectiveWidth = max(
-                1,
-                (int) floor(
-                    $baseWidth * ($preferredFontSize / max(1, $fontSize)),
-                ),
-            );
-            [$wrapped, $overflow] = $this->wrapAll(
+            [$wrapped, $overflow] = $this->wrapByPixels(
                 $text,
-                $effectiveWidth,
+                $font,
+                $fontSize,
+                $maxPixelWidth,
                 $maxLines,
             );
 
@@ -934,33 +1014,40 @@ final class RenderStoryOverlayAsset
     }
 
     /** @return array{0:string,1:bool} */
-    private function wrapAll(
+    private function wrapByPixels(
         string $text,
-        int $maxWidth,
+        string $font,
+        int $fontSize,
+        int $maxPixelWidth,
         int $maxLines,
     ): array {
-        $words = preg_split('/\s+/u', $text) ?: [];
+        $words = preg_split('/\\s+/u', $text) ?: [];
         $lines = [];
         $line = '';
 
         foreach ($words as $word) {
-            if ($line === ''
-                && mb_strwidth($word, 'UTF-8') > $maxWidth) {
+            if ($this->textWidth($word, $font, $fontSize) > $maxPixelWidth) {
                 return ['', true];
             }
 
             $candidate = $line === '' ? $word : $line.' '.$word;
 
-            if (mb_strwidth($candidate, 'UTF-8') <= $maxWidth) {
+            if ($this->textWidth(
+                $candidate,
+                $font,
+                $fontSize,
+            ) <= $maxPixelWidth) {
                 $line = $candidate;
                 continue;
             }
 
-            $lines[] = $line;
+            if ($line !== '') {
+                $lines[] = $line;
+            }
             $line = $word;
 
             if (count($lines) >= $maxLines) {
-                return [implode("\n", $lines), true];
+                return [implode("\\n", $lines), true];
             }
         }
 
@@ -968,9 +1055,55 @@ final class RenderStoryOverlayAsset
             $lines[] = $line;
         }
 
-        return [
-            implode("\n", array_slice($lines, 0, $maxLines)),
-            count($lines) > $maxLines,
-        ];
+        if (count($lines) > $maxLines) {
+            return [
+                implode("\\n", array_slice($lines, 0, $maxLines)),
+                true,
+            ];
+        }
+
+        return [implode("\\n", $lines), false];
     }
+
+    private function textWidth(
+        string $text,
+        string $font,
+        int $fontSize,
+    ): int {
+        $bbox = imagettfbbox($fontSize, 0, $font, $text);
+        if (! is_array($bbox)) {
+            return PHP_INT_MAX;
+        }
+
+        return abs((int) $bbox[2] - (int) $bbox[0]);
+    }
+
+    private function safeHeadlineFallback(string $language): string
+    {
+        return match (true) {
+            str_starts_with(strtolower($language), 'hy'),
+            str_starts_with(strtolower($language), 'am') =>
+                'Հատուկ պահերի համար',
+            str_starts_with(strtolower($language), 'ru') =>
+                'Для особенных моментов',
+            str_starts_with(strtolower($language), 'fa') =>
+                'برای لحظه‌های خاص',
+            default => 'For meaningful moments',
+        };
+    }
+
+    private function safeCtaFallback(string $language): string
+    {
+        return match (true) {
+            str_starts_with(strtolower($language), 'hy'),
+            str_starts_with(strtolower($language), 'am') =>
+                'Գրեք մեզ մանրամասների համար',
+            str_starts_with(strtolower($language), 'ru') =>
+                'Напишите нам для деталей',
+            str_starts_with(strtolower($language), 'fa') =>
+                'برای جزئیات پیام دهید',
+            default => 'Message us for details',
+        };
+    }
+
 }
