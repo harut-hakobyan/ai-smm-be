@@ -121,7 +121,7 @@ final class RunVisualAssetPipeline
                     continue;
                 }
 
-                if ($draft->content_type === 'reel') {
+                if (in_array($draft->content_type, ['reel', 'story_video'], true)) {
                     $asset = $this->reelCreator->generate($tenant, $item, $run);
                     $review = $this->reelCritic->review($tenant, $asset);
                 } else {
@@ -161,7 +161,7 @@ final class RunVisualAssetPipeline
                         ],
                     ];
 
-                    if ($draft->content_type === 'reel') {
+                    if (in_array($draft->content_type, ['reel', 'story_video'], true)) {
                         $latest = $this->reelCreator->generate(
                             $tenant,
                             $item,
