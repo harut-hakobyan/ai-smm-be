@@ -46,6 +46,7 @@ final class ValidateTenantPublishableVisual
 
         return match ($draft->content_type) {
             'photo' => $this->photo($visual),
+            'story' => $this->story($visual),
             'reel' => $this->reel($visual),
             'carousel' => $this->carousel(
                 $tenant,
@@ -72,6 +73,26 @@ final class ValidateTenantPublishableVisual
 
         return [
             'content_type' => 'photo',
+            'representative_asset_id' => $visual->id,
+            'asset_ids' => [$visual->id],
+            'carousel_set_uuid' => null,
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function story(SocialVisualAsset $visual): array
+    {
+        if ($visual->asset_type !== 'image'
+            || $visual->purpose !== 'story_image'
+            || $visual->mime_type !== 'image/jpeg'
+            || (int) $visual->height <= (int) $visual->width) {
+            throw new RuntimeException(
+                'Story approval requires the approved vertical JPEG Story image.',
+            );
+        }
+
+        return [
+            'content_type' => 'story',
             'representative_asset_id' => $visual->id,
             'asset_ids' => [$visual->id],
             'carousel_set_uuid' => null,
