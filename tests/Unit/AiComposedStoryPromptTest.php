@@ -10,7 +10,7 @@ use Tests\TestCase;
 
 final class AiComposedStoryPromptTest extends TestCase
 {
-    public function test_prompt_requests_background_photography_only(): void
+    public function test_prompt_requests_complete_ai_composed_story_with_exact_copy(): void
     {
         $service = (new ReflectionClass(
             GenerateAiComposedStoryAsset::class,
@@ -52,7 +52,7 @@ final class AiComposedStoryPromptTest extends TestCase
         );
 
         $this->assertStringContainsString(
-            'BACKGROUND PHOTOGRAPH',
+            'FINAL finished Instagram Story',
             $prompt,
         );
         $this->assertStringContainsString(
@@ -67,36 +67,32 @@ final class AiComposedStoryPromptTest extends TestCase
             'Style family: dark_dramatic',
             $prompt,
         );
-        $this->assertStringNotContainsString(
-            'Հատուկ պահերի համար',
-            $prompt,
-        );
-        $this->assertStringNotContainsString(
-            'Գրեք մեզ՝ առիթն ու գույները նշելով։',
-            $prompt,
-        );
-        $this->assertStringNotContainsString(
-            '@muse_flower_shop',
+        $this->assertStringContainsString(
+            'HEADLINE: Հատուկ պահերի համար',
             $prompt,
         );
         $this->assertStringContainsString(
-            'DO NOT render any letters, words, numbers',
+            'CTA: Գրեք մեզ՝ առիթն ու գույները նշելով։',
             $prompt,
         );
         $this->assertStringContainsString(
-            'Headline character count:',
+            'HANDLE: @muse_flower_shop',
             $prompt,
         );
         $this->assertStringContainsString(
-            'DO NOT draw CTA pills, buttons, boxes',
+            'Render every non-empty requested text field below visibly and exactly once, verbatim',
             $prompt,
         );
         $this->assertStringContainsString(
-            'photography/composition only',
+            'proper Armenian script',
+            $prompt,
+        );
+        $this->assertStringContainsString(
+            'No later GD/FFmpeg/local text overlay will be applied',
             $prompt,
         );
         $this->assertStringNotContainsString(
-            'blank rounded CTA pill',
+            'BACKGROUND PHOTOGRAPH ONLY',
             $prompt,
         );
     }
