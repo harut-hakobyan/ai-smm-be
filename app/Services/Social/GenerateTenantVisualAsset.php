@@ -40,7 +40,7 @@ final class GenerateTenantVisualAsset
             throw new RuntimeException('Only Critic-approved drafts can produce visual assets.');
         }
 
-        if ($supersedes === null && $draft->content_type === 'photo') {
+        if ($supersedes === null && in_array($draft->content_type, ['photo', 'story'], true)) {
             $selection = $this->sourceSelector->select($tenant, $calendarItem);
 
             if (is_array($selection)
@@ -63,9 +63,12 @@ final class GenerateTenantVisualAsset
 
         $model = (string) config('social.openai.visual.image_model', 'gpt-image-2.5-sunburst');
         $quality = (string) config('social.openai.visual.quality', 'medium');
-        $size = $draft->content_type === 'reel' ? '1024x1824' : '1024x1280';
+        $size = in_array($draft->content_type, ['reel', 'story'], true)
+            ? '1024x1824'
+            : '1024x1280';
         $purpose = match ($draft->content_type) {
             'carousel' => 'carousel_cover',
+            'story' => 'story_image',
             'reel' => 'reel_cover',
             default => 'post_image',
         };
@@ -224,11 +227,13 @@ final class GenerateTenantVisualAsset
                 fclose($target);
             }
 
-            [$outputWidth, $outputHeight] = match ($source->orientation) {
-                'vertical' => [1080, 1350],
-                'horizontal' => [1080, 566],
-                default => [1080, 1080],
-            };
+            [$outputWidth, $outputHeight] = $draft->content_type === 'story'
+                ? [1080, 1920]
+                : match ($source->orientation) {
+                    'vertical' => [1080, 1350],
+                    'horizontal' => [1080, 566],
+                    default => [1080, 1080],
+                };
 
             $filter = sprintf(
                 'scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d',
@@ -293,7 +298,9 @@ final class GenerateTenantVisualAsset
                     'version' => 1,
                     'status' => 'generated',
                     'asset_type' => 'image',
-                    'purpose' => 'post_image',
+                    'purpose' => $draft->content_type === 'story'
+                        ? 'story_image'
+                        : 'post_image',
                     'disk' => 'local',
                     'path' => $path,
                     'mime_type' => 'image/jpeg',
@@ -306,8 +313,10 @@ final class GenerateTenantVisualAsset
                         $source->uuid.'|'.$draft->id.'|'.$selectionRationale,
                     ),
                     'metadata' => [
-                        'content_type' => 'photo',
-                        'purpose' => 'post_image',
+                        'content_type' => $draft->content_type,
+                        'purpose' => $draft->content_type === 'story'
+                            ? 'story_image'
+                            : 'post_image',
                         'real_source_media' => true,
                         'source_media_asset_id' => $source->id,
                         'source_media_uuid' => $source->uuid,
@@ -378,6 +387,9 @@ final class GenerateTenantVisualAsset
             'Use only the factual business context below as authority. The visual brief and angle are creative direction, not factual evidence.',
             ...$facts,
             'Requested Instagram content type: '.$contentType,
+            $contentType === 'story'
+                ? 'Story composition requirement: vertical 9:16, keep the important subject and later-overlay safe area away from the top and bottom Instagram UI zones.'
+                : '',
             'Creative angle: '.mb_substr(trim((string) $angle), 0, 800),
             'Target audience: '.mb_substr(trim((string) $targetAudience), 0, 500),
             'Visual brief: '.mb_substr(trim((string) $visualBrief), 0, 1400),
