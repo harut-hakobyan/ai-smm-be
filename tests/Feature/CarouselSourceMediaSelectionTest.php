@@ -90,6 +90,73 @@ final class CarouselSourceMediaSelectionTest extends TestCase
         $this->assertTrue($selectedIds->contains($tulips->id));
         $this->assertFalse($selectedIds->contains($carPart->id));
         $this->assertCount(2, $selectedIds->unique());
+        $this->assertSame(
+            2,
+            collect($selected)->where('mode', 'direct')->count(),
+        );
+        $this->assertSame(
+            2,
+            collect($selected)->where('mode', 'ai_transform')->count(),
+        );
+    }
+
+    public function test_carousel_without_ai_uses_only_unique_real_images(): void
+    {
+        [$tenant, $item] = $this->fixture();
+
+        $this->source(
+            $tenant,
+            'Rose bouquet',
+            ['flowers', 'roses', 'bouquet'],
+            'Premium pink rose bouquet with wrapped florist presentation.',
+        );
+        $this->source(
+            $tenant,
+            'Tulip bouquet',
+            ['flowers', 'tulips', 'bouquet'],
+            'Fresh tulip bouquet prepared as an elegant flower gift.',
+        );
+
+        $selected = app(SelectTenantCarouselSourceImages::class)
+            ->select($tenant, $item, [
+                'slides' => [
+                    [
+                        'slide_index' => 1,
+                        'role' => 'cover',
+                        'visual_direction' => 'Hero flower bouquet',
+                    ],
+                    [
+                        'slide_index' => 2,
+                        'role' => 'detail',
+                        'visual_direction' => 'Flower wrapping detail',
+                    ],
+                    [
+                        'slide_index' => 3,
+                        'role' => 'variation',
+                        'visual_direction' => 'Fresh bouquet option',
+                    ],
+                    [
+                        'slide_index' => 4,
+                        'role' => 'closing',
+                        'visual_direction' => 'Flower gift closing image',
+                    ],
+                ],
+            ], false);
+
+        $this->assertCount(2, $selected);
+        $this->assertCount(
+            2,
+            collect($selected)
+                ->pluck('asset.id')
+                ->unique(),
+        );
+        $this->assertTrue(
+            collect($selected)->every(
+                static fn (array $row): bool =>
+                    ($row['mode'] ?? null) === 'direct'
+                    && ($row['reused'] ?? true) === false,
+            ),
+        );
     }
 
     public function test_carousel_returns_no_source_when_media_library_has_no_relevant_match(): void
