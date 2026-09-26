@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\InstagramOAuthController;
 use App\Http\Controllers\Api\V1\InstagramPublishAssetController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\InstagramWebhookController;
+use App\Http\Controllers\Api\V1\ManualContentController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
 use App\Http\Controllers\Api\V1\SocialIntelligenceController;
@@ -79,6 +80,9 @@ Route::prefix('v1')->group(function (): void {
             Route::post('director/run', [SmmDirectorController::class, 'run']);
             Route::get('content-drafts', [ContentDraftController::class, 'index']);
             Route::post('content-drafts/generate', [ContentDraftController::class, 'generate']);
+            Route::get('manual-content', [ManualContentController::class, 'index']);
+            Route::post('manual-content', [ManualContentController::class, 'store']);
+            Route::get('manual-content/{generationRun}', [ManualContentController::class, 'show']);
             Route::get('content-campaign', [SocialCampaignPlanController::class, 'show']);
             Route::post('content-campaign/plan', [SocialCampaignPlanController::class, 'plan']);
             Route::get('content-calendar', [ContentCalendarController::class, 'show']);
