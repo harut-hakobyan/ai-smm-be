@@ -264,6 +264,11 @@ final class GenerateTenantVisualAsset
             ? $sourceMetadata['image_profile']
             : [];
 
+        $storyStylePreset = $this->storyStylePreset(
+            $businessFacts,
+            $imageProfile,
+        );
+
         $settings = $tenant->settings()->first();
         $trendEnabled = $settings?->agentEnabled('trend_intelligence', true) ?? true;
         $trend = $trendEnabled
@@ -280,6 +285,7 @@ final class GenerateTenantVisualAsset
             $trend,
             $seasonality,
             $revisionFeedback,
+            $storyStylePreset,
         );
 
         $model = (string) config(
@@ -381,6 +387,7 @@ final class GenerateTenantVisualAsset
                     'source_media_uuid' => $source->uuid,
                     'source_transform' => true,
                     'source_transform_strategy' => 'gpt_image_reference_edit',
+                    'story_style_preset' => $storyStylePreset,
                     'revision' => $supersedes !== null,
                     'revision_feedback' => $revisionFeedback,
                     'selection_confidence' => $selectionConfidence,
@@ -434,6 +441,7 @@ final class GenerateTenantVisualAsset
         array $trend,
         array $seasonality,
         array $revisionFeedback,
+        string $storyStylePreset,
     ): string {
         $reliableTrends = collect($trend['reliable_trends'] ?? [])
             ->take(5)
@@ -450,8 +458,23 @@ final class GenerateTenantVisualAsset
             ? $seasonality['calendar']
             : [];
 
+        $signatureInstructions = $storyStylePreset === 'premium_floral_signature'
+            ? [
+                'Signature style preset: PREMIUM FLORAL EDITORIAL.',
+                'Use a refined warm beige, blush, cream and muted mauve visual language when compatible with the real source colors.',
+                'Aim for soft natural window light, elegant editorial shadows, premium florist photography, restrained depth and a clean luxury mood.',
+                'Keep the real bouquet/product as the hero in the lower-center or lower-right portion of the Story when composition permits.',
+                'Intentionally preserve a calm low-detail negative-space area in the upper-left or upper third for later typography. Do not fill every corner with flowers, leaves, props, texture, or dramatic contrast.',
+                'The result should feel like a premium florist campaign image rather than a generic AI floral render.',
+            ]
+            : [
+                'Signature style preset: PREMIUM EDITORIAL.',
+                'Preserve clean negative space in the upper Story region for later typography and keep the main subject visually dominant.',
+            ];
+
         return implode("\n", [
             'Transform the supplied real business photo into a new, premium Instagram Story creative.',
+            ...$signatureInstructions,
             'The supplied image is the factual visual reference and must remain recognizably the same real product/arrangement. Preserve the identity, flower types, dominant colors, packaging and important product details rather than replacing it with a different invented product.',
             'Do not merely resize, center-crop, blur-background, or repost the input. Create a meaningfully redesigned social-media composition around the real source subject.',
             'Output requirement: vertical 9:16 Story creative, 1024x1824. Keep the primary subject clear and away from extreme top/bottom Instagram UI zones.',
@@ -488,6 +511,44 @@ final class GenerateTenantVisualAsset
             'Do not fabricate extra products, awards, testimonials, celebrities, locations, promotions or operational claims.',
             'The result should clearly look like a designed Story creative derived from the source photo, not the unchanged uploaded photo.',
         ]);
+    }
+
+    /** @param array<string,mixed> $businessFacts
+     *  @param array<string,mixed> $imageProfile
+     */
+    private function storyStylePreset(
+        array $businessFacts,
+        array $imageProfile,
+    ): string {
+        $haystack = mb_strtolower(json_encode(
+            [
+                'business_facts' => $businessFacts,
+                'image_profile' => $imageProfile,
+            ],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+        ) ?: '');
+
+        foreach ([
+            'flower',
+            'flowers',
+            'floral',
+            'florist',
+            'bouquet',
+            'rose',
+            'цветок',
+            'цветы',
+            'цветоч',
+            'букет',
+            'ծաղիկ',
+            'ծաղկ',
+            'փունջ',
+        ] as $needle) {
+            if (str_contains($haystack, $needle)) {
+                return 'premium_floral_signature';
+            }
+        }
+
+        return 'premium_editorial_signature';
     }
 
     private function fromSourceImage(
