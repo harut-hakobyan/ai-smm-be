@@ -264,7 +264,7 @@ final class PlanTenantContentCalendar
         array $scheduleContext,
         string $timezone,
     ): array {
-        $horizon = $now->addDays(7);
+        $horizon = $now->addDays(7)->endOfDay();
         $patterns = collect([
             ...(is_array($scheduleContext['reliable_patterns'] ?? null)
                 ? $scheduleContext['reliable_patterns']
