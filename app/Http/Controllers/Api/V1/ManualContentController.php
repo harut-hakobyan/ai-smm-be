@@ -96,6 +96,7 @@ final class ManualContentController extends Controller
                 'string',
                 'max:100',
             ],
+            'allow_ai_images' => ['sometimes', 'boolean'],
             'generation_mode' => [
                 'sometimes',
                 Rule::in(['quick', 'autopilot_like']),
@@ -165,6 +166,7 @@ final class ManualContentController extends Controller
             ?? ($generationMode === 'autopilot_like')
         );
         $action = (string) ($validated['post_generation_action'] ?? 'draft');
+        $allowAiImages = (bool) ($validated['allow_ai_images'] ?? true);
         $goal = trim((string) ($validated['goal'] ?? ''));
         $topic = trim((string) $validated['topic']);
         $imageProvider = (string) (
@@ -209,8 +211,10 @@ final class ManualContentController extends Controller
                     ? (string) ($validated['story_overlay_mode'] ?? 'auto')
                     : 'none',
                 'story_rendering_mode' => $validated['content_type'] === 'story'
-                    ? (string) ($validated['story_rendering_mode'] ?? 'system')
-                    : 'system',
+                    && $allowAiImages
+                        ? (string) ($validated['story_rendering_mode'] ?? 'system')
+                        : 'system',
+                'allow_ai_images' => $allowAiImages,
                 'image_generation_provider' => $imageProvider,
                 'image_generation_model' => $imageModel,
                 'manual_direction' => [
@@ -278,6 +282,7 @@ final class ManualContentController extends Controller
                         'social.openai.visual.image_model',
                         'gpt-image-2.5-sunburst',
                     ),
+            'allow_ai_images' => (bool) ($request['allow_ai_images'] ?? true),
             'scheduled_for' => $request['scheduled_for'] ?? null,
             'manual_content' => is_array($result['manual_content'] ?? null)
                 ? $result['manual_content']
