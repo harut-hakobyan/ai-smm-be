@@ -42,6 +42,13 @@ final class ManageContentApproval
 
             $item->loadMissing('plan');
 
+            if ($item->calendar_archived_at !== null
+                || $item->approval_archived_at !== null) {
+                throw new RuntimeException(
+                    'Archived workflow items cannot change approval state.',
+                );
+            }
+
             if ($item->status === 'published') {
                 throw new RuntimeException('Published calendar items cannot be re-approved.');
             }
@@ -54,6 +61,7 @@ final class ManageContentApproval
                 ->where('tenant_id', $tenant->id)
                 ->whereKey($draftId)
                 ->where('status', 'approved')
+                ->whereNull('archived_at')
                 ->first();
 
             if (! $draft) {
@@ -72,6 +80,7 @@ final class ManageContentApproval
                 ->where('calendar_item_id', $item->id)
                 ->where('social_content_draft_id', $draft->id)
                 ->where('status', 'approved')
+                ->whereNull('archived_at')
                 ->first();
 
             if (! $visual) {
@@ -147,6 +156,13 @@ final class ManageContentApproval
 
             $item->loadMissing('plan');
 
+            if ($item->calendar_archived_at !== null
+                || $item->approval_archived_at !== null) {
+                throw new RuntimeException(
+                    'Archived workflow items cannot change approval state.',
+                );
+            }
+
             if ($item->status === 'published') {
                 throw new RuntimeException(
                     'Published calendar items cannot be auto-approved.',
@@ -163,6 +179,7 @@ final class ManageContentApproval
                 ->where('tenant_id', $tenant->id)
                 ->whereKey($draftId)
                 ->where('status', 'approved')
+                ->whereNull('archived_at')
                 ->first();
 
             if (! $draft || $draft->id !== $item->social_content_draft_id) {
@@ -177,6 +194,7 @@ final class ManageContentApproval
                 ->where('calendar_item_id', $item->id)
                 ->where('social_content_draft_id', $draft->id)
                 ->where('status', 'approved')
+                ->whereNull('archived_at')
                 ->first();
 
             if (! $visual) {
@@ -300,6 +318,13 @@ final class ManageContentApproval
                 ->firstOrFail();
 
             $item->loadMissing(['plan', 'draft', 'lockedDraft', 'lockedVisualAsset']);
+
+            if ($item->calendar_archived_at !== null
+                || $item->approval_archived_at !== null) {
+                throw new RuntimeException(
+                    'Archived workflow items cannot change approval state.',
+                );
+            }
 
             if ($item->status === 'published') {
                 throw new RuntimeException('Published calendar items cannot change approval state.');
