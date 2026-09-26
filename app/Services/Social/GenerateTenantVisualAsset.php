@@ -42,6 +42,33 @@ final class GenerateTenantVisualAsset
             throw new RuntimeException('Only Critic-approved drafts can produce visual assets.');
         }
 
+        if ($draft->content_type === 'story'
+            && $supersedes !== null
+            && is_array($supersedes->metadata)
+            && ($supersedes->metadata['source_transform'] ?? false) === true
+            && is_numeric($supersedes->metadata['source_media_asset_id'] ?? null)) {
+            $revisionSource = SocialSourceAsset::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereKey((int) $supersedes->metadata['source_media_asset_id'])
+                ->where('status', 'active')
+                ->where('ai_enabled', true)
+                ->where('asset_type', 'image')
+                ->first();
+
+            if ($revisionSource) {
+                return $this->transformStoryFromSourceImage(
+                    $tenant,
+                    $calendarItem,
+                    $generationRun,
+                    $revisionSource,
+                    (string) ($supersedes->metadata['selection_confidence'] ?? 'medium'),
+                    (string) ($supersedes->metadata['selection_rationale'] ?? ''),
+                    $supersedes,
+                    $revisionFeedback,
+                );
+            }
+        }
+
         if ($supersedes === null && in_array($draft->content_type, ['photo', 'story'], true)) {
             $selection = $this->sourceSelector->select($tenant, $calendarItem);
 
@@ -205,6 +232,8 @@ final class GenerateTenantVisualAsset
         SocialSourceAsset $source,
         string $selectionConfidence,
         string $selectionRationale,
+        ?SocialVisualAsset $supersedes = null,
+        array $revisionFeedback = [],
     ): SocialVisualAsset {
         $draft = $calendarItem->draft;
         if (! $draft || $draft->content_type !== 'story') {
@@ -235,7 +264,11 @@ final class GenerateTenantVisualAsset
             ? $sourceMetadata['image_profile']
             : [];
 
-        $trend = $this->trendIntelligence->build($tenant);
+        $settings = $tenant->settings()->first();
+        $trendEnabled = $settings?->agentEnabled('trend_intelligence', true) ?? true;
+        $trend = $trendEnabled
+            ? $this->trendIntelligence->build($tenant)
+            : ['active_count' => 0, 'reliable_trends' => [], 'provisional_trends' => []];
         $seasonality = $this->seasonality->build($tenant, 365, 3);
 
         $prompt = $this->storySourceTransformPrompt(
@@ -246,6 +279,7 @@ final class GenerateTenantVisualAsset
             $imageProfile,
             $trend,
             $seasonality,
+            $revisionFeedback,
         );
 
         $model = (string) config(
@@ -299,11 +333,18 @@ final class GenerateTenantVisualAsset
             throw new RuntimeException('Transformed Story image is unreadable.');
         }
 
-        $groupUuid = (string) Str::uuid();
+        $groupUuid = $supersedes?->asset_group_uuid ?? (string) Str::uuid();
+        $version = $supersedes
+            ? (int) SocialVisualAsset::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('asset_group_uuid', $groupUuid)
+                ->max('version') + 1
+            : 1;
         $path = sprintf(
-            'tenants/%d/visuals/%s/v1.jpg',
+            'tenants/%d/visuals/%s/v%d.jpg',
             $tenant->id,
             $groupUuid,
+            $version,
         );
 
         $disk = Storage::disk('local');
@@ -318,8 +359,8 @@ final class GenerateTenantVisualAsset
                 'calendar_item_id' => $calendarItem->id,
                 'social_content_draft_id' => $draft->id,
                 'asset_group_uuid' => $groupUuid,
-                'supersedes_asset_id' => null,
-                'version' => 1,
+                'supersedes_asset_id' => $supersedes?->id,
+                'version' => $version,
                 'status' => 'generated',
                 'asset_type' => 'image',
                 'purpose' => 'story_image',
@@ -340,6 +381,8 @@ final class GenerateTenantVisualAsset
                     'source_media_uuid' => $source->uuid,
                     'source_transform' => true,
                     'source_transform_strategy' => 'gpt_image_reference_edit',
+                    'revision' => $supersedes !== null,
+                    'revision_feedback' => $revisionFeedback,
                     'selection_confidence' => $selectionConfidence,
                     'selection_rationale' => mb_substr($selectionRationale, 0, 1200),
                     'visual_brief' => $draft->visual_brief,
@@ -390,6 +433,7 @@ final class GenerateTenantVisualAsset
         array $imageProfile,
         array $trend,
         array $seasonality,
+        array $revisionFeedback,
     ): string {
         $reliableTrends = collect($trend['reliable_trends'] ?? [])
             ->take(5)
@@ -433,6 +477,12 @@ final class GenerateTenantVisualAsset
             'Creative angle: '.mb_substr(trim((string) $angle), 0, 800),
             'Target audience: '.mb_substr(trim((string) $targetAudience), 0, 500),
             'Story visual brief: '.mb_substr(trim((string) $visualBrief), 0, 1400),
+            $revisionFeedback !== []
+                ? 'Visual Critic revision feedback: '.json_encode(
+                    $revisionFeedback,
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+                )
+                : '',
             'Keep the base image text-free. Do not render captions, logos, watermarks, prices, fake UI, stickers, polls, links, gibberish, pseudo-letters or fabricated brand marks.',
             'Leave intentional safe negative space where a later verified overlay could be added, but the generated image itself must contain no text.',
             'Do not fabricate extra products, awards, testimonials, celebrities, locations, promotions or operational claims.',
