@@ -150,11 +150,6 @@ final class RunVisualAssetPipeline
                                 $asset,
                                 $storyOverlayMode,
                             );
-                            $asset = $this->storyOverlayRenderer->render(
-                                $tenant,
-                                $asset,
-                                $storyOverlayMode,
-                            );
                         } else {
                             $asset = $this->storyOverlayRenderer->render(
                                 $tenant,
@@ -220,11 +215,6 @@ final class RunVisualAssetPipeline
                         if ($draft->content_type === 'story') {
                             if ($storyRenderingMode === 'ai_full_creative') {
                                 $latest = $this->aiStoryCompositor->generate(
-                                    $tenant,
-                                    $latest,
-                                    $storyOverlayMode,
-                                );
-                                $latest = $this->storyOverlayRenderer->render(
                                     $tenant,
                                     $latest,
                                     $storyOverlayMode,
