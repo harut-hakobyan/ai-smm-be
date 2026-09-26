@@ -61,7 +61,7 @@ final class PublishInstagramPublicationJob implements ShouldQueue
 
             match ($contentType) {
                 'photo' => $photoPublisher->publish($publication),
-                'story' => $storyPublisher->publish($publication),
+                'story', 'story_video' => $storyPublisher->publish($publication),
                 'reel' => $reelPublisher->publish($publication),
                 'carousel' => $carouselPublisher->publish($publication),
                 default => throw new InstagramPublicationFatalException(
