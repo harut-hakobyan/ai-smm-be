@@ -487,7 +487,7 @@ Requirements:
 - If a proposed strategy would require an unsupported fact, write around it conservatively.
 - Make the hook specific and scroll-stopping without clickbait.
 - Caption realism is a primary quality requirement. Write like the real person running this tenant's social account, not like an advertising copywriter, translator or AI.
-- Use recent_caption_samples as a HOUSE-STYLE reference for length, rhythm, directness, emoji density, level of emotion and formality. Never copy them verbatim; learn the style while keeping the new caption distinct.
+- Use recent_caption_samples_for_repetition_avoidance as a HOUSE-STYLE reference for length, rhythm, directness, emoji density, level of emotion and formality. Never copy them verbatim; learn the style while keeping the new caption distinct.
 - Before returning each caption, silently consider several alternatives and choose the one that sounds most natural, least translated and least AI-generated.
 - Prefer ordinary contemporary language, short natural sentences, broadly relatable thoughts, useful observations, light emotion and simple questions when appropriate.
 - For short promotional/lifestyle posts, favor a compact core caption when that matches the tenant's history. Longer captions are appropriate only when the content genuinely needs education, explanation or useful detail.
@@ -495,14 +495,14 @@ Requirements:
 - Never invent a specific customer story, relationship, occasion, reaction, quote or scenario unless it is explicitly supported by business_facts or the content direction.
 - Do not repeat the headline or hook as the opening caption sentence unless repetition is deliberately required by the direction.
 - Use one natural CTA rather than stacking multiple CTAs. If verified contact/order wording is present in business_facts, it may be used exactly.
-- Emoji use must follow the tenant's real house style. If recent captions use tasteful emojis, normally use one context-appropriate emoji and occasionally two when natural; do not stack decorative emojis.
+- Emoji use must follow the tenant's real house style. If recent_caption_samples_for_repetition_avoidance use tasteful emojis, normally use one context-appropriate emoji and occasionally two when natural; do not stack decorative emojis.
 - For Armenian consumer-facing captions, when the tenant's brand voice does not explicitly require formal address, prefer informal singular second-person forms such as դու, քո, քեզ, ուզում ես, կուզեիր, չգիտես, կընտրեիր and կուղարկեիր instead of formal/plural դուք, ձեր, ձեզ, ուզում եք, կուզեիք, չգիտեք, կընտրեիք and կուղարկեիք. Never mix informal and formal second-person address in the same caption.
 - The final caption should be believable enough that a native speaker seeing it on the actual business account would not suspect it was AI-generated.
 - CTA must not claim a booking path or website action unless supported by business_facts.
 - Hashtags must start with #, contain no spaces, and must not invent places/products.
 - visual_brief is a proposed creative concept only. Never claim the business already owns specific footage or photography.
 - visual_brief must describe the text-free base-image composition, not typography that the image model should render. Do not require visible headlines, captions, labels, numbered questions, logos, watermarks, UI, signage or brand marks inside the generated image. For checklist/card/information concepts, describe panels, hierarchy, objects, icon-like shapes, spacing and clean safe areas for a later verified text overlay.
-- Avoid repeating phrases and hooks visible in recent_caption_samples.
+- Avoid repeating phrases and hooks visible in recent_caption_samples_for_repetition_avoidance.
 - fatigue_assessments describe similarity to recent tenant content. If a recommendation has high fatigue, preserve its strategic goal but materially diversify the hook, angle expression, structure and creative treatment. Medium fatigue requires deliberate freshness.
 - audience_intelligence contains measured content-performance patterns only. Prefer reliable patterns when they fit the direction; provisional patterns are exploratory, never proven truths.
 - experiment_assignments may contain one controlled variant per direction. Apply ONLY the named variant instruction to that draft. Do not let the experiment instruction change unrelated variables such as factual claims, requested language, campaign role, content format or business facts.
