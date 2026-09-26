@@ -53,6 +53,7 @@ final class RunVisualAssetPipeline
                 ? $plan->items
                 : $plan->items->whereIn('id', $requestedItemIds->all())->values())
                 ->whereNull('calendar_archived_at')
+                ->whereNull('approval_archived_at')
                 ->values();
 
             foreach ($items as $item) {
