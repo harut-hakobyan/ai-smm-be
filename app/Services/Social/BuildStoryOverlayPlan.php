@@ -188,6 +188,8 @@ Rules:
 - Every visible phrase must be grammatically complete and natural in the selected language. Never end a CTA or sentence with a dangling auxiliary, conjunction, determiner, preposition, unfinished contraction, dash, colon, semicolon, or ellipsis.
 - Never create wording like "we'll" / "we will" without the action that follows it. Rewrite shorter instead of truncating.
 - Prefer simple natural phrasing over poetic constructions that sound translated, awkward, or overly clever.
+- For Armenian (hy/am), write idiomatic modern Eastern Armenian rather than literal word-for-word translation. Use natural Armenian punctuation and phrasing that a native social-media editor would publish. Avoid Russian/English sentence structure carried into Armenian.
+- For Russian, write natural contemporary Russian rather than translated English syntax. For Persian, use natural contemporary Persian and appropriate punctuation.
 - "poll_cta" is a visual poll-style graphic baked into the image, not a native Instagram interactive sticker. Phrase it as a simple engagement question and two very short answer choices. Do not imply tapping will trigger real Instagram functionality.
 - For requested_mode=poll, template must be poll_cta.
 - For requested_mode=cta, template must be headline_cta.
