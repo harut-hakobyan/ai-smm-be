@@ -60,6 +60,59 @@ final class AiStoryDesignPlanTest extends TestCase
         );
     }
 
+    public function test_fallback_layout_changes_with_creative_direction(): void
+    {
+        $service = (new ReflectionClass(
+            BuildAiStoryDesignPlan::class,
+        ))->newInstanceWithoutConstructor();
+
+        $method = new ReflectionMethod(
+            BuildAiStoryDesignPlan::class,
+            'fallback',
+        );
+        $method->setAccessible(true);
+
+        $base = [
+            'story_style_preset' => 'floral_brand_system',
+        ];
+
+        $leftAsset = new SocialVisualAsset([
+            'metadata' => [
+                ...$base,
+                'creative_direction' => [
+                    'layout_family' => 'left_aligned_editorial',
+                ],
+            ],
+        ]);
+        $centerAsset = new SocialVisualAsset([
+            'metadata' => [
+                ...$base,
+                'creative_direction' => [
+                    'layout_family' => 'centered_minimal',
+                ],
+            ],
+        ]);
+
+        $overlay = [
+            'template' => 'headline_cta',
+            'headline' => 'Headline',
+            'subheadline' => 'Support',
+            'cta' => 'Message us',
+            'handle' => '@brand',
+        ];
+
+        $left = $method->invoke($service, $leftAsset, $overlay);
+        $center = $method->invoke($service, $centerAsset, $overlay);
+
+        $this->assertSame('left', $left['headline']['align']);
+        $this->assertSame('center', $center['headline']['align']);
+        $this->assertNotSame(
+            $left['headline']['region'],
+            $center['headline']['region'],
+        );
+        $this->assertFalse($center['support']['enabled']);
+    }
+
     public function test_renderer_executes_design_plan_with_armenian_copy(): void
     {
         $reflection = new ReflectionClass(
