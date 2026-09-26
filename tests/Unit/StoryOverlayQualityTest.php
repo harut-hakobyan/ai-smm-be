@@ -41,26 +41,16 @@ final class StoryOverlayQualityTest extends TestCase
         );
     }
 
-    public function test_signature_svg_uses_negative_space_layout_and_rounded_cta(): void
+    public function test_signature_spec_uses_premium_floral_cta_geometry(): void
     {
         $renderer = (new ReflectionClass(RenderStoryOverlayAsset::class))
             ->newInstanceWithoutConstructor();
 
-        $method = new ReflectionMethod(RenderStoryOverlayAsset::class, 'buildSvg');
+        $method = new ReflectionMethod(RenderStoryOverlayAsset::class, 'signatureSpec');
         $method->setAccessible(true);
 
-        $svg = $method->invoke(
+        $spec = $method->invoke(
             $renderer,
-            [
-                'template' => 'headline_cta',
-                'eyebrow' => '',
-                'headline' => 'A bouquet that speaks for you',
-                'subheadline' => 'Elegant flowers for meaningful moments',
-                'cta' => 'Message us for details',
-                'handle' => '@muse_flower_shop',
-                'poll_question' => '',
-                'poll_options' => [],
-            ],
             [
                 'style_preset' => 'premium_floral_signature',
                 'headline_anchor' => 'top_left',
@@ -69,16 +59,14 @@ final class StoryOverlayQualityTest extends TestCase
                 'support_position' => 'under_headline',
                 'cta_anchor' => 'bottom_center',
             ],
-            'en',
         );
 
-        $this->assertStringContainsString('width="1024"', $svg);
-        $this->assertStringContainsString('height="1824"', $svg);
-        $this->assertStringContainsString('rx="64"', $svg);
-        $this->assertStringContainsString('#F2D4CD', $svg);
-        $this->assertStringContainsString('font-family="DejaVu Serif"', $svg);
-        $this->assertStringContainsString('@muse_flower_shop', $svg);
-        $this->assertStringNotContainsString('fill="#808080"', $svg);
+        $this->assertSame('premium_floral_signature', $spec['style']);
+        $this->assertSame(64, $spec['cta_radius']);
+        $this->assertSame(760, $spec['cta_width']);
+        $this->assertSame('#F2D4CD', $spec['cta_fill']);
+        $this->assertSame('#B8756C', $spec['cta_circle_fill']);
+        $this->assertSame('#5A3E46', $spec['cta_text']);
     }
 
     public function test_placement_fallback_prefers_top_left_for_floral_signature(): void
