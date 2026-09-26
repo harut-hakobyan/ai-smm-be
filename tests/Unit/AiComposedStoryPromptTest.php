@@ -10,7 +10,7 @@ use Tests\TestCase;
 
 final class AiComposedStoryPromptTest extends TestCase
 {
-    public function test_prompt_requests_text_free_premium_story_skeleton(): void
+    public function test_prompt_requests_background_photography_only(): void
     {
         $service = (new ReflectionClass(
             GenerateAiComposedStoryAsset::class,
@@ -43,7 +43,7 @@ final class AiComposedStoryPromptTest extends TestCase
         );
 
         $this->assertStringContainsString(
-            'VISUAL DESIGN SKELETON',
+            'BACKGROUND PHOTOGRAPH',
             $prompt,
         );
         $this->assertStringContainsString(
@@ -71,6 +71,14 @@ final class AiComposedStoryPromptTest extends TestCase
             $prompt,
         );
         $this->assertStringContainsString(
+            'DO NOT draw CTA pills, buttons, boxes',
+            $prompt,
+        );
+        $this->assertStringContainsString(
+            'photography/composition only',
+            $prompt,
+        );
+        $this->assertStringNotContainsString(
             'blank rounded CTA pill',
             $prompt,
         );
