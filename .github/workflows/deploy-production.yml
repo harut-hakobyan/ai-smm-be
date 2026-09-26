@@ -110,11 +110,6 @@ jobs:
           docker compose -f docker-compose.production.yml exec -T app php artisan config:cache
           docker compose -f docker-compose.production.yml exec -T app php artisan route:cache
 
-          # One-time production activation requested for Muse Flower.
-          docker compose -f docker-compose.production.yml exec -T app php artisan tinker --execute='$tenant=\App\Models\Tenant::query()->where("slug","muse-flower-2wfdis")->first(); if($tenant){$settings=$tenant->settings()->firstOrCreate(["tenant_id"=>$tenant->id]); $overrides=is_array($settings->agent_overrides)?$settings->agent_overrides:[]; foreach(["publisher","trend_intelligence","experiments"] as $key){$overrides[$key]=true;} $settings->forceFill(["publishing_enabled"=>true,"agent_overrides"=>$overrides])->save(); dump(["tenant_id"=>$tenant->id,"publishing_enabled"=>$settings->publishing_enabled,"publisher"=>$settings->agentEnabled("publisher"),"trend_intelligence"=>$settings->agentEnabled("trend_intelligence"),"experiments"=>$settings->agentEnabled("experiments")]); }'
-
-          docker compose -f docker-compose.production.yml exec -T app php artisan social:refresh-trends --tenant=6
-          docker compose -f docker-compose.production.yml exec -T app php artisan social:plan-experiments --tenant=6
           docker compose -f docker-compose.production.yml exec -T app php artisan social:analyze-source-images --limit=60
           docker compose -f docker-compose.production.yml exec -T app php artisan social:analyze-source-videos --limit=40
           docker compose -f docker-compose.production.yml ps
