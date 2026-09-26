@@ -89,6 +89,8 @@ final class StoryOverlayQualityTest extends TestCase
         $this->assertSame('top_left', $placement['headline_anchor']);
         $this->assertSame('dark', $placement['text_tone']);
         $this->assertSame('bottom_center', $placement['cta_anchor']);
+        $this->assertSame(540, $placement['cta_region']['width']);
+        $this->assertSame(440, $placement['handle_region']['width']);
     }
 
     public function test_detects_dangling_english_overlay_copy(): void
