@@ -585,8 +585,8 @@ final class RenderStoryOverlayAsset
             $x + 66, $y + 69,
             $x + 59, $y + 79,
         ];
-        imagepolygon($image, $plane, 5, $white);
-        imagefilledpolygon($image, $plane, 5, $circle);
+        imagepolygon($image, $plane, $white);
+        imagefilledpolygon($image, $plane, $circle);
         imageline(
             $image,
             $x + 49,
