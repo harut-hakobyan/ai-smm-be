@@ -187,6 +187,7 @@ final class ApprovalQueueController extends Controller
             ->values();
 
         $recommendedPurpose = match ($draft?->content_type) {
+            'story' => 'story_image',
             'reel' => 'reel',
             'carousel' => 'carousel_cover',
             default => 'post_image',
