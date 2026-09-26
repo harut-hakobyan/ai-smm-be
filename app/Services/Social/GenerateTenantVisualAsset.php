@@ -20,6 +20,8 @@ final class GenerateTenantVisualAsset
 {
     public function __construct(
         private readonly SelectTenantSourceImage $sourceSelector,
+        private readonly BuildTenantTrendIntelligence $trendIntelligence,
+        private readonly BuildTenantSeasonalityIntelligence $seasonality,
     ) {}
 
     public function generate(
@@ -40,12 +42,50 @@ final class GenerateTenantVisualAsset
             throw new RuntimeException('Only Critic-approved drafts can produce visual assets.');
         }
 
+        if ($draft->content_type === 'story'
+            && $supersedes !== null
+            && is_array($supersedes->metadata)
+            && ($supersedes->metadata['source_transform'] ?? false) === true
+            && is_numeric($supersedes->metadata['source_media_asset_id'] ?? null)) {
+            $revisionSource = SocialSourceAsset::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereKey((int) $supersedes->metadata['source_media_asset_id'])
+                ->where('status', 'active')
+                ->where('ai_enabled', true)
+                ->where('asset_type', 'image')
+                ->first();
+
+            if ($revisionSource) {
+                return $this->transformStoryFromSourceImage(
+                    $tenant,
+                    $calendarItem,
+                    $generationRun,
+                    $revisionSource,
+                    (string) ($supersedes->metadata['selection_confidence'] ?? 'medium'),
+                    (string) ($supersedes->metadata['selection_rationale'] ?? ''),
+                    $supersedes,
+                    $revisionFeedback,
+                );
+            }
+        }
+
         if ($supersedes === null && in_array($draft->content_type, ['photo', 'story'], true)) {
             $selection = $this->sourceSelector->select($tenant, $calendarItem);
 
             if (is_array($selection)
                 && ($selection['asset'] ?? null) instanceof SocialSourceAsset) {
                 try {
+                    if ($draft->content_type === 'story') {
+                        return $this->transformStoryFromSourceImage(
+                            $tenant,
+                            $calendarItem,
+                            $generationRun,
+                            $selection['asset'],
+                            (string) ($selection['confidence'] ?? 'low'),
+                            (string) ($selection['rationale'] ?? ''),
+                        );
+                    }
+
                     return $this->fromSourceImage(
                         $tenant,
                         $calendarItem,
@@ -183,6 +223,271 @@ final class GenerateTenantVisualAsset
             $disk->delete($path);
             throw $exception;
         }
+    }
+
+    private function transformStoryFromSourceImage(
+        Tenant $tenant,
+        SocialContentCalendarItem $calendarItem,
+        SocialVisualGenerationRun $generationRun,
+        SocialSourceAsset $source,
+        string $selectionConfidence,
+        string $selectionRationale,
+        ?SocialVisualAsset $supersedes = null,
+        array $revisionFeedback = [],
+    ): SocialVisualAsset {
+        $draft = $calendarItem->draft;
+        if (! $draft || $draft->content_type !== 'story') {
+            throw new RuntimeException('Story source transformation requires an approved image Story draft.');
+        }
+
+        $stream = Storage::disk($source->disk)->readStream($source->path);
+        if (! is_resource($stream)) {
+            throw new RuntimeException('Unable to read selected Story source image.');
+        }
+
+        try {
+            $sourceBytes = stream_get_contents($stream);
+        } finally {
+            fclose($stream);
+        }
+
+        if (! is_string($sourceBytes) || strlen($sourceBytes) < 1024) {
+            throw new RuntimeException('Selected Story source image is empty or unreadable.');
+        }
+
+        $sourceSnapshot = is_array($draft->source_snapshot) ? $draft->source_snapshot : [];
+        $businessFacts = is_array($sourceSnapshot['business_facts'] ?? null)
+            ? $sourceSnapshot['business_facts']
+            : [];
+        $sourceMetadata = is_array($source->metadata) ? $source->metadata : [];
+        $imageProfile = is_array($sourceMetadata['image_profile'] ?? null)
+            ? $sourceMetadata['image_profile']
+            : [];
+
+        $settings = $tenant->settings()->first();
+        $trendEnabled = $settings?->agentEnabled('trend_intelligence', true) ?? true;
+        $trend = $trendEnabled
+            ? $this->trendIntelligence->build($tenant)
+            : ['active_count' => 0, 'reliable_trends' => [], 'provisional_trends' => []];
+        $seasonality = $this->seasonality->build($tenant, 365, 3);
+
+        $prompt = $this->storySourceTransformPrompt(
+            $draft->visual_brief,
+            $draft->angle,
+            $draft->target_audience,
+            $businessFacts,
+            $imageProfile,
+            $trend,
+            $seasonality,
+            $revisionFeedback,
+        );
+
+        $model = (string) config(
+            'social.openai.visual.image_model',
+            'gpt-image-2.5-sunburst',
+        );
+        $quality = (string) config('social.openai.visual.quality', 'medium');
+        $filename = 'source.'.match ($source->mime_type) {
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            default => 'jpg',
+        };
+
+        $response = Http::withToken($this->apiKey())
+            ->acceptJson()
+            ->connectTimeout(10)
+            ->timeout(240)
+            ->attach('image[]', $sourceBytes, $filename)
+            ->post('https://api.openai.com/v1/images/edits', [
+                'model' => $model,
+                'prompt' => $prompt,
+                'size' => '1024x1824',
+                'quality' => $quality,
+                'background' => 'opaque',
+                'output_format' => 'jpeg',
+                'output_compression' => 90,
+                'user' => 'tenant-'.$tenant->id,
+            ]);
+
+        if (! $response->successful()) {
+            throw new RuntimeException($this->failure(
+                'Story source-image transformation failed',
+                $response,
+            ));
+        }
+
+        $encoded = $response->json('data.0.b64_json');
+        if (! is_string($encoded) || $encoded === '') {
+            throw new RuntimeException('Story source-image transformation returned no image bytes.');
+        }
+
+        $bytes = base64_decode($encoded, true);
+        if (! is_string($bytes) || strlen($bytes) < 1024) {
+            throw new RuntimeException('Story source-image transformation returned invalid image bytes.');
+        }
+
+        $imageInfo = @getimagesizefromstring($bytes);
+        if (! is_array($imageInfo)
+            || ($imageInfo[0] ?? 0) < 1
+            || ($imageInfo[1] ?? 0) < 1) {
+            throw new RuntimeException('Transformed Story image is unreadable.');
+        }
+
+        $groupUuid = $supersedes?->asset_group_uuid ?? (string) Str::uuid();
+        $version = $supersedes
+            ? (int) SocialVisualAsset::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('asset_group_uuid', $groupUuid)
+                ->max('version') + 1
+            : 1;
+        $path = sprintf(
+            'tenants/%d/visuals/%s/v%d.jpg',
+            $tenant->id,
+            $groupUuid,
+            $version,
+        );
+
+        $disk = Storage::disk('local');
+        if (! $disk->put($path, $bytes)) {
+            throw new RuntimeException('Unable to persist transformed Story image.');
+        }
+
+        try {
+            $visual = SocialVisualAsset::query()->create([
+                'tenant_id' => $tenant->id,
+                'visual_generation_run_id' => $generationRun->id,
+                'calendar_item_id' => $calendarItem->id,
+                'social_content_draft_id' => $draft->id,
+                'asset_group_uuid' => $groupUuid,
+                'supersedes_asset_id' => $supersedes?->id,
+                'version' => $version,
+                'status' => 'generated',
+                'asset_type' => 'image',
+                'purpose' => 'story_image',
+                'disk' => 'local',
+                'path' => $path,
+                'mime_type' => 'image/jpeg',
+                'width' => (int) $imageInfo[0],
+                'height' => (int) $imageInfo[1],
+                'bytes' => strlen($bytes),
+                'model' => mb_substr($model, 0, 100),
+                'prompt_hash' => hash('sha256', $prompt),
+                'metadata' => [
+                    'content_type' => 'story',
+                    'purpose' => 'story_image',
+                    'origin' => 'source_media_transformed',
+                    'real_source_media' => true,
+                    'source_media_asset_id' => $source->id,
+                    'source_media_uuid' => $source->uuid,
+                    'source_transform' => true,
+                    'source_transform_strategy' => 'gpt_image_reference_edit',
+                    'revision' => $supersedes !== null,
+                    'revision_feedback' => $revisionFeedback,
+                    'selection_confidence' => $selectionConfidence,
+                    'selection_rationale' => mb_substr($selectionRationale, 0, 1200),
+                    'visual_brief' => $draft->visual_brief,
+                    'quality' => $quality,
+                    'requested_size' => '1024x1824',
+                    'trend_context' => [
+                        'reliable_count' => count($trend['reliable_trends'] ?? []),
+                        'topics' => collect($trend['reliable_trends'] ?? [])
+                            ->pluck('topic')
+                            ->filter()
+                            ->take(5)
+                            ->values()
+                            ->all(),
+                    ],
+                    'seasonality_context' => [
+                        'current_month' => $seasonality['calendar']['current_month_name'] ?? null,
+                        'current_quarter' => $seasonality['calendar']['current_quarter'] ?? null,
+                    ],
+                    'text_policy' => 'textless_base_image',
+                    'shadow_mode' => true,
+                    'publishing_allowed' => false,
+                ],
+                'generated_at' => now(),
+            ]);
+
+            SocialSourceAsset::query()
+                ->whereKey($source->id)
+                ->increment('usage_count');
+            $source->forceFill(['last_used_at' => now()])->save();
+
+            return $visual;
+        } catch (Throwable $exception) {
+            $disk->delete($path);
+            throw $exception;
+        }
+    }
+
+    /** @param array<string,mixed> $businessFacts
+     *  @param array<string,mixed> $imageProfile
+     *  @param array<string,mixed> $trend
+     *  @param array<string,mixed> $seasonality
+     */
+    private function storySourceTransformPrompt(
+        ?string $visualBrief,
+        ?string $angle,
+        ?string $targetAudience,
+        array $businessFacts,
+        array $imageProfile,
+        array $trend,
+        array $seasonality,
+        array $revisionFeedback,
+    ): string {
+        $reliableTrends = collect($trend['reliable_trends'] ?? [])
+            ->take(5)
+            ->map(static fn (array $row): array => [
+                'topic' => $row['topic'] ?? null,
+                'summary' => $row['summary'] ?? null,
+                'angle_hint' => $row['angle_hint'] ?? null,
+                'confidence' => $row['confidence'] ?? null,
+            ])
+            ->values()
+            ->all();
+
+        $calendar = is_array($seasonality['calendar'] ?? null)
+            ? $seasonality['calendar']
+            : [];
+
+        return implode("\n", [
+            'Transform the supplied real business photo into a new, premium Instagram Story creative.',
+            'The supplied image is the factual visual reference and must remain recognizably the same real product/arrangement. Preserve the identity, flower types, dominant colors, packaging and important product details rather than replacing it with a different invented product.',
+            'Do not merely resize, center-crop, blur-background, or repost the input. Create a meaningfully redesigned social-media composition around the real source subject.',
+            'Output requirement: vertical 9:16 Story creative, 1024x1824. Keep the primary subject clear and away from extreme top/bottom Instagram UI zones.',
+            'Creative objective: high-engagement, contemporary Instagram Story aesthetics with strong visual hierarchy, depth, tasteful editorial lighting, modern composition, and scroll-stopping framing. There is no guarantee of virality; optimize the creative treatment for attention and brand fit.',
+            'Use trend context only as visual inspiration when reliable trends are supplied. Never render trend claims or invent facts because a topic is trending.',
+            'Use calendar/season context only for mood, palette, atmosphere, props, or composition when appropriate. Do not invent seasonal availability, discounts, weather, holidays, events, or urgency.',
+            'Business facts: '.json_encode(
+                $businessFacts,
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+            ),
+            'AI analysis of the real source image: '.json_encode(
+                $imageProfile,
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+            ),
+            'Reliable tenant trend inspiration: '.json_encode(
+                $reliableTrends,
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+            ),
+            'Current calendar context: '.json_encode([
+                'month' => $calendar['current_month_name'] ?? null,
+                'quarter' => $calendar['current_quarter'] ?? null,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'Creative angle: '.mb_substr(trim((string) $angle), 0, 800),
+            'Target audience: '.mb_substr(trim((string) $targetAudience), 0, 500),
+            'Story visual brief: '.mb_substr(trim((string) $visualBrief), 0, 1400),
+            $revisionFeedback !== []
+                ? 'Visual Critic revision feedback: '.json_encode(
+                    $revisionFeedback,
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+                )
+                : '',
+            'Keep the base image text-free. Do not render captions, logos, watermarks, prices, fake UI, stickers, polls, links, gibberish, pseudo-letters or fabricated brand marks.',
+            'Leave intentional safe negative space where a later verified overlay could be added, but the generated image itself must contain no text.',
+            'Do not fabricate extra products, awards, testimonials, celebrities, locations, promotions or operational claims.',
+            'The result should clearly look like a designed Story creative derived from the source photo, not the unchanged uploaded photo.',
+        ]);
     }
 
     private function fromSourceImage(
