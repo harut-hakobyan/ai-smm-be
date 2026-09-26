@@ -256,9 +256,8 @@ PROMPT;
                 $this->firstSentence((string) $draft->caption, 80),
                 (string) $draft->language,
             ),
-            'cta' => $this->completeOrFallback(
+            'cta' => $this->ctaOrFallback(
                 $raw['cta'] ?? '',
-                38,
                 (string) $draft->cta,
                 (string) $draft->language,
             ),
@@ -308,9 +307,8 @@ PROMPT;
             '',
             (string) $draft->language,
         );
-        $cta = $this->completeOrFallback(
+        $cta = $this->ctaOrFallback(
             (string) $draft->cta,
-            38,
             '',
             (string) $draft->language,
         );
@@ -377,19 +375,58 @@ PROMPT;
         string $fallback,
         string $language,
     ): string {
-        $candidate = $this->compact($value, $limit);
+        $candidate = $this->normalized($value);
 
         if ($candidate !== ''
+            && mb_strlen($candidate) <= $limit
             && ! $this->looksIncomplete($candidate, $language)) {
             return $candidate;
         }
 
-        $fallbackCandidate = $this->compact($fallback, $limit);
+        $fallbackCandidate = $this->normalized($fallback);
 
         return $fallbackCandidate !== ''
+            && mb_strlen($fallbackCandidate) <= $limit
             && ! $this->looksIncomplete($fallbackCandidate, $language)
                 ? $fallbackCandidate
                 : '';
+    }
+
+    private function ctaOrFallback(
+        mixed $value,
+        string $fallback,
+        string $language,
+    ): string {
+        $cta = $this->completeOrFallback(
+            $value,
+            38,
+            $fallback,
+            $language,
+        );
+
+        if ($cta !== '') {
+            return $cta;
+        }
+
+        return match (true) {
+            str_starts_with(strtolower($language), 'ru') =>
+                'Напишите нам для деталей',
+            str_starts_with(strtolower($language), 'hy'),
+            str_starts_with(strtolower($language), 'am') =>
+                'Գրեք մեզ մանրամասների համար',
+            str_starts_with(strtolower($language), 'fa') =>
+                'برای جزئیات پیام دهید',
+            default => 'Message us for details',
+        };
+    }
+
+    private function normalized(mixed $value): string
+    {
+        return trim(preg_replace(
+            '/\s+/u',
+            ' ',
+            is_string($value) ? $value : '',
+        ) ?? '');
     }
 
     /** @param array<string,mixed> $plan
@@ -423,6 +460,14 @@ PROMPT;
         if (($plan['template'] ?? null) === 'poll_cta'
             && trim((string) ($plan['poll_question'] ?? '')) === '') {
             $issues[] = 'poll template needs a complete poll question';
+        }
+
+        if (in_array(
+            $plan['template'] ?? null,
+            ['headline_cta', 'poll_cta'],
+            true,
+        ) && trim((string) ($plan['cta'] ?? '')) === '') {
+            $issues[] = 'CTA template needs a concise complete CTA';
         }
 
         $headline = mb_strtolower(trim((string) ($plan['headline'] ?? '')));
