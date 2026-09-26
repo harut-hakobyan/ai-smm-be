@@ -36,8 +36,10 @@ final class RenderStoryOverlayAsset
         }
 
         $asset->loadMissing(['draft', 'supersedes']);
-        $plan = $this->existingPlan($asset)
-            ?? $this->planner->build($tenant, $asset, $mode);
+        $plan = $this->shouldRegeneratePlan($asset)
+            ? $this->planner->build($tenant, $asset, $mode)
+            : ($this->existingPlan($asset)
+                ?? $this->planner->build($tenant, $asset, $mode));
 
         if (($plan['template'] ?? 'none') === 'none'
             || ! $this->hasRenderableCopy($plan)) {
@@ -147,7 +149,7 @@ final class RenderStoryOverlayAsset
                     ...$metadata,
                     'overlay_mode' => $mode,
                     'overlay_rendered' => true,
-                    'overlay_renderer' => 'ffmpeg_drawtext_v1',
+                    'overlay_renderer' => 'ffmpeg_drawtext_v2',
                     'overlay_plan' => $plan,
                     'text_policy' => 'verified_story_overlay',
                     'story_safe_zones' => [
@@ -180,6 +182,43 @@ final class RenderStoryOverlayAsset
         return is_array($plan) ? $plan : null;
     }
 
+    private function shouldRegeneratePlan(SocialVisualAsset $asset): bool
+    {
+        $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+        $feedback = $metadata['revision_feedback'] ?? [];
+
+        if (! is_array($feedback) || $feedback === []) {
+            return false;
+        }
+
+        $text = mb_strtolower(json_encode(
+            $feedback,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+        ) ?: '');
+
+        foreach ([
+            'text',
+            'copy',
+            'wording',
+            'headline',
+            'cta',
+            'overlay',
+            'grammar',
+            'awkward',
+            'clipped',
+            'truncated',
+            'readability',
+            'misspell',
+            'incomplete',
+        ] as $needle) {
+            if (str_contains($text, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @param array<string,mixed> $plan */
     private function hasRenderableCopy(array $plan): bool
     {
@@ -210,25 +249,31 @@ final class RenderStoryOverlayAsset
         $template = (string) ($plan['template'] ?? 'headline_cta');
         $filters = [];
 
-        $eyebrow = $this->wrap((string) ($plan['eyebrow'] ?? ''), 24, 1);
-        $headline = $this->wrap((string) ($plan['headline'] ?? ''), 24, 2);
-        $subheadline = $this->wrap((string) ($plan['subheadline'] ?? ''), 38, 3);
-        $cta = $this->wrap((string) ($plan['cta'] ?? ''), 36, 2);
-        $handle = $this->wrap((string) ($plan['handle'] ?? ''), 40, 1);
+        $eyebrowFit = $this->fitText((string) ($plan['eyebrow'] ?? ''), 24, 1, 25, 21);
+        $headlineFit = $this->fitText((string) ($plan['headline'] ?? ''), 24, 2, 58, 46);
+        $subheadlineFit = $this->fitText((string) ($plan['subheadline'] ?? ''), 38, 3, 28, 22);
+        $ctaFit = $this->fitText((string) ($plan['cta'] ?? ''), 36, 2, 29, 23);
+        $handleFit = $this->fitText((string) ($plan['handle'] ?? ''), 40, 1, 23, 19);
+
+        $eyebrow = $eyebrowFit['text'];
+        $headline = $headlineFit['text'];
+        $subheadline = $subheadlineFit['text'];
+        $cta = $ctaFit['text'];
+        $handle = $handleFit['text'];
 
         if ($eyebrow !== '') {
             $filters[] = $this->drawText(
                 $eyebrow,
                 self::SANS_BOLD,
-                27,
-                'black',
+                $eyebrowFit['font_size'],
+                '0x2D2322',
                 '(w-text_w)/2',
                 '125',
                 $textFiles,
                 [
                     'box' => '1',
-                    'boxcolor' => 'white@0.84',
-                    'boxborderw' => '15',
+                    'boxcolor' => '0xFFF7F1@0.74',
+                    'boxborderw' => '12',
                 ],
             );
         }
@@ -237,7 +282,9 @@ final class RenderStoryOverlayAsset
             $filters[] = $this->drawText(
                 $headline,
                 self::SERIF_BOLD,
-                $template === 'minimal_premium' ? 56 : 61,
+                $template === 'minimal_premium'
+                    ? max(44, $headlineFit['font_size'] - 2)
+                    : $headlineFit['font_size'],
                 'white',
                 '(w-text_w)/2',
                 $eyebrow !== '' ? '220' : '160',
@@ -245,8 +292,8 @@ final class RenderStoryOverlayAsset
                 [
                     'line_spacing' => '8',
                     'box' => '1',
-                    'boxcolor' => 'black@0.26',
-                    'boxborderw' => '18',
+                    'boxcolor' => '0x2B2020@0.16',
+                    'boxborderw' => '12',
                     'shadowcolor' => 'black@0.65',
                     'shadowx' => '2',
                     'shadowy' => '2',
@@ -258,16 +305,16 @@ final class RenderStoryOverlayAsset
             $filters[] = $this->drawText(
                 $subheadline,
                 self::SANS,
-                29,
+                $subheadlineFit['font_size'],
                 'white',
                 '(w-text_w)/2',
-                '470',
+                '455',
                 $textFiles,
                 [
                     'line_spacing' => '7',
                     'box' => '1',
-                    'boxcolor' => 'black@0.22',
-                    'boxborderw' => '14',
+                    'boxcolor' => '0x2B2020@0.12',
+                    'boxborderw' => '10',
                     'shadowcolor' => 'black@0.55',
                     'shadowx' => '2',
                     'shadowy' => '2',
@@ -276,11 +323,14 @@ final class RenderStoryOverlayAsset
         }
 
         if ($template === 'poll_cta') {
-            $pollQuestion = $this->wrap(
+            $pollQuestionFit = $this->fitText(
                 (string) ($plan['poll_question'] ?? ''),
                 34,
                 2,
+                28,
+                22,
             );
+            $pollQuestion = $pollQuestionFit['text'];
             $options = collect(is_array($plan['poll_options'] ?? null)
                 ? $plan['poll_options']
                 : [])
@@ -288,32 +338,32 @@ final class RenderStoryOverlayAsset
                 ->values();
 
             if ($pollQuestion !== '' && $options->count() >= 2) {
-                $filters[] = 'drawbox=x=110:y=1240:w=804:h=300:color=white@0.82:t=fill';
+                $filters[] = 'drawbox=x=120:y=1248:w=784:h=286:color=0xFFF7F1@0.74:t=fill';
                 $filters[] = $this->drawText(
                     $pollQuestion,
                     self::SERIF_BOLD,
-                    29,
-                    'black',
+                    $pollQuestionFit['font_size'],
+                    '0x2D2322',
                     '(w-text_w)/2',
                     '1280',
                     $textFiles,
                     ['line_spacing' => '5'],
                 );
-                $filters[] = 'drawbox=x=150:y=1390:w=330:h=105:color=0xEFB8C8@0.88:t=fill';
-                $filters[] = 'drawbox=x=544:y=1390:w=330:h=105:color=white@0.88:t=fill';
+                $filters[] = 'drawbox=x=158:y=1392:w=322:h=96:color=0xEFB8C8@0.76:t=fill';
+                $filters[] = 'drawbox=x=544:y=1392:w=322:h=96:color=white@0.78:t=fill';
                 $filters[] = $this->drawText(
-                    $this->wrap((string) $options[0], 16, 1),
+                    $this->fitText((string) $options[0], 16, 1, 26, 21)['text'],
                     self::SANS_BOLD,
-                    27,
+                    $this->fitText((string) $options[0], 16, 1, 26, 21)['font_size'],
                     '0x5A2B32',
                     '315-text_w/2',
                     '1426',
                     $textFiles,
                 );
                 $filters[] = $this->drawText(
-                    $this->wrap((string) $options[1], 16, 1),
+                    $this->fitText((string) $options[1], 16, 1, 26, 21)['text'],
                     self::SANS_BOLD,
-                    27,
+                    $this->fitText((string) $options[1], 16, 1, 26, 21)['font_size'],
                     '0x3A3032',
                     '709-text_w/2',
                     '1426',
@@ -325,20 +375,20 @@ final class RenderStoryOverlayAsset
         if ($cta !== '') {
             $ctaY = $template === 'poll_cta' ? 1580 : 1510;
             $filters[] = sprintf(
-                'drawbox=x=150:y=%d:w=724:h=120:color=0x5A2B32@0.84:t=fill',
+                'drawbox=x=172:y=%d:w=680:h=112:color=0x6A3F48@0.70:t=fill',
                 $ctaY,
             );
             $filters[] = $this->drawText(
                 $cta,
                 self::SERIF_BOLD,
-                31,
+                $ctaFit['font_size'],
                 'white',
                 '(w-text_w)/2',
-                (string) ($ctaY + 39),
+                (string) ($ctaY + 34),
                 $textFiles,
                 [
                     'line_spacing' => '4',
-                    'shadowcolor' => 'black@0.35',
+                    'shadowcolor' => 'black@0.28',
                     'shadowx' => '1',
                     'shadowy' => '1',
                 ],
@@ -349,15 +399,15 @@ final class RenderStoryOverlayAsset
             $filters[] = $this->drawText(
                 $handle,
                 self::SANS,
-                24,
+                $handleFit['font_size'],
                 'white',
                 '(w-text_w)/2',
                 '1715',
                 $textFiles,
                 [
                     'box' => '1',
-                    'boxcolor' => 'black@0.28',
-                    'boxborderw' => '10',
+                    'boxcolor' => 'black@0.18',
+                    'boxborderw' => '8',
                     'shadowcolor' => 'black@0.5',
                     'shadowx' => '1',
                     'shadowy' => '1',
@@ -404,21 +454,69 @@ final class RenderStoryOverlayAsset
         return implode(':', $parts);
     }
 
-    private function wrap(string $text, int $maxWidth, int $maxLines): string
-    {
+    /** @return array{text:string,font_size:int} */
+    private function fitText(
+        string $text,
+        int $baseWidth,
+        int $maxLines,
+        int $preferredFontSize,
+        int $minimumFontSize,
+    ): array {
         $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+
         if ($text === '') {
-            return '';
+            return ['text' => '', 'font_size' => $preferredFontSize];
         }
 
+        for (
+            $fontSize = $preferredFontSize;
+            $fontSize >= $minimumFontSize;
+            $fontSize -= 2
+        ) {
+            $effectiveWidth = max(
+                1,
+                (int) floor(
+                    $baseWidth * ($preferredFontSize / max(1, $fontSize)),
+                ),
+            );
+            [$wrapped, $overflow] = $this->wrapAll(
+                $text,
+                $effectiveWidth,
+                $maxLines,
+            );
+
+            if (! $overflow) {
+                return [
+                    'text' => $wrapped,
+                    'font_size' => $fontSize,
+                ];
+            }
+        }
+
+        throw new RuntimeException(
+            'Story overlay copy cannot fit safely without truncation.',
+        );
+    }
+
+    /** @return array{0:string,1:bool} */
+    private function wrapAll(
+        string $text,
+        int $maxWidth,
+        int $maxLines,
+    ): array {
         $words = preg_split('/\s+/u', $text) ?: [];
         $lines = [];
         $line = '';
 
         foreach ($words as $word) {
+            if ($line === ''
+                && mb_strwidth($word, 'UTF-8') > $maxWidth) {
+                return ['', true];
+            }
+
             $candidate = $line === '' ? $word : $line.' '.$word;
 
-            if (mb_strwidth($candidate, 'UTF-8') <= $maxWidth || $line === '') {
+            if (mb_strwidth($candidate, 'UTF-8') <= $maxWidth) {
                 $line = $candidate;
                 continue;
             }
@@ -427,16 +525,17 @@ final class RenderStoryOverlayAsset
             $line = $word;
 
             if (count($lines) >= $maxLines) {
-                break;
+                return [implode("\n", $lines), true];
             }
         }
 
-        if (count($lines) < $maxLines && $line !== '') {
+        if ($line !== '') {
             $lines[] = $line;
         }
 
-        $lines = array_slice($lines, 0, $maxLines);
-
-        return implode("\n", $lines);
+        return [
+            implode("\n", array_slice($lines, 0, $maxLines)),
+            count($lines) > $maxLines,
+        ];
     }
 }

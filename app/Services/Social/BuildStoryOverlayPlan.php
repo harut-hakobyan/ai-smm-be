@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\SocialContentDraft;
 use App\Models\SocialVisualAsset;
 use App\Models\Tenant;
 use App\Services\OpenAI\OpenAiStructuredResponsesClient;
@@ -47,34 +48,37 @@ final class BuildStoryOverlayPlan
                 ? '@'.ltrim(trim((string) $connection->username), '@')
                 : '';
 
+        $input = [
+            'requested_mode' => $mode,
+            'business_facts' => $businessFacts,
+            'approved_story_draft' => [
+                'language' => $draft->language,
+                'funnel_stage' => $draft->funnel_stage,
+                'target_audience' => $draft->target_audience,
+                'content_pillar' => $draft->content_pillar,
+                'angle' => $draft->angle,
+                'hook' => $draft->hook,
+                'headline' => $draft->headline,
+                'caption' => $draft->caption,
+                'cta' => $draft->cta,
+                'visual_brief' => $draft->visual_brief,
+            ],
+            'instagram_handle' => $handle,
+            'visual_context' => [
+                'origin' => $metadata['origin'] ?? null,
+                'source_media_asset_id' => $metadata['source_media_asset_id'] ?? null,
+                'trend_context' => $metadata['trend_context'] ?? [],
+                'seasonality_context' => $metadata['seasonality_context'] ?? [],
+                'revision_feedback' => $metadata['revision_feedback'] ?? [],
+            ],
+        ];
+
         try {
             $result = $this->openai->generate(
                 'story_overlay_plan',
                 $this->schema(),
                 $this->instructions(),
-                [
-                    'requested_mode' => $mode,
-                    'business_facts' => $businessFacts,
-                    'approved_story_draft' => [
-                        'language' => $draft->language,
-                        'funnel_stage' => $draft->funnel_stage,
-                        'target_audience' => $draft->target_audience,
-                        'content_pillar' => $draft->content_pillar,
-                        'angle' => $draft->angle,
-                        'hook' => $draft->hook,
-                        'headline' => $draft->headline,
-                        'caption' => $draft->caption,
-                        'cta' => $draft->cta,
-                        'visual_brief' => $draft->visual_brief,
-                    ],
-                    'instagram_handle' => $handle,
-                    'visual_context' => [
-                        'origin' => $metadata['origin'] ?? null,
-                        'source_media_asset_id' => $metadata['source_media_asset_id'] ?? null,
-                        'trend_context' => $metadata['trend_context'] ?? [],
-                        'seasonality_context' => $metadata['seasonality_context'] ?? [],
-                    ],
-                ],
+                $input,
                 (string) config(
                     'social.openai.visual.intelligence_model',
                     config('social.openai.director.model', 'gpt-5.6'),
@@ -83,7 +87,43 @@ final class BuildStoryOverlayPlan
                 1800,
             );
 
-            return $this->sanitize($result, $mode, $handle);
+            $plan = $this->sanitize($result, $mode, $handle, $draft);
+            $issues = $this->copyQualityIssues($plan, (string) $draft->language);
+
+            if ($issues !== []) {
+                $retry = $this->openai->generate(
+                    'story_overlay_plan_retry',
+                    $this->schema(),
+                    $this->instructions(),
+                    [
+                        ...$input,
+                        'copy_quality_retry' => [
+                            'previous_plan' => $plan,
+                            'issues' => $issues,
+                            'instruction' => 'Rewrite the overlay copy so every visible phrase is natural, complete, concise, and comfortably fits the stated limits. Do not merely truncate the previous wording.',
+                        ],
+                    ],
+                    (string) config(
+                        'social.openai.visual.intelligence_model',
+                        config('social.openai.director.model', 'gpt-5.6'),
+                    ),
+                    'low',
+                    1800,
+                );
+
+                $retryPlan = $this->sanitize($retry, $mode, $handle, $draft);
+
+                if ($this->copyQualityIssues(
+                    $retryPlan,
+                    (string) $draft->language,
+                ) === []) {
+                    return $retryPlan;
+                }
+
+                return $this->fallback($asset, $mode, $handle);
+            }
+
+            return $plan;
         } catch (Throwable $exception) {
             report($exception);
 
@@ -102,11 +142,11 @@ final class BuildStoryOverlayPlan
                     'enum' => ['headline_cta', 'poll_cta', 'minimal_premium', 'none'],
                 ],
                 'eyebrow' => ['type' => 'string', 'maxLength' => 30],
-                'headline' => ['type' => 'string', 'maxLength' => 70],
-                'subheadline' => ['type' => 'string', 'maxLength' => 120],
-                'cta' => ['type' => 'string', 'maxLength' => 50],
+                'headline' => ['type' => 'string', 'maxLength' => 55],
+                'subheadline' => ['type' => 'string', 'maxLength' => 80],
+                'cta' => ['type' => 'string', 'maxLength' => 38],
                 'handle' => ['type' => 'string', 'maxLength' => 40],
-                'poll_question' => ['type' => 'string', 'maxLength' => 60],
+                'poll_question' => ['type' => 'string', 'maxLength' => 50],
                 'poll_options' => [
                     'type' => 'array',
                     'maxItems' => 2,
@@ -144,6 +184,10 @@ Rules:
 - The Instagram handle may be used exactly as supplied.
 - Preserve the approved CTA intent. If the CTA would make an unsupported claim, generalize it safely.
 - Keep copy short enough for a premium Story. Prefer one strong hook, one short support line, and one CTA.
+- Hard copy targets: headline <=55 characters, subheadline <=80 characters, CTA <=38 characters, poll question <=50 characters.
+- Every visible phrase must be grammatically complete and natural in the selected language. Never end a CTA or sentence with a dangling auxiliary, conjunction, determiner, preposition, unfinished contraction, dash, colon, semicolon, or ellipsis.
+- Never create wording like "we'll" / "we will" without the action that follows it. Rewrite shorter instead of truncating.
+- Prefer simple natural phrasing over poetic constructions that sound translated, awkward, or overly clever.
 - "poll_cta" is a visual poll-style graphic baked into the image, not a native Instagram interactive sticker. Phrase it as a simple engagement question and two very short answer choices. Do not imply tapping will trigger real Instagram functionality.
 - For requested_mode=poll, template must be poll_cta.
 - For requested_mode=cta, template must be headline_cta.
@@ -161,7 +205,12 @@ PROMPT;
     /** @param array<string,mixed> $raw
      *  @return array<string,mixed>
      */
-    private function sanitize(array $raw, string $mode, string $handle): array
+    private function sanitize(
+        array $raw,
+        string $mode,
+        string $handle,
+        SocialContentDraft $draft,
+    ): array
     {
         $forcedTemplate = match ($mode) {
             'poll' => 'poll_cta',
@@ -194,18 +243,37 @@ PROMPT;
 
         return [
             'template' => $template,
-            'eyebrow' => $this->string($raw['eyebrow'] ?? '', 30),
-            'headline' => $this->string($raw['headline'] ?? '', 70),
-            'subheadline' => $this->string($raw['subheadline'] ?? '', 120),
-            'cta' => $this->string($raw['cta'] ?? '', 50),
+            'eyebrow' => $this->compact($raw['eyebrow'] ?? '', 30),
+            'headline' => $this->completeOrFallback(
+                $raw['headline'] ?? '',
+                55,
+                (string) ($draft->hook ?: $draft->headline),
+                (string) $draft->language,
+            ),
+            'subheadline' => $this->completeOrFallback(
+                $raw['subheadline'] ?? '',
+                80,
+                $this->firstSentence((string) $draft->caption, 80),
+                (string) $draft->language,
+            ),
+            'cta' => $this->ctaOrFallback(
+                $raw['cta'] ?? '',
+                (string) $draft->cta,
+                (string) $draft->language,
+            ),
             'handle' => $handle !== ''
                 ? $handle
-                : $this->string($raw['handle'] ?? '', 40),
+                : $this->compact($raw['handle'] ?? '', 40),
             'poll_question' => $template === 'poll_cta'
-                ? $this->string($raw['poll_question'] ?? '', 60)
+                ? $this->completeOrFallback(
+                    $raw['poll_question'] ?? '',
+                    50,
+                    '',
+                    (string) $draft->language,
+                )
                 : '',
             'poll_options' => $template === 'poll_cta' ? $options : [],
-            'rationale' => $this->string($raw['rationale'] ?? '', 500),
+            'rationale' => $this->compact($raw['rationale'] ?? '', 500),
         ];
     }
 
@@ -227,12 +295,23 @@ PROMPT;
             default => 'headline_cta',
         };
 
-        $headline = $this->string(
-            trim((string) ($draft->hook ?: $draft->headline)),
-            70,
+        $headline = $this->completeOrFallback(
+            (string) ($draft->hook ?: $draft->headline),
+            55,
+            '',
+            (string) $draft->language,
         );
-        $subheadline = $this->firstSentence((string) $draft->caption, 120);
-        $cta = $this->string((string) $draft->cta, 50);
+        $subheadline = $this->completeOrFallback(
+            $this->firstSentence((string) $draft->caption, 80),
+            80,
+            '',
+            (string) $draft->language,
+        );
+        $cta = $this->ctaOrFallback(
+            (string) $draft->cta,
+            '',
+            (string) $draft->language,
+        );
 
         return [
             'template' => $template,
@@ -267,9 +346,158 @@ PROMPT;
         ];
     }
 
-    private function string(mixed $value, int $limit): string
+    private function compact(mixed $value, int $limit): string
     {
-        return mb_substr(trim(is_string($value) ? $value : ''), 0, $limit);
+        $text = trim(preg_replace(
+            '/\s+/u',
+            ' ',
+            is_string($value) ? $value : '',
+        ) ?? '');
+
+        if ($text === '' || mb_strlen($text) <= $limit) {
+            return $text;
+        }
+
+        $slice = mb_substr($text, 0, $limit + 1);
+        $space = mb_strrpos($slice, ' ');
+
+        return rtrim(
+            $space === false
+                ? mb_substr($text, 0, $limit)
+                : mb_substr($slice, 0, $space),
+            " \t\n\r\0\x0B,;:—–-…",
+        );
+    }
+
+    private function completeOrFallback(
+        mixed $value,
+        int $limit,
+        string $fallback,
+        string $language,
+    ): string {
+        $candidate = $this->normalized($value);
+
+        if ($candidate !== ''
+            && mb_strlen($candidate) <= $limit
+            && ! $this->looksIncomplete($candidate, $language)) {
+            return $candidate;
+        }
+
+        $fallbackCandidate = $this->normalized($fallback);
+
+        return $fallbackCandidate !== ''
+            && mb_strlen($fallbackCandidate) <= $limit
+            && ! $this->looksIncomplete($fallbackCandidate, $language)
+                ? $fallbackCandidate
+                : '';
+    }
+
+    private function ctaOrFallback(
+        mixed $value,
+        string $fallback,
+        string $language,
+    ): string {
+        $cta = $this->completeOrFallback(
+            $value,
+            38,
+            $fallback,
+            $language,
+        );
+
+        if ($cta !== '') {
+            return $cta;
+        }
+
+        return match (true) {
+            str_starts_with(strtolower($language), 'ru') =>
+                'Напишите нам для деталей',
+            str_starts_with(strtolower($language), 'hy'),
+            str_starts_with(strtolower($language), 'am') =>
+                'Գրեք մեզ մանրամասների համար',
+            str_starts_with(strtolower($language), 'fa') =>
+                'برای جزئیات پیام دهید',
+            default => 'Message us for details',
+        };
+    }
+
+    private function normalized(mixed $value): string
+    {
+        return trim(preg_replace(
+            '/\s+/u',
+            ' ',
+            is_string($value) ? $value : '',
+        ) ?? '');
+    }
+
+    /** @param array<string,mixed> $plan
+     *  @return list<string>
+     */
+    private function copyQualityIssues(array $plan, string $language): array
+    {
+        $issues = [];
+
+        foreach ([
+            'headline' => 55,
+            'subheadline' => 80,
+            'cta' => 38,
+            'poll_question' => 50,
+        ] as $field => $limit) {
+            $value = trim((string) ($plan[$field] ?? ''));
+
+            if ($value === '') {
+                continue;
+            }
+
+            if (mb_strlen($value) > $limit) {
+                $issues[] = $field.' is too long';
+            }
+
+            if ($this->looksIncomplete($value, $language)) {
+                $issues[] = $field.' appears grammatically incomplete';
+            }
+        }
+
+        if (($plan['template'] ?? null) === 'poll_cta'
+            && trim((string) ($plan['poll_question'] ?? '')) === '') {
+            $issues[] = 'poll template needs a complete poll question';
+        }
+
+        if (in_array(
+            $plan['template'] ?? null,
+            ['headline_cta', 'poll_cta'],
+            true,
+        ) && trim((string) ($plan['cta'] ?? '')) === '') {
+            $issues[] = 'CTA template needs a concise complete CTA';
+        }
+
+        $headline = mb_strtolower(trim((string) ($plan['headline'] ?? '')));
+        $subheadline = mb_strtolower(trim((string) ($plan['subheadline'] ?? '')));
+        if ($headline !== '' && $headline === $subheadline) {
+            $issues[] = 'headline and subheadline duplicate each other';
+        }
+
+        return array_values(array_unique($issues));
+    }
+
+    private function looksIncomplete(string $text, string $language): bool
+    {
+        $text = trim($text);
+        if ($text === '') {
+            return false;
+        }
+
+        if (preg_match('/(?:[-–—,:;\/]|\.{2,}|…)$/u', $text) === 1) {
+            return true;
+        }
+
+        if (str_starts_with(strtolower($language), 'en')) {
+            return preg_match(
+                "/\b(?:and|or|but|because|with|for|to|the|a|an|we|we['’]ll|you|your|our|of|in|on|at|is|are|will|can|could|would|should)$/iu",
+                $text,
+            ) === 1;
+        }
+
+        return false;
     }
 
     private function firstSentence(string $value, int $limit): string
