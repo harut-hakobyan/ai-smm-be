@@ -62,6 +62,27 @@ final class GenerateTenantCarouselAssets
             $plan,
         );
 
+        $requiredSlideIndexes = collect($plan['slides'] ?? [])
+            ->filter(static fn ($slide): bool => is_array($slide))
+            ->map(static fn (array $slide): int => (int) ($slide['slide_index'] ?? 0))
+            ->filter(static fn (int $index): bool => $index > 0)
+            ->values();
+
+        $missingGroundedSlides = $requiredSlideIndexes
+            ->reject(static fn (int $index): bool =>
+                is_array($sourceSelections[$index] ?? null)
+                && ($sourceSelections[$index]['asset'] ?? null) instanceof SocialSourceAsset
+            )
+            ->values();
+
+        if ($missingGroundedSlides->isNotEmpty()) {
+            throw new RuntimeException(
+                'Inventory-grounded carousel required: no suitable real Media Library source was found for slide(s) '.
+                $missingGroundedSlides->implode(', ').
+                '. Visual Creator will not invent products, flowers or sellable subjects that the business may not offer.',
+            );
+        }
+
         $previous = $supersedes ?? collect();
         $carouselSetUuid = (string) (
             $previous
@@ -201,9 +222,18 @@ final class GenerateTenantCarouselAssets
             ? $source['business_facts']
             : [];
 
+        if ($sourceSelection === null
+            || ! ($sourceSelection['asset'] ?? null) instanceof SocialSourceAsset) {
+            throw new RuntimeException(
+                'Inventory-grounded carousel slide required: real Media Library source is missing.',
+            );
+        }
+
         $referenceImages = $this->referenceImages($sourceSelection);
-        if ($sourceSelection !== null && $referenceImages === []) {
-            $sourceSelection = null;
+        if ($referenceImages === []) {
+            throw new RuntimeException(
+                'Inventory-grounded carousel slide required: selected real Media Library source could not be read.',
+            );
         }
 
         $prompt = $this->prompt(
@@ -309,8 +339,11 @@ final class GenerateTenantCarouselAssets
                     'revision_feedback' => $revisionFeedback,
                     'revised_prompt' => $generated['revised_prompt'] ?? null,
                     'visual_brief' => $draft->visual_brief,
-                    'source_media_based' => $sourceSelection !== null,
-                    'source_transform' => $sourceSelection !== null,
+                    'source_media_based' => true,
+                    'source_transform' => true,
+                    'inventory_grounding_required' => true,
+                    'inventory_grounding_mode' => 'reference_locked_transform',
+                    'source_identity_lock' => true,
                     'source_media_asset_id' => $sourceSelection !== null
                         ? (int) $sourceSelection['asset']->id
                         : null,
@@ -478,10 +511,11 @@ final class GenerateTenantCarouselAssets
                 : [];
 
             $sourceReference = implode("\n", [
-                'REAL MEDIA LIBRARY REFERENCE IS ATTACHED.',
+                'REAL MEDIA LIBRARY REFERENCE IS ATTACHED. INVENTORY GROUNDING IS THE #1 RULE.',
                 'Use the attached client-owned image as the factual visual base for this slide.',
-                'Preserve the recognizable product/subject identity, visible flower or product types, dominant colors, wrapping/packaging, proportions and important distinctive details.',
-                'You may improve framing, background, lighting, styling and composition, and may create a new scene around the real subject, but DO NOT replace it with a different random product, bouquet, flower mix or unrelated subject.',
+                'Preserve the exact recognizable product/subject identity, visible flower or product types, dominant colors, wrapping/packaging, proportions and important distinctive details.',
+                'Do NOT add, substitute, upgrade or invent flower varieties, bouquet ingredients, products, packaging styles or other sellable items that are not visibly supported by the source image.',
+                'You may improve framing, background, lighting, styling and composition, but only with non-product presentation changes. Do not replace the product with a different random product, bouquet, flower mix or unrelated subject.',
                 'The result should be a newly designed carousel slide based on this real source, not merely the unchanged uploaded photo.',
                 'Source analysis: '.json_encode(
                     [
@@ -544,8 +578,8 @@ final class GenerateTenantCarouselAssets
             $sourceReference,
             'Style: premium, realistic, editorial social-media photography; natural believable materials and proportions; modern composition.',
             'Do not render visible words, captions, logos, watermarks, QR codes, UI, price tags, labels, signs created for the image, or brand marks.',
-            'Do not fabricate recognizable landmarks, products, uniforms, awards, testimonials, celebrities, or official affiliations.',
-            'If the direction is too specific for the verified facts, make the scene more generic instead of inventing facts.',
+            'Do not fabricate recognizable landmarks, products, flowers, bouquet ingredients, packaging, uniforms, awards, testimonials, celebrities, or official affiliations.',
+            'If the direction conflicts with the real source image, preserve the source product and simplify the direction instead of inventing or changing inventory.',
             $feedback,
         ]));
     }
