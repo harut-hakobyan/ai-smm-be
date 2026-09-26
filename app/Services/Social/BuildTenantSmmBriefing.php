@@ -248,6 +248,7 @@ final class BuildTenantSmmBriefing
             'rules' => [
                 'reel_requires_usable_source_video' => true,
                 'story_uses_vertical_9_16_creative' => true,
+                'story_video_requires_usable_source_video' => true,
                 'source_metadata_is_descriptive_not_factual_authority' => true,
                 'prefer_relevant_real_media_before_generation' => true,
                 'avoid_recently_reused_source_media' => true,
@@ -255,18 +256,20 @@ final class BuildTenantSmmBriefing
         ];
 
         $generatableContentTypes = $usableReelSources->isNotEmpty()
-            ? ['photo', 'carousel', 'story', 'reel']
+            ? ['photo', 'carousel', 'story', 'story_video', 'reel']
             : ['photo', 'carousel', 'story'];
 
         $executionCapabilities = [
-            'publishable_content_types' => ['photo', 'carousel', 'story', 'reel'],
+            'publishable_content_types' => ['photo', 'carousel', 'story', 'story_video', 'reel'],
             'generatable_content_types' => $generatableContentTypes,
             'recommended_content_types' => $generatableContentTypes,
             'photo_publish_supported' => true,
             'story_publish_supported' => true,
+            'story_video_publish_supported' => true,
             'reel_publish_supported' => true,
             'carousel_publish_supported' => true,
             'story_generation_available' => true,
+            'story_video_generation_available' => $usableReelSources->isNotEmpty(),
             'reel_generation_available' => $usableReelSources->isNotEmpty(),
             'rule' => 'Only recommend formats that are both currently generatable for this tenant and supported by the downstream publishing pipeline.',
         ];
