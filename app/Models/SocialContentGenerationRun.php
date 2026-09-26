@@ -18,6 +18,7 @@ final class SocialContentGenerationRun extends Model
         'error',
         'started_at',
         'completed_at',
+        'manual_archived_at',
     ];
 
     protected function casts(): array
@@ -27,6 +28,7 @@ final class SocialContentGenerationRun extends Model
             'result' => 'array',
             'started_at' => 'immutable_datetime',
             'completed_at' => 'immutable_datetime',
+            'manual_archived_at' => 'immutable_datetime',
         ];
     }
 
