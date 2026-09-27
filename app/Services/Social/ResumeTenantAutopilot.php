@@ -68,7 +68,7 @@ final class ResumeTenantAutopilot
             $activeOther = SocialAutopilotRun::query()
                 ->where('tenant_id', $tenant->id)
                 ->where('id', '!=', $run->id)
-                ->whereIn('status', ['queued', 'running'])
+                ->whereIn('status', ['queued', 'running', 'waiting_for_asset'])
                 ->exists();
 
             if ($activeOther) {

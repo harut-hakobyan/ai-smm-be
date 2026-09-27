@@ -57,7 +57,7 @@ final class StartTenantAutopilot
 
             $active = SocialAutopilotRun::query()
                 ->where('tenant_id', $tenant->id)
-                ->whereIn('status', ['queued', 'running'])
+                ->whereIn('status', ['queued', 'running', 'waiting_for_asset'])
                 ->latest('id')
                 ->first();
 
@@ -81,6 +81,7 @@ final class StartTenantAutopilot
                 15 => 'trend_intelligence',
                 20 => 'learning',
                 30 => 'director',
+                35 => 'asset_check',
                 40 => 'campaign',
                 50 => 'creator_critic',
                 60 => 'calendar',

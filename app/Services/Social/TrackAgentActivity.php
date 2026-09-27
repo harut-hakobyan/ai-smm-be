@@ -15,6 +15,7 @@ final class TrackAgentActivity
     {
         return match ($stage) {
             'creator_critic' => ['creator', 'critic'],
+            'asset_check' => ['director'],
             'visual' => ['visual_creator', 'visual_critic'],
             'publisher_ready' => ['publisher'],
             default => [$stage],
@@ -246,7 +247,18 @@ final class TrackAgentActivity
                 'type' => 'decision',
                 'title' => 'Director strategy selected',
                 'message' => (string) ($result['summary'] ?? 'Director completed the strategy decision for this run.'),
-                'handoff_to' => 'campaign_planner',
+                'handoff_to' => 'asset_check',
+            ]],
+            'asset_check' => [[
+                'agent' => 'director',
+                'type' => $status === 'waiting_for_asset' ? 'waiting' : 'completed',
+                'title' => $status === 'waiting_for_asset'
+                    ? 'Director is waiting for requested media'
+                    : 'Director media requirements satisfied',
+                'message' => $status === 'waiting_for_asset'
+                    ? sprintf('%d media request(s) need an upload before the same strategy can continue.', (int) ($result['waiting'] ?? 0))
+                    : 'Required real media is available. The saved strategy can continue.',
+                'handoff_to' => $status === 'waiting_for_asset' ? 'human' : 'campaign_planner',
             ]],
             'campaign' => [[
                 'agent' => 'campaign_planner',
@@ -431,6 +443,7 @@ final class TrackAgentActivity
         return match ($stage) {
             'trend_intelligence' => 'Checking whether saved trend intelligence is fresh enough for this run.',
             'director' => 'Reviewing business context, trends, learning, and campaign priorities.',
+            'asset_check' => 'Checking whether the Media Library can satisfy the Director’s concrete visual requirements.',
             'creator_critic' => 'Creator is generating content drafts before Critic quality review.',
             'visual' => 'Preparing grounded visual assets and validating their quality.',
             default => $this->label($stage).' is processing its stage.',

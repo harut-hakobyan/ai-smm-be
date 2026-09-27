@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\SocialAgentEvent;
+use App\Models\SocialAssetRequest;
 use App\Models\SocialAutopilotRun;
 use App\Models\SocialAutopilotStep;
 use App\Models\Tenant;
@@ -48,6 +49,16 @@ final class AgentCommandCenterController extends Controller
             ->limit(12)
             ->get();
 
+        $assetRequests = SocialAssetRequest::query()
+            ->where('tenant_id', $tenant->id)
+            ->when(
+                $run !== null,
+                fn ($query) => $query->where('social_autopilot_run_id', $run->id),
+            )
+            ->latest('id')
+            ->limit(30)
+            ->get();
+
         return response()->json([
             'data' => [
                 'run' => $run ? $this->runRow($run) : null,
@@ -63,12 +74,36 @@ final class AgentCommandCenterController extends Controller
                 'current_agent' => $run ? $this->currentAgent($run) : null,
                 'agent_overview' => $run ? $this->agentOverview($run) : [],
                 'handoffs' => $run ? $this->handoffs($run) : [],
+                'asset_requests' => $assetRequests
+                    ->map(fn (SocialAssetRequest $row): array => $this->assetRequestRow($row))
+                    ->values()
+                    ->all(),
                 'recent_runs' => $recent
                     ->map(fn (SocialAutopilotRun $row): array => $this->recentRunRow($row))
                     ->values()
                     ->all(),
             ],
         ]);
+    }
+
+    /** @return array<string,mixed> */
+    private function assetRequestRow(SocialAssetRequest $request): array
+    {
+        return [
+            'id' => $request->id,
+            'uuid' => $request->uuid,
+            'status' => $request->status,
+            'asset_type' => $request->asset_type,
+            'subject' => $request->subject,
+            'quantity' => (int) $request->quantity,
+            'rationale' => $request->rationale,
+            'match_terms' => $request->match_terms ?? [],
+            'strategy_context' => $request->strategy_context ?? [],
+            'fulfilled_asset_ids' => $request->fulfilled_asset_ids ?? [],
+            'requested_at' => $request->requested_at?->toIso8601String(),
+            'fulfilled_at' => $request->fulfilled_at?->toIso8601String(),
+            'declined_at' => $request->declined_at?->toIso8601String(),
+        ];
     }
 
     /** @return array<string,mixed> */
@@ -211,7 +246,9 @@ final class AgentCommandCenterController extends Controller
         return [
             'key' => $agentKey,
             'label' => $this->label($agentKey),
-            'status' => $running ? 'running' : ($step?->status ?? 'completed'),
+            'status' => $run->status === 'waiting_for_asset' && $agentKey === 'director'
+                ? 'waiting_for_asset'
+                : ($running ? 'running' : ($step?->status ?? 'completed')),
             'description' => $this->description($agentKey),
             'input_summary' => $latest?->input_summary ?? $step?->request ?? [],
             'decision_summary' => $latest?->message,

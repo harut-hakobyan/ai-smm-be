@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Jobs\AnalyzeTenantSourceImageJob;
 use App\Jobs\AnalyzeTenantSourceVideoJob;
+use App\Models\SocialAssetRequest;
 use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use App\Services\Social\AnalyzeTenantSourceImage;
@@ -48,13 +49,36 @@ final class SocialSourceAssetController extends Controller
             'alt_text' => ['nullable', 'string', 'max:1000'],
             'tags' => ['nullable', 'array', 'max:20'],
             'tags.*' => ['string', 'max:60'],
+            'asset_request_id' => ['nullable', 'integer'],
         ]);
+
+        $assetRequest = isset($validated['asset_request_id'])
+            ? SocialAssetRequest::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereKey((int) $validated['asset_request_id'])
+                ->where('status', 'waiting')
+                ->first()
+            : null;
+
+        if (isset($validated['asset_request_id'])) {
+            abort_unless(
+                $assetRequest !== null,
+                422,
+                'This Director asset request is no longer waiting for media.',
+            );
+        }
 
         $file = $request->file('file');
         abort_unless($file !== null && $file->isValid(), 422, 'Invalid media upload.');
 
         $mime = (string) ($file->getMimeType() ?: $file->getClientMimeType());
         $assetType = str_starts_with($mime, 'video/') ? 'video' : 'image';
+
+        abort_unless(
+            $assetRequest === null || $assetRequest->asset_type === $assetType,
+            422,
+            'This Director request needs a '.$assetRequest?->asset_type.' asset.',
+        );
 
         $uuid = (string) Str::uuid();
         $extension = match ($mime) {
@@ -112,6 +136,7 @@ final class SocialSourceAssetController extends Controller
                 'metadata' => [
                     'uploaded_at' => now()->toIso8601String(),
                     'original_extension' => $file->getClientOriginalExtension(),
+                    'asset_request_id' => $assetRequest?->id,
                 ],
                 'usage_count' => 0,
             ]);

@@ -5,6 +5,7 @@ namespace App\Jobs;
 
 use App\Models\SocialSourceAsset;
 use App\Services\Social\AnalyzeTenantSourceVideo;
+use App\Services\Social\FulfillDirectorAssetRequests;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -29,7 +30,10 @@ final class AnalyzeTenantSourceVideoJob implements ShouldQueue
         ];
     }
 
-    public function handle(AnalyzeTenantSourceVideo $analyzer): void
+    public function handle(
+        AnalyzeTenantSourceVideo $analyzer,
+        FulfillDirectorAssetRequests $assetRequests,
+    ): void
     {
         if (config('social.openai.reels.intelligence_enabled') !== true) {
             return;
@@ -57,9 +61,12 @@ final class AnalyzeTenantSourceVideoJob implements ShouldQueue
 
         if (is_array($profile)
             && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION) {
+            $assetRequests->evaluateAsset($asset);
+
             return;
         }
 
         $analyzer->analyze($asset);
+        $assetRequests->evaluateAsset($asset->refresh());
     }
 }

@@ -53,6 +53,7 @@ final class AutopilotStartTest extends TestCase
             'trend_intelligence',
             'learning',
             'director',
+            'asset_check',
             'campaign',
             'creator_critic',
             'calendar',
@@ -62,7 +63,7 @@ final class AutopilotStartTest extends TestCase
         ], $stages);
 
         $this->assertSame(
-            10,
+            11,
             $first->steps()->where('status', 'pending')->count(),
         );
 

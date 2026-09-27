@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\BusinessProfileController;
 use App\Http\Controllers\Api\V1\BusinessKnowledgeController;
 use App\Http\Controllers\Api\V1\ContentDraftController;
 use App\Http\Controllers\Api\V1\DataDeletionRequestController;
+use App\Http\Controllers\Api\V1\DirectorAssetRequestController;
 use App\Http\Controllers\Api\V1\ConversationIntelligenceController;
 use App\Http\Controllers\Api\V1\ConversationReplyController;
 use App\Http\Controllers\Api\V1\ContentCalendarController;
@@ -100,6 +101,10 @@ Route::prefix('v1')->group(function (): void {
             Route::patch('source-assets/{sourceAsset}', [SocialSourceAssetController::class, 'update']);
             Route::get('source-assets/{sourceAsset}/file', [SocialSourceAssetController::class, 'file']);
             Route::delete('source-assets/{sourceAsset}', [SocialSourceAssetController::class, 'destroy']);
+            Route::post(
+                'asset-requests/{assetRequest}/decline',
+                [DirectorAssetRequestController::class, 'decline'],
+            );
             Route::get('visual-assets', [VisualAssetController::class, 'index']);
             Route::post('visual-assets/generate', [VisualAssetController::class, 'generate']);
             Route::get('visual-assets/{asset}/file', [VisualAssetController::class, 'file']);
