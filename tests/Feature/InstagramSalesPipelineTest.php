@@ -103,6 +103,30 @@ final class InstagramSalesPipelineTest extends TestCase
             ->assertJsonPath('data.sales_pipeline.conversations.0.status', 'cancelled');
     }
 
+    public function test_neutral_first_dm_stays_in_new_stage(): void
+    {
+        config()->set('app.key', 'base64:'.base64_encode(str_repeat('p', 32)));
+
+        [, $tenant, $connection] = $this->fixture('ig-sales-neutral');
+        $service = app(SyncInstagramSalesPipeline::class);
+
+        $event = $this->event(
+            $tenant,
+            $connection,
+            'sender-neutral',
+            'Thanks for the information.',
+        );
+
+        $conversation = $service->sync(
+            $event,
+            $this->signal($event, 'none', 'low'),
+        );
+
+        $this->assertSame('new', $conversation?->status);
+        $this->assertSame('ai', $conversation?->status_source);
+        $this->assertSame(1, $conversation?->event_count);
+    }
+
     public function test_manual_order_remains_authoritative_until_manual_order_status_changes(): void
     {
         config()->set('app.key', 'base64:'.base64_encode(str_repeat('p', 32)));
