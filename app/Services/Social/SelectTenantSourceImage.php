@@ -21,6 +21,7 @@ final class SelectTenantSourceImage
     public function select(
         Tenant $tenant,
         SocialContentCalendarItem $calendarItem,
+        array $revisionFeedback = [],
     ): ?array {
         $calendarItem->loadMissing('draft');
         $draft = $calendarItem->draft;
@@ -110,6 +111,7 @@ final class SelectTenantSourceImage
                 [
                     'business_facts' => $businessFacts,
                     'seasonality_context' => $this->seasonality->build($tenant, 365, 3),
+                    'human_visual_feedback' => $revisionFeedback,
                     'approved_draft' => [
                         'language' => $draft->language,
                         'funnel_stage' => $draft->funnel_stage,
