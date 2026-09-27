@@ -138,6 +138,10 @@ return [
             ),
         ],
     ],
+    'manychat' => [
+        'webhook_secret' => env('MANYCHAT_WEBHOOK_SECRET'),
+        'tenant_slug' => env('MANYCHAT_TENANT_SLUG'),
+    ],
     'instagram' => [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),
         'client_secret' => env('INSTAGRAM_CLIENT_SECRET'),
