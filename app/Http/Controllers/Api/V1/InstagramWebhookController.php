@@ -229,6 +229,8 @@ final class InstagramWebhookController extends Controller
                 'context' => [
                     'attachment_types' => $attachmentTypes,
                     'has_referral' => is_array($messageEvent['referral'] ?? null),
+                    'instagram_sales_label' =>
+                        $this->nativeSalesLabel($messageEvent, $entry),
                 ],
             ];
         }
@@ -286,6 +288,26 @@ final class InstagramWebhookController extends Controller
         );
 
         return true;
+    }
+
+    private function nativeSalesLabel(
+        array $messageEvent,
+        array $entry,
+    ): ?string {
+        foreach ([
+            data_get($messageEvent, 'sales_label'),
+            data_get($messageEvent, 'conversation_label'),
+            data_get($messageEvent, 'lead_status'),
+            data_get($messageEvent, 'order_status'),
+            data_get($entry, 'sales_label'),
+            data_get($entry, 'conversation_label'),
+        ] as $value) {
+            if (is_scalar($value) && trim((string) $value) !== '') {
+                return mb_substr(trim((string) $value), 0, 128);
+            }
+        }
+
+        return null;
     }
 
     private function date(mixed $value): CarbonImmutable
