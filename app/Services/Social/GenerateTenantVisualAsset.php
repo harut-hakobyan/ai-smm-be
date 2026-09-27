@@ -52,6 +52,7 @@ final class GenerateTenantVisualAsset
             $selection = null;
 
             if ($supersedes !== null
+                && ($revisionFeedback['replace_source'] ?? false) !== true
                 && is_array($supersedes->metadata)
                 && is_numeric($supersedes->metadata['source_media_asset_id'] ?? null)) {
                 $revisionSource = SocialSourceAsset::query()
@@ -79,7 +80,11 @@ final class GenerateTenantVisualAsset
                 }
             }
 
-            $selection ??= $this->sourceSelector->select($tenant, $calendarItem);
+            $selection ??= $this->sourceSelector->select(
+                $tenant,
+                $calendarItem,
+                $revisionFeedback,
+            );
 
             if (! is_array($selection)
                 || ! ($selection['asset'] ?? null) instanceof SocialSourceAsset) {
