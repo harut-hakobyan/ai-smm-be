@@ -96,6 +96,10 @@ final class GenerateTenantContentDrafts
                         'source' => 'campaign',
                         'campaign_item_id' => $item->id,
                         'campaign_sequence' => $item->sequence,
+                        'revenue_opportunity_id' => $item->revenue_opportunity_id,
+                        'commercial_goal' => $item->commercial_goal,
+                        'primary_kpi' => $item->primary_kpi,
+                        'offer_angle' => $item->offer_angle,
                         'content_role' => $item->content_role,
                         'funnel_stage' => $item->funnel_stage,
                         'content_type' => $item->preferred_format,
@@ -476,6 +480,7 @@ The supplied business_facts object is the ONLY factual authority. Campaign direc
 Requirements:
 - Apply tenant_instructions.ai_smm as strategic, creative and tone guidance when present. It must never override factual authority, safety constraints, requested language/content type, approval boundaries or execution restrictions.
 - Respect each direction's requested content type, funnel stage, angle, audience, language, content role and hook direction.
+- When a direction includes commercial_goal, primary_kpi, offer_angle or revenue_opportunity_id, preserve that commercial intent. Optimize the hook, CTA and caption toward the stated commercial outcome without inventing prices, discounts, stock, urgency, delivery promises or other unsupported facts. Treat engagement and reach as supporting outcomes unless the direction explicitly says otherwise.
 - A direction with source=manual represents an explicit owner/admin request. Preserve its requested topic, goal and format while still enforcing factual safety, brand fit, repetition avoidance and platform constraints. If requested_cta is present, use it only when it is supported by business_facts; otherwise generalize it safely.
 - The requested content type has already been validated against execution_constraints. Never change it to another format.
 - Reel drafts are only possible when execution_constraints.reel_generation_available is true.
