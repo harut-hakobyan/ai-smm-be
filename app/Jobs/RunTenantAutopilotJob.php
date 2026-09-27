@@ -24,6 +24,7 @@ use App\Services\Social\ResolveTenantSmmCapabilities;
 use App\Services\Social\RunCreatorCriticPipeline;
 use App\Services\Social\RunSmmDirector;
 use App\Services\Social\RunVisualAssetPipeline;
+use App\Services\Social\TrackAgentActivity;
 use App\Services\Social\ValidateTenantPublishableVisual;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -63,6 +64,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         PlanTenantContentCalendar $calendarPlanner,
         RunVisualAssetPipeline $visualPipeline,
         ManageContentApproval $approval,
+        TrackAgentActivity $activity,
         ValidateTenantPublishableVisual $visualValidator,
     ): void {
         $tenant = Tenant::query()
@@ -94,6 +96,8 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 'mode' => (string) $resolved['mode'],
                 'error' => null,
             ])->save();
+
+            $activity->runStarted($tenant, $run);
         }
 
         $step = SocialAutopilotStep::query()
@@ -105,6 +109,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
 
         if (! $step) {
             $this->completeRun($run);
+            $activity->runCompleted($tenant, $run->refresh());
 
             return;
         }
@@ -116,6 +121,8 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'completed_at' => null,
             'error' => null,
         ])->save();
+
+        $activity->stepStarted($tenant, $run, $step->refresh());
 
         try {
             $result = $this->execute(
@@ -148,6 +155,14 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 'error' => null,
             ])->save();
 
+            $activity->stepCompleted(
+                $tenant,
+                $run,
+                $step->refresh(),
+                $result,
+                $stepStatus,
+            );
+
             $pending = SocialAutopilotStep::query()
                 ->where('social_autopilot_run_id', $run->id)
                 ->where('status', 'pending')
@@ -161,6 +176,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
             }
 
             $this->completeRun($run);
+            $activity->runCompleted($tenant, $run->refresh());
         } catch (Throwable $exception) {
             $message = mb_substr($exception->getMessage(), 0, 4000);
 
@@ -170,7 +186,9 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 'completed_at' => now(),
             ])->save();
 
+            $activity->stepFailed($tenant, $run, $step->refresh(), $message);
             $this->failRun($run, $message);
+            $activity->runFailed($tenant, $run->refresh(), $message);
 
             report($exception);
         }

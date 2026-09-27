@@ -52,4 +52,12 @@ final class SocialAutopilotRun extends Model
         return $this->hasMany(SocialAutopilotStep::class)
             ->orderBy('sequence');
     }
+
+    public function events(): HasMany
+    {
+        return $this->hasMany(
+            SocialAgentEvent::class,
+            'social_autopilot_run_id',
+        )->orderBy('id');
+    }
 }

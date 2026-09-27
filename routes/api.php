@@ -1,5 +1,6 @@
 <?php
 use App\Http\Controllers\Api\V1\ApprovalQueueController;
+use App\Http\Controllers\Api\V1\AgentCommandCenterController;
 use App\Http\Controllers\Api\V1\AutopilotController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BusinessProfileController;
@@ -76,6 +77,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('trend-intelligence/refresh', [TrendIntelligenceController::class, 'refresh'])
                 ->middleware('throttle:4,1');
 
+            Route::get('agent-command-center', [AgentCommandCenterController::class, 'show']);
             Route::get('autopilot', [AutopilotController::class, 'show']);
             Route::post('autopilot/run', [AutopilotController::class, 'run']);
             Route::post('autopilot/{run}/resume', [AutopilotController::class, 'resume']);
