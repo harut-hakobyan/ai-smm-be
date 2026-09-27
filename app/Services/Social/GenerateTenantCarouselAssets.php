@@ -92,6 +92,7 @@ final class GenerateTenantCarouselAssets
             );
 
         $previous = $supersedes ?? collect();
+        $replaceSource = ($revisionFeedback['replace_source'] ?? false) === true;
 
         $requiredSlideIndexes = collect($plan['slides'] ?? [])
             ->filter(static fn ($slide): bool => is_array($slide))
@@ -105,6 +106,7 @@ final class GenerateTenantCarouselAssets
                 $previous,
                 $sourceSelections,
                 $explicitSourceSelection,
+                $replaceSource,
             ): bool {
                 $superseded = $previous->first(
                     static fn (SocialVisualAsset $asset): bool =>
@@ -112,10 +114,12 @@ final class GenerateTenantCarouselAssets
                 );
 
                 $selection = $explicitSourceSelection
-                    ?? $this->preservedSourceSelection(
-                        $tenant,
-                        $superseded,
-                    )
+                    ?? ($replaceSource
+                        ? null
+                        : $this->preservedSourceSelection(
+                            $tenant,
+                            $superseded,
+                        ))
                     ?? ($sourceSelections[$index] ?? null);
 
                 return is_array($selection)
@@ -155,10 +159,12 @@ final class GenerateTenantCarouselAssets
                     );
 
                 $sourceSelection = $explicitSourceSelection
-                    ?? $this->preservedSourceSelection(
-                        $tenant,
-                        $superseded,
-                    )
+                    ?? ($replaceSource
+                        ? null
+                        : $this->preservedSourceSelection(
+                            $tenant,
+                            $superseded,
+                        ))
                     ?? ($sourceSelections[$slideIndex] ?? null);
 
                 $created->push(
