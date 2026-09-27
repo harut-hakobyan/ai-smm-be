@@ -261,6 +261,18 @@ final class ProcessApprovalChangeRequestJob implements ShouldQueue
                 );
             }
 
+            $item->refresh();
+            if ($item->approval_status !== 'changes_requested') {
+                $this->setProgress($event, [
+                    'status' => 'failed',
+                    'message' => 'Revision stopped because the Approval state changed while agents were working.',
+                    'error' => 'The item is no longer in changes_requested state.',
+                    'failed_at' => now()->toIso8601String(),
+                ]);
+
+                return;
+            }
+
             if ($routing['scope'] === 'copy') {
                 $activity->approvalFeedbackEvent(
                     $tenant,
@@ -345,11 +357,25 @@ final class ProcessApprovalChangeRequestJob implements ShouldQueue
         } catch (Throwable $exception) {
             report($exception);
 
+            $item->refresh();
+            $message = mb_substr($exception->getMessage(), 0, 3000);
+
+            if ($item->approval_status !== 'changes_requested') {
+                $this->setProgress($event, [
+                    'status' => 'failed',
+                    'message' => 'Revision stopped because the Approval state changed while agents were working.',
+                    'error' => $message,
+                    'failed_at' => now()->toIso8601String(),
+                ]);
+
+                return;
+            }
+
             $this->failRevision(
                 $tenant,
                 $item,
                 $event,
-                mb_substr($exception->getMessage(), 0, 3000),
+                $message,
                 $activity,
             );
         }
