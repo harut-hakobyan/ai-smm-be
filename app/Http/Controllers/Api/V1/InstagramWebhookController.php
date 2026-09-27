@@ -64,10 +64,14 @@ final class InstagramWebhookController extends Controller
             }
 
             $connection = $this->connectionForEntry($entry);
-            if (! $connection || $connection->tenant?->settings?->conversation_intelligence_enabled !== true) {
+            if (! $connection) {
                 continue;
             }
 
+            // Always persist matched inbound Instagram events first. The queued
+            // processor decides whether Conversation Intelligence is enabled.
+            // This prevents comments/DMs from being permanently lost while an
+            // AI agent is temporarily disabled.
             $connection->forceFill(['last_webhook_at' => now()])->save();
 
             foreach ($this->commentEvents($entry) as $event) {
