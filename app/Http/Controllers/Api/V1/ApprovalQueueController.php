@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ProcessApprovalChangeRequestJob;
 use App\Models\SocialContentCalendarItem;
 use App\Models\SocialContentCalendarPlan;
 use App\Models\SocialVisualAsset;
@@ -120,6 +121,32 @@ final class ApprovalQueueController extends Controller
             $this->calendarItem($tenant, $calendarItem),
             $this->user($request),
             (string) $validated['comment'],
+        );
+
+        $event = $item->approvalEvents()
+            ->where('action', 'changes_requested')
+            ->latest('id')
+            ->firstOrFail();
+
+        $snapshot = is_array($event->snapshot)
+            ? $event->snapshot
+            : [];
+
+        $event->forceFill([
+            'snapshot' => [
+                ...$snapshot,
+                'revision' => [
+                    'status' => 'queued',
+                    'message' => 'Approval feedback queued for AI revision.',
+                    'queued_at' => now()->toIso8601String(),
+                ],
+            ],
+        ])->save();
+
+        ProcessApprovalChangeRequestJob::dispatch(
+            (int) $tenant->id,
+            (int) $item->id,
+            (int) $event->id,
         );
 
         return response()->json([
@@ -248,6 +275,17 @@ final class ApprovalQueueController extends Controller
             }
         }
 
+        $latestChangeRequest = $item->approvalEvents
+            ->first(static fn ($event): bool =>
+                $event->action === 'changes_requested'
+            );
+        $latestChangeSnapshot = is_array($latestChangeRequest?->snapshot)
+            ? $latestChangeRequest->snapshot
+            : [];
+        $revision = is_array($latestChangeSnapshot['revision'] ?? null)
+            ? $latestChangeSnapshot['revision']
+            : null;
+
         return [
             'id' => $item->id,
             'calendar_plan_id' => $item->calendar_plan_id,
@@ -257,6 +295,7 @@ final class ApprovalQueueController extends Controller
                 ? $item->planned_for->setTimezone($tenant->timezone)->format('Y-m-d H:i')
                 : null,
             'approval_status' => $item->approval_status,
+            'revision' => $revision,
             'ready_to_publish' => $item->isReadyToPublish(),
             'approved_at' => $item->approved_at?->toIso8601String(),
             'ready_to_publish_at' => $item->ready_to_publish_at?->toIso8601String(),
@@ -309,6 +348,7 @@ final class ApprovalQueueController extends Controller
                     ] : null,
                     'locked_draft_id' => $event->locked_draft_id,
                     'locked_visual_asset_id' => $event->locked_visual_asset_id,
+                    'snapshot' => $event->snapshot ?? [],
                     'created_at' => $event->created_at?->toIso8601String(),
                 ])
                 ->all(),
