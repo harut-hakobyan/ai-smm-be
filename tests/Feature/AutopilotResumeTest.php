@@ -123,6 +123,7 @@ final class AutopilotResumeTest extends TestCase
         config()->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
         config()->set('social.openai.api_key', 'test-openai-key');
         config()->set('social.openai.director.enabled', true);
+        config()->set('social.openai.revenue.enabled', true);
         config()->set('social.openai.creator.enabled', true);
         config()->set('social.openai.critic.enabled', true);
         config()->set('social.openai.visual.enabled', true);
