@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\V1\InstagramPublishAssetController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\ManualContentController;
+use App\Http\Controllers\Api\V1\ManychatWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
 use App\Http\Controllers\Api\V1\SocialIntelligenceController;
@@ -50,6 +51,10 @@ Route::prefix('v1')->group(function (): void {
         ->name('instagram.webhook.verify');
     Route::post('webhooks/instagram', [InstagramWebhookController::class, 'receive'])
         ->name('instagram.webhook.receive');
+
+    Route::post('webhooks/manychat/{tenant}', [ManychatWebhookController::class, 'receive'])
+        ->middleware('throttle:120,1')
+        ->name('manychat.webhook.receive');
 
     Route::prefix('auth')->group(function (): void {
         Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
