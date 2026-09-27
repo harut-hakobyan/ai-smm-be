@@ -66,7 +66,16 @@ final class ReviewTenantContentDraft
         $language = $this->score($decoded['language_quality_score'] ?? null);
         $repetition = $this->score($decoded['repetition_safety_score'] ?? null);
 
-        $status = $this->status($score, $factual, $brand, $language, $repetition);
+        $settings = $tenant->settings()->first();
+        $status = $this->status(
+            $score,
+            $factual,
+            $brand,
+            $language,
+            $repetition,
+            $settings?->critic_auto_mode !== false,
+            (int) ($settings?->critic_approval_threshold ?? 85),
+        );
 
         $review = SocialContentReview::query()->create([
             'tenant_id' => $tenant->id,
@@ -172,12 +181,18 @@ PROMPT;
         int $brand,
         int $language,
         int $repetition,
+        bool $autoMode,
+        int $approvalThreshold,
     ): string {
         if ($factual < 70) {
             return 'rejected';
         }
 
-        if ($score >= 85
+        $minimumOverall = $autoMode
+            ? 85
+            : max(0, min(100, $approvalThreshold));
+
+        if ($score >= $minimumOverall
             && $factual >= 90
             && $brand >= 80
             && $language >= 80

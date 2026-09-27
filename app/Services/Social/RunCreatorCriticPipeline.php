@@ -34,13 +34,32 @@ final class RunCreatorCriticPipeline
             $initialDrafts = $this->creator->generate($tenant, $directorRun, $generationRun);
             $latestDrafts = collect();
 
+            $settings = $tenant->settings()->first();
+            $criticAutoMode = $settings?->critic_auto_mode !== false;
+            $maxCriticRevisions = $criticAutoMode
+                ? 1
+                : max(
+                    0,
+                    min(
+                        3,
+                        (int) ($settings?->critic_max_revisions ?? 1),
+                    ),
+                );
+
             foreach ($initialDrafts as $draft) {
                 $review = $this->critic->review($tenant, $draft);
                 $latest = $draft->refresh();
+                $revisionAttempt = 0;
 
-                if ($review->status === 'needs_revision') {
-                    $latest = $this->reviser->revise($tenant, $draft, $review);
-                    $this->critic->review($tenant, $latest);
+                while ($review->status === 'needs_revision'
+                    && $revisionAttempt < $maxCriticRevisions) {
+                    $revisionAttempt++;
+                    $latest = $this->reviser->revise(
+                        $tenant,
+                        $latest,
+                        $review,
+                    );
+                    $review = $this->critic->review($tenant, $latest);
                     $latest = $latest->refresh();
                 }
 
@@ -58,6 +77,22 @@ final class RunCreatorCriticPipeline
                 'mode' => $resolved['mode'],
                 'shadow_mode' => in_array($resolved['mode'], ['manual', 'draft'], true),
                 'publishing_allowed' => $resolved['approved_publishing_allowed'],
+                'critic_policy' => [
+                    'mode' => $criticAutoMode ? 'auto' : 'custom',
+                    'approval_threshold' => $criticAutoMode
+                        ? null
+                        : max(
+                            0,
+                            min(
+                                100,
+                                (int) (
+                                    $settings?->critic_approval_threshold
+                                    ?? 85
+                                ),
+                            ),
+                        ),
+                    'max_revisions' => $maxCriticRevisions,
+                ],
             ];
 
             $generationRun->forceFill([
