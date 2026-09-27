@@ -322,6 +322,12 @@ final class SyncInstagramSalesPipeline
             return $proposed;
         }
 
+        if ($proposed === 'none') {
+            return in_array($current, ['none', 'new'], true)
+                ? 'new'
+                : $current;
+        }
+
         if ($current === 'order_placed') {
             return $proposed === 'cancelled'
                 && $signal->explicit_cancellation
