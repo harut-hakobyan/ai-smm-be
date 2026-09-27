@@ -32,7 +32,8 @@ final class TenantSetting extends Model
         'trend_auto_refresh', 'trend_refresh_interval_hours',
         'trend_last_attempted_at', 'trend_last_refreshed_at',
         'trend_last_refresh_status', 'trend_last_refresh_error',
-        'conversation_intelligence_enabled', 'reply_drafts_enabled', 'reply_sending_enabled',
+        'conversation_intelligence_enabled', 'instagram_sales_pipeline_enabled',
+        'reply_drafts_enabled', 'reply_sending_enabled',
         'approval_mode', 'default_languages', 'agent_overrides',
     ];
 
@@ -48,6 +49,7 @@ final class TenantSetting extends Model
         'trend_auto_refresh' => true,
         'trend_refresh_interval_hours' => 12,
         'conversation_intelligence_enabled' => true,
+        'instagram_sales_pipeline_enabled' => true,
         'reply_drafts_enabled' => true,
         'reply_sending_enabled' => false,
         'approval_mode' => 'approval_required',
@@ -68,6 +70,7 @@ final class TenantSetting extends Model
             'trend_last_attempted_at' => 'immutable_datetime',
             'trend_last_refreshed_at' => 'immutable_datetime',
             'conversation_intelligence_enabled' => 'boolean',
+            'instagram_sales_pipeline_enabled' => 'boolean',
             'reply_drafts_enabled' => 'boolean',
             'reply_sending_enabled' => 'boolean',
             'default_languages' => 'array',
