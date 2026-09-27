@@ -10,6 +10,7 @@ use App\Models\SocialCampaignPlan;
 use App\Models\SocialConnection;
 use App\Models\SocialContentCalendarPlan;
 use App\Models\SocialContentGenerationRun;
+use App\Models\SocialRevenueIntelligenceRun;
 use App\Models\SocialVisualAsset;
 use App\Models\SocialVisualGenerationRun;
 use App\Models\Tenant;
@@ -23,6 +24,7 @@ use App\Services\Social\PlanTenantSocialCampaign;
 use App\Services\Social\RefreshSocialLearningPatterns;
 use App\Services\Social\ResolveTenantSmmCapabilities;
 use App\Services\Social\RunCreatorCriticPipeline;
+use App\Services\Social\RunRevenueIntelligence;
 use App\Services\Social\RunSmmDirector;
 use App\Services\Social\RunVisualAssetPipeline;
 use App\Services\Social\TrackAgentActivity;
@@ -59,6 +61,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         ManageTenantTrendRefresh $trends,
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
+        RunRevenueIntelligence $revenueIntelligence,
         RunSmmDirector $director,
         EvaluateDirectorAssetRequirements $assetRequirements,
         PlanTenantSocialCampaign $campaignPlanner,
@@ -144,6 +147,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $trends,
                 $learning,
                 $experiments,
+                $revenueIntelligence,
                 $director,
                 $assetRequirements,
                 $campaignPlanner,
@@ -230,6 +234,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         ManageTenantTrendRefresh $trends,
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
+        RunRevenueIntelligence $revenueIntelligence,
         RunSmmDirector $director,
         EvaluateDirectorAssetRequirements $assetRequirements,
         PlanTenantSocialCampaign $campaignPlanner,
@@ -251,6 +256,13 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $resolved,
                 $learning,
                 $experiments,
+            ),
+            'revenue_intelligence' => $this->runRevenueIntelligence(
+                $tenant,
+                $run,
+                $step,
+                $resolved,
+                $revenueIntelligence,
             ),
             'director' => $this->runDirector(
                 $tenant,
@@ -375,6 +387,82 @@ final class RunTenantAutopilotJob implements ShouldQueue
     }
 
     /** @param array<string,mixed> $resolved @return array<string,mixed> */
+    private function runRevenueIntelligence(
+        Tenant $tenant,
+        SocialAutopilotRun $autopilotRun,
+        SocialAutopilotStep $step,
+        array $resolved,
+        RunRevenueIntelligence $revenueIntelligence,
+    ): array {
+        if (($resolved['stages']['revenue_intelligence'] ?? false) !== true) {
+            return [
+                '_step_status' => 'skipped',
+                'reason' => 'Revenue Intelligence is disabled for this tenant.',
+            ];
+        }
+
+        $checkpoint = is_array($step->request)
+            ? $step->request
+            : [];
+        $revenueRunId = is_numeric($checkpoint['revenue_intelligence_run_id'] ?? null)
+            ? (int) $checkpoint['revenue_intelligence_run_id']
+            : null;
+
+        $run = $revenueRunId
+            ? SocialRevenueIntelligenceRun::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('social_autopilot_run_id', $autopilotRun->id)
+                ->whereKey($revenueRunId)
+                ->first()
+            : null;
+
+        if (! $run) {
+            $run = SocialRevenueIntelligenceRun::query()->create([
+                'tenant_id' => $tenant->id,
+                'social_autopilot_run_id' => $autopilotRun->id,
+                'status' => 'queued',
+                'request' => [
+                    'trigger' => 'autopilot',
+                    'autopilot_run_id' => $autopilotRun->id,
+                    'autopilot_run_uuid' => $autopilotRun->uuid,
+                    'mode' => $autopilotRun->mode,
+                    'primary_objective' => 'orders_and_revenue',
+                ],
+            ]);
+
+            $step->forceFill([
+                'request' => [
+                    ...$checkpoint,
+                    'revenue_intelligence_run_id' => $run->id,
+                    'revenue_intelligence_checkpointed_at' => now()->toIso8601String(),
+                ],
+            ])->save();
+        }
+
+        $completed = $run->status === 'completed'
+            ? $run
+            : $revenueIntelligence->run($tenant, $run);
+
+        $result = is_array($completed->result)
+            ? $completed->result
+            : [];
+        $opportunities = is_array($result['opportunities'] ?? null)
+            ? array_slice($result['opportunities'], 0, 5)
+            : [];
+
+        return [
+            'revenue_intelligence_run_id' => $completed->id,
+            'status' => $completed->status,
+            'confidence' => $result['confidence'] ?? null,
+            'summary' => $result['summary'] ?? null,
+            'market_scope' => $result['market_scope'] ?? [],
+            'primary_objective' => $result['objective']['primary'] ?? 'orders',
+            'funnel_bottleneck' => $result['funnel_diagnosis']['primary_bottleneck'] ?? 'unknown',
+            'opportunities' => $opportunities,
+        ];
+    }
+
+    /** @param array<string,mixed> $resolved @return array<string,mixed> */
     private function runDirector(
         Tenant $tenant,
         SocialAutopilotRun $autopilotRun,
@@ -384,6 +472,24 @@ final class RunTenantAutopilotJob implements ShouldQueue
     ): array {
         if (($resolved['stages']['director'] ?? false) !== true) {
             throw new RuntimeException('SMM Director is not enabled for Autopilot.');
+        }
+
+        $revenueRunId = $this->stepValue(
+            $autopilotRun,
+            'revenue_intelligence',
+            'revenue_intelligence_run_id',
+        );
+        $revenueRun = SocialRevenueIntelligenceRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('social_autopilot_run_id', $autopilotRun->id)
+            ->whereKey($revenueRunId)
+            ->where('status', 'completed')
+            ->first();
+
+        if (! $revenueRun) {
+            throw new RuntimeException(
+                'Revenue Intelligence run is unavailable for Director handoff.',
+            );
         }
 
         $checkpoint = is_array($step->request)
@@ -410,6 +516,8 @@ final class RunTenantAutopilotJob implements ShouldQueue
                     'autopilot_run_uuid' => $autopilotRun->uuid,
                     'mode' => $autopilotRun->mode,
                     'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
+                    'revenue_intelligence_run_id' => $revenueRun->id,
+                    'revenue_intelligence' => $revenueRun->result ?? [],
                     'replan_context' => is_array(
                         $autopilotRun->request['asset_replan_context'] ?? null,
                     )

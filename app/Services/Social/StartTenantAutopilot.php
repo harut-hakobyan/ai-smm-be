@@ -80,6 +80,7 @@ final class StartTenantAutopilot
                 10 => 'instagram_sync',
                 15 => 'trend_intelligence',
                 20 => 'learning',
+                25 => 'revenue_intelligence',
                 30 => 'director',
                 35 => 'asset_check',
                 40 => 'campaign',

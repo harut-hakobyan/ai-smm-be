@@ -240,6 +240,20 @@ final class TrackAgentActivity
                 'type' => 'completed',
                 'title' => 'Learning refresh completed',
                 'message' => 'Updated reusable performance patterns and experiment learning for the tenant.',
+                'handoff_to' => 'revenue_intelligence',
+            ]],
+            'revenue_intelligence' => [[
+                'agent' => 'revenue_intelligence',
+                'type' => 'decision',
+                'title' => 'Revenue opportunities ranked',
+                'message' => sprintf(
+                    '%d commercial opportunities ranked for %s. Primary funnel bottleneck: %s.',
+                    is_array($result['opportunities'] ?? null)
+                        ? count($result['opportunities'])
+                        : 0,
+                    (string) ($result['primary_objective'] ?? 'orders'),
+                    (string) ($result['funnel_bottleneck'] ?? 'unknown'),
+                ),
                 'handoff_to' => 'director',
             ]],
             'director' => [[
@@ -336,17 +350,17 @@ final class TrackAgentActivity
                     $reliable,
                     $provisional,
                 ),
-                'handoff_to' => 'director',
+                'handoff_to' => 'revenue_intelligence',
             ],
             [
                 'agent' => 'trend_intelligence',
                 'type' => 'handoff',
-                'title' => 'Trend package sent to Director',
+                'title' => 'Trend package sent to Revenue Intelligence',
                 'message' => sprintf(
-                    'Passed %d reliable trend signals to downstream planning.',
+                    'Passed %d reliable trend signals into commercial opportunity analysis.',
                     $reliable,
                 ),
-                'handoff_to' => 'director',
+                'handoff_to' => 'revenue_intelligence',
             ],
         ];
     }
@@ -442,7 +456,8 @@ final class TrackAgentActivity
     {
         return match ($stage) {
             'trend_intelligence' => 'Checking whether saved trend intelligence is fresh enough for this run.',
-            'director' => 'Reviewing business context, trends, learning, and campaign priorities.',
+            'revenue_intelligence' => 'Ranking the strongest commercial opportunities from tenant performance, purchase intent, market signals, seasonality, and real execution readiness.',
+            'director' => 'Reviewing Revenue Intelligence, business context, trends, learning, and campaign priorities.',
             'asset_check' => 'Checking whether the Media Library can satisfy the Director’s concrete visual requirements.',
             'creator_critic' => 'Creator is generating content drafts before Critic quality review.',
             'visual' => 'Preparing grounded visual assets and validating their quality.',
@@ -456,6 +471,7 @@ final class TrackAgentActivity
             'instagram_sync' => 'Instagram Sync',
             'trend_intelligence' => 'Trend Intelligence',
             'learning' => 'Learning',
+            'revenue_intelligence' => 'Revenue Intelligence',
             'director' => 'SMM Director',
             'campaign', 'campaign_planner' => 'Campaign Planner',
             'creator' => 'Creator',

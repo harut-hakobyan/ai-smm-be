@@ -12,6 +12,7 @@ use Throwable;
 
 final class RunSmmDirector
 {
+    private const SCHEMA_VERSION = 2;
     public function __construct(
         private readonly OpenAiAgentsClient $client,
         private readonly BuildTenantSmmBriefing $briefing,
@@ -111,11 +112,13 @@ final class RunSmmDirector
         return SmmDirectorSession::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
+            ->where('schema_version', self::SCHEMA_VERSION)
             ->latest('id')
             ->first()
             ?? SmmDirectorSession::query()->create([
                 'tenant_id' => $tenant->id,
                 'provider' => 'openai',
+                'schema_version' => self::SCHEMA_VERSION,
                 'status' => 'active',
             ]);
     }
@@ -154,6 +157,7 @@ final class RunSmmDirector
             $fresh = SmmDirectorSession::query()->create([
                 'tenant_id' => $tenant->id,
                 'provider' => 'openai',
+                'schema_version' => self::SCHEMA_VERSION,
                 'status' => 'active',
             ]);
 
@@ -360,6 +364,32 @@ final class RunSmmDirector
                     'items' => [
                         'type' => 'object',
                         'properties' => [
+                            'revenue_opportunity_id' => ['type' => 'string'],
+                            'commercial_goal' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'direct_order',
+                                    'qualified_dm',
+                                    'website_order',
+                                    'repeat_order',
+                                    'upsell',
+                                    'product_discovery',
+                                    'brand_support',
+                                ],
+                            ],
+                            'primary_kpi' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'orders',
+                                    'revenue',
+                                    'qualified_dms',
+                                    'website_conversions',
+                                    'repeat_orders',
+                                    'purchase_intent',
+                                    'engagement_support',
+                                ],
+                            ],
+                            'offer_angle' => ['type' => 'string'],
                             'target_audience' => ['type' => 'string'],
                             'funnel_stage' => [
                                 'type' => 'string',
@@ -410,6 +440,7 @@ final class RunSmmDirector
                             ],
                         ],
                         'required' => [
+                            'revenue_opportunity_id', 'commercial_goal', 'primary_kpi', 'offer_angle',
                             'target_audience', 'funnel_stage', 'content_pillar', 'content_type',
                             'language', 'angle', 'rationale', 'evidence', 'required_media',
                         ],
@@ -464,7 +495,8 @@ final class RunSmmDirector
     ): string {
         $requestContext = is_array($run->request) ? $run->request : [];
 
-        return "Review the current isolated SMM state for tenant {$tenant->name} and produce the best evidence-grounded recommendation for the next 7 days.\n\n"
+        return "Review the current isolated SMM state for tenant {$tenant->name} and produce the best evidence-grounded recommendation for the next 7 days. Optimize first for sustainable orders and revenue, using qualified purchase intent only when direct sales attribution is unavailable.\n\n"
+            ."When run request context contains revenue_intelligence, use it as the dedicated commercial opportunity package for this run. Keep its strongest compatible opportunities commercially focused instead of optimizing them back toward vanity engagement metrics.\n\n"
             ."Return exactly three content directions plus safe schedule guidance. Stay advisory-only: do not claim that any recommendation was approved, scheduled, published or otherwise executed.\n\n"
             ."For each recommendation, required_media is the concrete REAL business media that downstream execution genuinely needs. Do not weaken a high-value strategy only because that media is currently absent; request it precisely and let orchestration pause for the human. If no special real media is required, return an empty required_media array.\n\n"
             ."If run request/re-plan context says a human cannot provide a requested subject, treat that as an execution constraint for this cycle: re-plan around available or realistically obtainable media instead of requesting the same unavailable subject again.\n\n"

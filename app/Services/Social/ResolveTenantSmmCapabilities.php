@@ -88,6 +88,11 @@ final class ResolveTenantSmmCapabilities
             'instagram_sync' => $instagramSyncReady,
             'instagram_insights' => $instagramInsightsReady,
             'learning' => $agentEnabled('learning'),
+            'revenue_intelligence' => $agentEnabled(
+                'revenue_intelligence',
+                $openAiConfigured
+                    && config('social.openai.revenue.enabled') === true,
+            ),
             'director' => $agentEnabled(
                 'director',
                 $openAiConfigured
@@ -163,6 +168,7 @@ final class ResolveTenantSmmCapabilities
 
         $requiredAutopilotStages = [
             'instagram_sync',
+            'revenue_intelligence',
             'director',
             'creator',
             'critic',

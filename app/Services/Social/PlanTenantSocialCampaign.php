@@ -169,6 +169,7 @@ final class PlanTenantSocialCampaign
                     'director_run_id' => $director->id,
                     'director_summary' => $result['summary'] ?? null,
                     'director_priorities' => $result['priorities'] ?? [],
+                    'commercial_recommendations' => $this->compact($result['recommendations'] ?? []),
                     'schedule_guidance' => $result['schedule_guidance'] ?? [],
                     'audience_intelligence' => $this->compact($context['audience_intelligence'] ?? []),
                     'content_fatigue' => $this->compact($context['content_fatigue'] ?? []),
@@ -194,6 +195,26 @@ final class PlanTenantSocialCampaign
                     'tenant_id' => $tenant->id,
                     'social_campaign_plan_id' => $plan->id,
                     'sequence' => $index + 1,
+                    'revenue_opportunity_id' => mb_substr(
+                        trim((string) $item['revenue_opportunity_id']),
+                        0,
+                        191,
+                    ) ?: null,
+                    'commercial_goal' => mb_substr(
+                        trim((string) $item['commercial_goal']),
+                        0,
+                        32,
+                    ) ?: null,
+                    'primary_kpi' => mb_substr(
+                        trim((string) $item['primary_kpi']),
+                        0,
+                        64,
+                    ) ?: null,
+                    'offer_angle' => mb_substr(
+                        trim((string) $item['offer_angle']),
+                        0,
+                        3000,
+                    ) ?: null,
                     'content_role' => mb_substr(trim((string) $item['content_role']), 0, 64),
                     'funnel_stage' => (string) $item['funnel_stage'],
                     'preferred_format' => (string) $item['preferred_format'],
@@ -260,6 +281,32 @@ final class PlanTenantSocialCampaign
                     'items' => [
                         'type' => 'object',
                         'properties' => [
+                            'revenue_opportunity_id' => ['type' => 'string'],
+                            'commercial_goal' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'direct_order',
+                                    'qualified_dm',
+                                    'website_order',
+                                    'repeat_order',
+                                    'upsell',
+                                    'product_discovery',
+                                    'brand_support',
+                                ],
+                            ],
+                            'primary_kpi' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'orders',
+                                    'revenue',
+                                    'qualified_dms',
+                                    'website_conversions',
+                                    'repeat_orders',
+                                    'purchase_intent',
+                                    'engagement_support',
+                                ],
+                            ],
+                            'offer_angle' => ['type' => 'string'],
                             'content_role' => [
                                 'type' => 'string',
                                 'enum' => [
@@ -290,6 +337,10 @@ final class PlanTenantSocialCampaign
                             ],
                         ],
                         'required' => [
+                            'revenue_opportunity_id',
+                            'commercial_goal',
+                            'primary_kpi',
+                            'offer_angle',
                             'content_role',
                             'funnel_stage',
                             'preferred_format',
@@ -323,6 +374,8 @@ Requirements:
 - Give the campaign a clear strategic objective and narrative progression.
 - Balance discovery, consideration, trust, intent and retention according to the available evidence; do not force every stage if evidence does not support it.
 - Use Director priorities as strategic guidance, not as facts.
+- Preserve each selected Director recommendation's revenue_opportunity_id, commercial_goal, primary_kpi and offer_angle into the campaign item. Keep the campaign commercially aligned with those fields instead of optimizing toward vanity metrics.
+- Never invent a commercial offer, discount, price, stock state or delivery promise while preserving offer_angle; only use verified business facts.
 - Use reliable audience and visual patterns when relevant. Low-confidence patterns are experiment candidates only.
 - Use reliable Reel intelligence when selecting Reel structure, pacing, duration and hook direction. Provisional Reel patterns are exploratory only.
 - Use publication_performance_intelligence for fair age-normalized comparisons. Prefer 24h patterns when sufficiently reliable, use 72h/7d for durability, and use 1h only as early-velocity evidence. Never compare different checkpoint ages as if they were directly comparable.

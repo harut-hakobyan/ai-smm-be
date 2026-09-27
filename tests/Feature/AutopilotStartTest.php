@@ -52,6 +52,7 @@ final class AutopilotStartTest extends TestCase
             'instagram_sync',
             'trend_intelligence',
             'learning',
+            'revenue_intelligence',
             'director',
             'asset_check',
             'campaign',
@@ -63,7 +64,7 @@ final class AutopilotStartTest extends TestCase
         ], $stages);
 
         $this->assertSame(
-            11,
+            12,
             $first->steps()->where('status', 'pending')->count(),
         );
 
@@ -178,6 +179,7 @@ final class AutopilotStartTest extends TestCase
         config()->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
         config()->set('social.openai.api_key', 'test-openai-key');
         config()->set('social.openai.director.enabled', true);
+        config()->set('social.openai.revenue.enabled', true);
         config()->set('social.openai.creator.enabled', true);
         config()->set('social.openai.critic.enabled', true);
         config()->set('social.openai.visual.enabled', true);
