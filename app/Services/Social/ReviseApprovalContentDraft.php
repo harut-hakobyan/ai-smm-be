@@ -97,10 +97,15 @@ final class ReviseApprovalContentDraft
             $copyRevision,
             $visualRevision,
         ): SocialContentDraft {
+            $feedbackHash = hash('sha256', trim($humanFeedback));
+
             $existing = SocialContentDraft::query()
                 ->where('tenant_id', $tenant->id)
                 ->where('supersedes_draft_id', $draft->id)
-                ->where('source_snapshot->human_approval_feedback->source', 'approval')
+                ->where(
+                    'source_snapshot->human_approval_feedback->feedback_hash',
+                    $feedbackHash,
+                )
                 ->latest('id')
                 ->first();
 
@@ -118,6 +123,7 @@ final class ReviseApprovalContentDraft
                 'source' => 'approval',
                 'scope' => $scope,
                 'comment' => mb_substr(trim($humanFeedback), 0, 2000),
+                'feedback_hash' => $feedbackHash,
                 'routing' => $routing,
                 'received_at' => now()->toIso8601String(),
             ];
