@@ -13,6 +13,7 @@ use App\Models\SocialContentGenerationRun;
 use App\Models\SocialVisualAsset;
 use App\Models\SocialVisualGenerationRun;
 use App\Models\Tenant;
+use App\Services\Social\EvaluateDirectorAssetRequirements;
 use App\Services\Social\EvaluateTenantSocialExperiments;
 use App\Services\Social\InstagramSyncService;
 use App\Services\Social\ManageContentApproval;
@@ -59,6 +60,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
         RunSmmDirector $director,
+        EvaluateDirectorAssetRequirements $assetRequirements,
         PlanTenantSocialCampaign $campaignPlanner,
         RunCreatorCriticPipeline $creatorCritic,
         PlanTenantContentCalendar $calendarPlanner,
@@ -76,7 +78,11 @@ final class RunTenantAutopilotJob implements ShouldQueue
             ->whereKey($this->runId)
             ->first();
 
-        if (! $tenant || ! $run || in_array($run->status, ['completed', 'failed', 'cancelled'], true)) {
+        if (! $tenant || ! $run || in_array(
+            $run->status,
+            ['completed', 'failed', 'cancelled', 'waiting_for_asset'],
+            true,
+        )) {
             return;
         }
 
@@ -89,6 +95,8 @@ final class RunTenantAutopilotJob implements ShouldQueue
         }
 
         if ($run->status === 'queued') {
+            $alreadyStarted = $run->started_at !== null;
+
             $run->forceFill([
                 'status' => 'running',
                 'started_at' => $run->started_at ?? now(),
@@ -97,7 +105,9 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 'error' => null,
             ])->save();
 
-            $activity->runStarted($tenant, $run);
+            if (! $alreadyStarted) {
+                $activity->runStarted($tenant, $run);
+            }
         }
 
         $step = SocialAutopilotStep::query()
@@ -135,6 +145,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $learning,
                 $experiments,
                 $director,
+                $assetRequirements,
                 $campaignPlanner,
                 $creatorCritic,
                 $calendarPlanner,
@@ -148,10 +159,12 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 : 'completed';
             unset($result['_step_status']);
 
+            $waitingForAsset = $stepStatus === 'waiting_for_asset';
+
             $step->forceFill([
                 'status' => $stepStatus,
                 'result' => $result,
-                'completed_at' => now(),
+                'completed_at' => $waitingForAsset ? null : now(),
                 'error' => null,
             ])->save();
 
@@ -162,6 +175,16 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $result,
                 $stepStatus,
             );
+
+            if ($waitingForAsset) {
+                $run->forceFill([
+                    'status' => 'waiting_for_asset',
+                    'error' => null,
+                    'completed_at' => null,
+                ])->save();
+
+                return;
+            }
 
             $pending = SocialAutopilotStep::query()
                 ->where('social_autopilot_run_id', $run->id)
@@ -208,6 +231,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
         RunSmmDirector $director,
+        EvaluateDirectorAssetRequirements $assetRequirements,
         PlanTenantSocialCampaign $campaignPlanner,
         RunCreatorCriticPipeline $creatorCritic,
         PlanTenantContentCalendar $calendarPlanner,
@@ -234,6 +258,12 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $step,
                 $resolved,
                 $director,
+            ),
+            'asset_check' => $this->checkDirectorAssets(
+                $tenant,
+                $run,
+                $step,
+                $assetRequirements,
             ),
             'campaign' => $this->runCampaign(
                 $tenant,
@@ -380,6 +410,11 @@ final class RunTenantAutopilotJob implements ShouldQueue
                     'autopilot_run_uuid' => $autopilotRun->uuid,
                     'mode' => $autopilotRun->mode,
                     'model' => (string) config('social.openai.director.model', 'gpt-5.6'),
+                    'replan_context' => is_array(
+                        $autopilotRun->request['asset_replan_context'] ?? null,
+                    )
+                        ? $autopilotRun->request['asset_replan_context']
+                        : null,
                 ],
             ]);
 
@@ -402,6 +437,39 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'confidence' => $completed->result['confidence'] ?? null,
             'summary' => $completed->result['summary'] ?? null,
         ];
+    }
+
+    /** @return array<string,mixed> */
+    private function checkDirectorAssets(
+        Tenant $tenant,
+        SocialAutopilotRun $autopilotRun,
+        SocialAutopilotStep $step,
+        EvaluateDirectorAssetRequirements $requirements,
+    ): array {
+        $directorRunId = $this->stepValue(
+            $autopilotRun,
+            'director',
+            'director_run_id',
+        );
+
+        $directorRun = SmmDirectorRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey($directorRunId)
+            ->where('status', 'completed')
+            ->first();
+
+        if (! $directorRun) {
+            throw new RuntimeException(
+                'Autopilot Director run is unavailable for the asset check.',
+            );
+        }
+
+        return $requirements->evaluate(
+            $tenant,
+            $autopilotRun,
+            $step,
+            $directorRun,
+        );
     }
 
     /** @param array<string,mixed> $resolved @return array<string,mixed> */
