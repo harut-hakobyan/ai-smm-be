@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Models\Tenant;
-use App\Services\Social\RefreshTenantTrendIntelligence;
+use App\Services\Social\ManageTenantTrendRefresh;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -26,7 +26,7 @@ final class RefreshTenantTrendIntelligenceJob implements ShouldQueue
         ];
     }
 
-    public function handle(RefreshTenantTrendIntelligence $service): void
+    public function handle(ManageTenantTrendRefresh $service): void
     {
         if (config('social.openai.trends.enabled') !== true) {
             return;
@@ -42,9 +42,6 @@ final class RefreshTenantTrendIntelligenceJob implements ShouldQueue
             return;
         }
 
-        $service->refresh(
-            $tenant,
-            (int) config('social.openai.trends.lookback_days', 14),
-        );
+        $service->refreshIfNeeded($tenant);
     }
 }

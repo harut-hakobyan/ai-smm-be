@@ -49,6 +49,12 @@ final class TenantSettingsController extends Controller
                 'min:0',
                 'max:3',
             ],
+            'trend_auto_refresh' => ['sometimes', 'boolean'],
+            'trend_refresh_interval_hours' => [
+                'sometimes',
+                'integer',
+                'in:3,6,12,24',
+            ],
             'conversation_intelligence_enabled' => ['sometimes', 'boolean'],
             'reply_drafts_enabled' => ['sometimes', 'boolean'],
             'reply_sending_enabled' => ['sometimes', 'boolean'],

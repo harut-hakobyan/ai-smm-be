@@ -16,6 +16,7 @@ use App\Models\Tenant;
 use App\Services\Social\EvaluateTenantSocialExperiments;
 use App\Services\Social\InstagramSyncService;
 use App\Services\Social\ManageContentApproval;
+use App\Services\Social\ManageTenantTrendRefresh;
 use App\Services\Social\PlanTenantContentCalendar;
 use App\Services\Social\PlanTenantSocialCampaign;
 use App\Services\Social\RefreshSocialLearningPatterns;
@@ -53,6 +54,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
     public function handle(
         ResolveTenantSmmCapabilities $capabilities,
         InstagramSyncService $instagramSync,
+        ManageTenantTrendRefresh $trends,
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
         RunSmmDirector $director,
@@ -122,6 +124,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $step,
                 $resolved,
                 $instagramSync,
+                $trends,
                 $learning,
                 $experiments,
                 $director,
@@ -183,6 +186,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         SocialAutopilotStep $step,
         array $resolved,
         InstagramSyncService $instagramSync,
+        ManageTenantTrendRefresh $trends,
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
         RunSmmDirector $director,
@@ -195,6 +199,11 @@ final class RunTenantAutopilotJob implements ShouldQueue
     ): array {
         return match ($step->stage) {
             'instagram_sync' => $this->syncInstagram($tenant, $instagramSync),
+            'trend_intelligence' => $this->refreshTrends(
+                $tenant,
+                $resolved,
+                $trends,
+            ),
             'learning' => $this->refreshLearning(
                 $tenant,
                 $resolved,
@@ -277,6 +286,22 @@ final class RunTenantAutopilotJob implements ShouldQueue
             'synced_insights' => $result['synced_insights'],
             'insight_warnings' => $result['insight_warnings'],
         ];
+    }
+
+    /** @return array<string,mixed> */
+    private function refreshTrends(
+        Tenant $tenant,
+        array $resolved,
+        ManageTenantTrendRefresh $trends,
+    ): array {
+        if (($resolved['stages']['trend_intelligence'] ?? false) !== true) {
+            return [
+                '_step_status' => 'skipped',
+                'reason' => 'Trend Intelligence is disabled for this tenant.',
+            ];
+        }
+
+        return $trends->refreshIfNeeded($tenant);
     }
 
     /** @return array<string,mixed> */
