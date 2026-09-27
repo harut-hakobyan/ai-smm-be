@@ -580,8 +580,11 @@ final class RunTenantAutopilotJob implements ShouldQueue
 
         if (! $visualRun) {
             $settings = $tenant->settings()->first();
+            $allowAiImages =
+                $settings?->allow_ai_images !== false;
             $allowAiStoryImages =
-                $settings?->allow_ai_story_images === true;
+                $allowAiImages
+                && $settings?->allow_ai_story_images === true;
             $configuredStoryMode = (string) (
                 $settings?->story_visual_mode
                 ?? 'smart_real_media'
@@ -603,7 +606,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                     'trigger' => 'autopilot',
                     'autopilot_run_id' => $autopilotRun->id,
                     'autopilot_run_uuid' => $autopilotRun->uuid,
-                    'allow_ai_images' => true,
+                    'allow_ai_images' => $allowAiImages,
                     'allow_ai_story_images' => $allowAiStoryImages,
                     'story_visual_mode' => $storyVisualMode,
                     'story_rendering_mode' =>
