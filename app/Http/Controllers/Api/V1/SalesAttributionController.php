@@ -75,6 +75,8 @@ final class SalesAttributionController extends Controller
                             'external_media_id' => $event->external_media_id,
                             'intent' => $event->signal?->intent,
                             'planning_stage' => $event->signal?->planning_stage,
+                            'sales_stage' => $event->signal?->sales_stage,
+                            'sales_confidence' => $event->signal?->sales_confidence,
                             'received_at' => $event->received_at?->toIso8601String(),
                         ])
                         ->all(),
@@ -144,6 +146,10 @@ final class SalesAttributionController extends Controller
 
             if (array_key_exists('total_amount', $validated)) {
                 $creator->recalculateAttributionRevenue($salesOrder);
+            }
+
+            if (array_key_exists('status', $validated)) {
+                $creator->syncPipelineStatus($salesOrder);
             }
         });
 
