@@ -128,6 +128,7 @@ final class AutopilotCapabilitiesTest extends TestCase
 
         config()->set('social.openai.api_key', 'test-openai-key');
         config()->set('social.openai.director.enabled', true);
+        config()->set('social.openai.revenue.enabled', true);
         config()->set('social.openai.creator.enabled', true);
         config()->set('social.openai.critic.enabled', true);
         config()->set('social.openai.visual.enabled', true);
@@ -138,6 +139,7 @@ final class AutopilotCapabilitiesTest extends TestCase
 
         $this->assertSame([
             'instagram_sync',
+            'revenue_intelligence',
             'director',
             'creator',
             'critic',
