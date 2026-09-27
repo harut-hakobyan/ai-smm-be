@@ -26,6 +26,7 @@ final class BuildTenantSmmBriefing
         private readonly BuildTenantTrendIntelligence $trendIntelligence,
         private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
         private readonly BuildTenantAgentHealth $agentHealth,
+        private readonly BuildSalesAttributionIntelligence $salesAttribution,
         private readonly ResolveTenantSmmCapabilities $capabilities,
     ) {}
 
@@ -105,6 +106,10 @@ final class BuildTenantSmmBriefing
         $publicationPerformanceIntelligence = $this->publicationPerformance->build(
             $tenant,
             max(60, $days),
+        );
+        $salesAttributionIntelligence = $this->salesAttribution->build(
+            $tenant,
+            max(90, $days),
         );
 
         $sourceAssets = SocialSourceAsset::query()
@@ -494,6 +499,7 @@ final class BuildTenantSmmBriefing
             'visual_intelligence' => $visualIntelligence,
             'reel_intelligence' => $reelIntelligence,
             'publication_performance_intelligence' => $publicationPerformanceIntelligence,
+            'sales_attribution' => $salesAttributionIntelligence,
             'source_media_inventory' => $sourceMediaInventory,
             'execution_capabilities' => $executionCapabilities,
             'operating_capabilities' => [
