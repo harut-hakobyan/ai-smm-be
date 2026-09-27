@@ -6,6 +6,7 @@ namespace App\Services\Social;
 use App\Models\SocialAgentEvent;
 use App\Models\SocialAutopilotRun;
 use App\Models\SocialAutopilotStep;
+use App\Models\SocialContentCalendarItem;
 use App\Models\Tenant;
 
 final class TrackAgentActivity
@@ -135,6 +136,66 @@ final class TrackAgentActivity
             $step->request ?? [],
             [],
             ['stage' => $step->stage],
+        );
+    }
+
+    /**
+     * @param array<string,mixed> $input
+     * @param array<string,mixed> $output
+     * @param array<string,mixed> $metadata
+     */
+    public function approvalFeedbackEvent(
+        Tenant $tenant,
+        SocialContentCalendarItem $item,
+        string $agent,
+        string $type,
+        string $title,
+        string $message,
+        array $input = [],
+        array $output = [],
+        array $metadata = [],
+    ): void {
+        $calendarSteps = SocialAutopilotStep::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('stage', 'calendar')
+            ->latest('id')
+            ->limit(20)
+            ->get();
+
+        $calendarStep = $calendarSteps->first(
+            static fn (SocialAutopilotStep $step): bool =>
+                is_array($step->result)
+                && (int) ($step->result['calendar_plan_id'] ?? 0)
+                    === (int) $item->calendar_plan_id
+        );
+
+        if (! $calendarStep) {
+            return;
+        }
+
+        $run = SocialAutopilotRun::query()
+            ->where('tenant_id', $tenant->id)
+            ->find($calendarStep->social_autopilot_run_id);
+
+        if (! $run) {
+            return;
+        }
+
+        $this->event(
+            $tenant,
+            $run,
+            null,
+            $agent,
+            $type,
+            $title,
+            $message,
+            $input,
+            $output,
+            [
+                ...$metadata,
+                'calendar_item_id' => $item->id,
+                'approval_feedback' => true,
+            ],
         );
     }
 
