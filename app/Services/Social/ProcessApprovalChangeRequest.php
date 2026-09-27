@@ -21,7 +21,6 @@ final class ProcessApprovalChangeRequest
         private readonly RouteApprovalFeedback $router,
         private readonly ReviseTenantContentFromApprovalFeedback $feedbackRevision,
         private readonly ReviewTenantContentDraft $critic,
-        private readonly ReviseTenantContentDraft $criticReviser,
         private readonly RebindApprovedVisualsToDraft $visualRebinder,
         private readonly RunVisualAssetPipeline $visualPipeline,
         private readonly TrackAgentActivity $activity,
@@ -191,10 +190,28 @@ final class ProcessApprovalChangeRequest
             while ($review->status === 'needs_revision'
                 && $attempt < $maxRevisions) {
                 $attempt++;
-                $latest = $this->criticReviser->revise(
+
+                $criticNotes = trim(implode(' ', array_filter([
+                    $review->rationale,
+                    implode(' ', $review->issues ?? []),
+                    implode(' ', $review->suggestions ?? []),
+                ])));
+
+                $scopedRoute = [
+                    ...$route,
+                    'copy_instructions' => trim(
+                        $route['copy_instructions'].' '.$criticNotes,
+                    ),
+                    'visual_instructions' => trim(
+                        $route['visual_instructions'].' '.$criticNotes,
+                    ),
+                ];
+
+                $latest = $this->feedbackRevision->revise(
                     $tenant,
                     $latest,
-                    $review,
+                    $event,
+                    $scopedRoute,
                 );
                 $review = $this->critic->review($tenant, $latest);
                 $latest = $latest->refresh();
