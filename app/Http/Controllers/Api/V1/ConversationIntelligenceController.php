@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\SocialConversationSignal;
 use App\Models\SocialInboundEvent;
+use App\Models\SocialInstagramSalesConversation;
 use App\Models\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
@@ -35,9 +36,30 @@ final class ConversationIntelligenceController extends Controller
             ->limit(30)
             ->get();
 
+        $salesConversations = SocialInstagramSalesConversation::query()
+            ->where('tenant_id', $tenant->id)
+            ->with(['lastInboundEvent', 'salesOrder'])
+            ->latest('last_activity_at')
+            ->limit(100)
+            ->get();
+
+        $leadBase = $salesConversations
+            ->whereIn('status', [
+                'lead',
+                'high_intent',
+                'order_candidate',
+                'order_placed',
+            ])
+            ->count();
+        $ordersPlaced = $salesConversations
+            ->where('status', 'order_placed')
+            ->count();
+
         return response()->json([
             'data' => [
                 'enabled' => $settings?->conversation_intelligence_enabled === true,
+                'instagram_sales_pipeline_enabled' =>
+                    $settings?->instagram_sales_pipeline_enabled === true,
                 'reply_drafts_enabled' => $settings?->reply_drafts_enabled === true,
                 'reply_sending' => [
                     'global_enabled' => (bool) config('social.reply_send_enabled'),
@@ -93,6 +115,66 @@ final class ConversationIntelligenceController extends Controller
                 ],
                 'top_intents' => $this->intents($signals),
                 'top_questions' => $this->questions($signals),
+                'sales_pipeline' => [
+                    'enabled' => $settings?->instagram_sales_pipeline_enabled === true,
+                    'stats' => [
+                        'conversations' => $salesConversations->count(),
+                        'leads' => $salesConversations->where('status', 'lead')->count(),
+                        'high_intent' => $salesConversations
+                            ->where('status', 'high_intent')
+                            ->count(),
+                        'order_candidates' => $salesConversations
+                            ->where('status', 'order_candidate')
+                            ->count(),
+                        'order_placed' => $ordersPlaced,
+                        'cancelled' => $salesConversations
+                            ->where('status', 'cancelled')
+                            ->count(),
+                        'lead_to_order_percent' => $leadBase > 0
+                            ? round(($ordersPlaced / $leadBase) * 100, 2)
+                            : 0,
+                    ],
+                    'conversations' => $salesConversations
+                        ->take(30)
+                        ->map(static fn (
+                            SocialInstagramSalesConversation $conversation
+                        ): array => [
+                            'id' => $conversation->id,
+                            'status' => $conversation->status,
+                            'status_source' => $conversation->status_source,
+                            'confidence' => $conversation->confidence,
+                            'native_label' => $conversation->native_label,
+                            'latest_intent' => $conversation->latest_intent,
+                            'latest_planning_stage' =>
+                                $conversation->latest_planning_stage,
+                            'detected_order_amount' =>
+                                $conversation->detected_order_amount !== null
+                                    ? (float) $conversation->detected_order_amount
+                                    : null,
+                            'detected_order_currency' =>
+                                $conversation->detected_order_currency,
+                            'evidence_summary' =>
+                                $conversation->evidence_summary,
+                            'event_count' => $conversation->event_count,
+                            'social_sales_order_id' =>
+                                $conversation->social_sales_order_id,
+                            'sales_order_status' =>
+                                $conversation->salesOrder?->status,
+                            'last_activity_at' =>
+                                $conversation->last_activity_at?->toIso8601String(),
+                            'last_event' => $conversation->lastInboundEvent ? [
+                                'id' => $conversation->lastInboundEvent->id,
+                                'sender_username' =>
+                                    $conversation->lastInboundEvent->sender_username,
+                                'body' => $conversation->lastInboundEvent->body,
+                                'received_at' =>
+                                    $conversation->lastInboundEvent
+                                        ->received_at?->toIso8601String(),
+                            ] : null,
+                        ])
+                        ->values()
+                        ->all(),
+                ],
                 'recent_events' => $events
                     ->map(static fn (SocialInboundEvent $event): array => [
                         'id' => $event->id,
@@ -112,6 +194,19 @@ final class ConversationIntelligenceController extends Controller
                             'canonical_question' => $event->signal->canonical_question,
                             'content_opportunity' => $event->signal->content_opportunity,
                             'confidence' => $event->signal->confidence,
+                            'sales_stage' => $event->signal->sales_stage,
+                            'sales_confidence' => $event->signal->sales_confidence,
+                            'explicit_order' => $event->signal->explicit_order,
+                            'explicit_cancellation' =>
+                                $event->signal->explicit_cancellation,
+                            'detected_order_amount' =>
+                                $event->signal->detected_order_amount !== null
+                                    ? (float) $event->signal->detected_order_amount
+                                    : null,
+                            'detected_order_currency' =>
+                                $event->signal->detected_order_currency,
+                            'sales_evidence_summary' =>
+                                $event->signal->sales_evidence_summary,
                         ] : null,
                         'reply_draft' => $event->replyDraft ? [
                             'status' => $event->replyDraft->status,
@@ -144,6 +239,9 @@ final class ConversationIntelligenceController extends Controller
                     'sender_ids_encrypted_at_rest' => true,
                     'sender_identity_sent_to_ai' => false,
                     'raw_messages_used_by_director' => false,
+                    'sales_pipeline_automatic' => true,
+                    'ai_order_placed_requires_explicit_high_confidence' => true,
+                    'manual_order_overrides_ai_stage' => true,
                     'auto_reply' => false,
                     'human_send_requires_click' => true,
                     'uncertain_sends_auto_retry' => false,

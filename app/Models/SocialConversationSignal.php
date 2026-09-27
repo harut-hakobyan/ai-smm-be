@@ -19,6 +19,13 @@ final class SocialConversationSignal extends Model
         'canonical_question',
         'content_opportunity',
         'confidence',
+        'sales_stage',
+        'sales_confidence',
+        'explicit_order',
+        'explicit_cancellation',
+        'detected_order_amount',
+        'detected_order_currency',
+        'sales_evidence_summary',
         'classified_at',
     ];
 
@@ -26,6 +33,9 @@ final class SocialConversationSignal extends Model
     {
         return [
             'is_question' => 'boolean',
+            'explicit_order' => 'boolean',
+            'explicit_cancellation' => 'boolean',
+            'detected_order_amount' => 'decimal:2',
             'classified_at' => 'immutable_datetime',
         ];
     }

@@ -6,6 +6,7 @@ namespace App\Services\Social;
 use App\Models\BusinessKnowledgeItem;
 use App\Models\SocialConversationSignal;
 use App\Models\SocialExperiment;
+use App\Models\SocialInstagramSalesConversation;
 use App\Models\SocialLearningPattern;
 use App\Models\SocialMediaItem;
 use App\Models\SocialSourceAsset;
@@ -89,6 +90,13 @@ final class BuildTenantSmmBriefing
             ->where('classified_at', '>=', now()->subDays(max(7, $days)))
             ->latest('classified_at')
             ->limit(500)
+            ->get();
+
+        $salesConversations = SocialInstagramSalesConversation::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('last_activity_at', '>=', now()->subDays(max(30, $days)))
+            ->latest('last_activity_at')
+            ->limit(1000)
             ->get();
 
         $audienceIntelligence = $this->audience->build($tenant, max(60, $days));
@@ -358,6 +366,31 @@ final class BuildTenantSmmBriefing
             'ready_to_contact' => $conversationSignals
                 ->where('planning_stage', 'ready_to_contact')
                 ->count(),
+            'sales_funnel' => [
+                'conversations' => $salesConversations->count(),
+                'leads' => $salesConversations->where('status', 'lead')->count(),
+                'high_intent' => $salesConversations
+                    ->where('status', 'high_intent')
+                    ->count(),
+                'order_candidates' => $salesConversations
+                    ->where('status', 'order_candidate')
+                    ->count(),
+                'order_placed' => $salesConversations
+                    ->where('status', 'order_placed')
+                    ->count(),
+                'cancelled' => $salesConversations
+                    ->where('status', 'cancelled')
+                    ->count(),
+                'high_confidence_orders' => $salesConversations
+                    ->where('status', 'order_placed')
+                    ->where('confidence', 'high')
+                    ->count(),
+                'rules' => [
+                    'conversation_level_unique_counts' => true,
+                    'raw_messages_excluded' => true,
+                    'manual_orders_override_ai' => true,
+                ],
+            ],
             'top_intents' => $conversationSignals
                 ->groupBy('intent')
                 ->map(static fn (Collection $group, string $intent): array => [
@@ -413,6 +446,20 @@ final class BuildTenantSmmBriefing
                 'total_signals' => 0,
                 'questions' => 0,
                 'ready_to_contact' => 0,
+                'sales_funnel' => [
+                    'conversations' => 0,
+                    'leads' => 0,
+                    'high_intent' => 0,
+                    'order_candidates' => 0,
+                    'order_placed' => 0,
+                    'cancelled' => 0,
+                    'high_confidence_orders' => 0,
+                    'rules' => [
+                        'conversation_level_unique_counts' => true,
+                        'raw_messages_excluded' => true,
+                        'manual_orders_override_ai' => true,
+                    ],
+                ],
                 'top_intents' => [],
                 'top_questions' => [],
                 'privacy' => [

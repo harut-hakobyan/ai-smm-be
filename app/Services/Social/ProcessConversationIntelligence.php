@@ -15,6 +15,7 @@ final class ProcessConversationIntelligence
 {
     public function __construct(
         private readonly OpenAiStructuredResponsesClient $openai,
+        private readonly SyncInstagramSalesPipeline $salesPipeline,
     ) {
     }
 
@@ -88,6 +89,13 @@ final class ProcessConversationIntelligence
                         )->values()->all(),
                     ],
                     'source_kind' => $event->source_kind,
+                    'sales_pipeline_context' =>
+                        $settings->instagram_sales_pipeline_enabled === true
+                            ? $this->salesPipeline->contextForEvent($event)
+                            : [
+                                'available' => false,
+                                'prior_status' => 'disabled',
+                            ],
                     'message_text' => mb_substr($body, 0, 3000),
                     'reply_channel' => $event->source_kind === 'dm'
                         ? 'private_dm'
@@ -133,9 +141,37 @@ final class ProcessConversationIntelligence
                         ['low', 'medium', 'high'],
                         true,
                     ) ? (string) $classification['confidence'] : 'low',
+                    'sales_stage' => $this->salesStage(
+                        $classification['sales_stage'] ?? null,
+                    ),
+                    'sales_confidence' => in_array(
+                        $classification['sales_confidence'] ?? null,
+                        ['low', 'medium', 'high'],
+                        true,
+                    ) ? (string) $classification['sales_confidence'] : 'low',
+                    'explicit_order' => (bool) (
+                        $classification['explicit_order'] ?? false
+                    ),
+                    'explicit_cancellation' => (bool) (
+                        $classification['explicit_cancellation'] ?? false
+                    ),
+                    'detected_order_amount' => $this->orderAmount(
+                        $classification['detected_order_amount'] ?? null,
+                    ),
+                    'detected_order_currency' => $this->currency(
+                        $classification['detected_order_currency'] ?? null,
+                    ),
+                    'sales_evidence_summary' => $this->nullableText(
+                        $classification['sales_evidence_summary'] ?? null,
+                        900,
+                    ),
                     'classified_at' => now(),
                 ],
             );
+
+            if ($settings->instagram_sales_pipeline_enabled === true) {
+                $this->salesPipeline->sync($event, $signal);
+            }
 
             if ($settings->reply_drafts_enabled === true
                 && $settings->agentEnabled('reply_drafts')) {
@@ -224,6 +260,32 @@ final class ProcessConversationIntelligence
                             'type' => 'string',
                             'enum' => ['low', 'medium', 'high'],
                         ],
+                        'sales_stage' => [
+                            'type' => 'string',
+                            'enum' => [
+                                'none',
+                                'lead',
+                                'high_intent',
+                                'order_candidate',
+                                'order_placed',
+                                'cancelled',
+                            ],
+                        ],
+                        'sales_confidence' => [
+                            'type' => 'string',
+                            'enum' => ['low', 'medium', 'high'],
+                        ],
+                        'explicit_order' => ['type' => 'boolean'],
+                        'explicit_cancellation' => ['type' => 'boolean'],
+                        'detected_order_amount' => [
+                            'type' => ['number', 'null'],
+                        ],
+                        'detected_order_currency' => [
+                            'type' => ['string', 'null'],
+                        ],
+                        'sales_evidence_summary' => [
+                            'type' => ['string', 'null'],
+                        ],
                     ],
                     'required' => [
                         'locale',
@@ -233,6 +295,13 @@ final class ProcessConversationIntelligence
                         'canonical_question',
                         'content_opportunity',
                         'confidence',
+                        'sales_stage',
+                        'sales_confidence',
+                        'explicit_order',
+                        'explicit_cancellation',
+                        'detected_order_amount',
+                        'detected_order_currency',
+                        'sales_evidence_summary',
                     ],
                     'additionalProperties' => false,
                 ],
@@ -280,6 +349,19 @@ CLASSIFICATION:
 - canonical_question must be a generalized privacy-safe question. Remove names, usernames, phone numbers, emails, order/booking references and other identifying details.
 - content_opportunity is a future organic-content idea for the business, not a reply to this person.
 - ready_to_contact means the message explicitly requests contact, ordering, booking, availability, price/details needed to act, or direct assistance. It is not a conversion prediction.
+- sales_pipeline_context is a privacy-safe summary of prior commercial state for this same conversation. It can provide context, but it is not proof that the current message placed an order.
+- sales_stage classifies the commercial state supported by THIS message plus that prior state:
+  - none: no meaningful purchase signal.
+  - lead: asks about price, availability, product/service details, delivery, booking, or how to buy.
+  - high_intent: clearly wants to buy/book and is discussing actionable details, but no explicit order agreement is established.
+  - order_candidate: the message strongly suggests an order agreement, but evidence is not explicit enough to mark the order placed.
+  - order_placed: the sender explicitly states, accepts, or confirms a concrete order/purchase/booking. Set explicit_order=true only when the current message itself provides direct agreement/confirmation, interpreted with the prior privacy-safe sales state when necessary.
+  - cancelled: the sender explicitly cancels/rejects a previously discussed order. Set explicit_cancellation=true only for direct cancellation evidence.
+- Never infer order_placed merely from asking a price, sending an address alone, liking a message, expressing thanks, or generic positive sentiment.
+- If prior_status is already order_placed, a neutral later message must not be treated as a downgrade.
+- detected_order_amount must be null unless a monetary amount is explicit in the inbound text. Never calculate or guess it from business facts.
+- detected_order_currency must be null unless explicit or unambiguous in the inbound text/context. Use a 3-letter code when known.
+- sales_evidence_summary must be short and privacy-safe. Never repeat names, usernames, phone numbers, addresses, or other identifying data.
 
 REPLY DRAFT:
 - This is a HUMAN-REVIEW DRAFT only. Never claim it was sent.
@@ -334,6 +416,44 @@ PROMPT;
         ];
 
         return in_array($value, $allowed, true) ? (string) $value : 'discovery';
+    }
+
+    private function salesStage(mixed $value): string
+    {
+        $allowed = [
+            'none',
+            'lead',
+            'high_intent',
+            'order_candidate',
+            'order_placed',
+            'cancelled',
+        ];
+
+        return in_array($value, $allowed, true) ? (string) $value : 'none';
+    }
+
+    private function orderAmount(mixed $value): ?float
+    {
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        $amount = round((float) $value, 2);
+
+        return $amount > 0 ? $amount : null;
+    }
+
+    private function currency(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = strtoupper(trim($value));
+
+        return preg_match('/^[A-Z]{3}$/', $value) === 1
+            ? $value
+            : null;
     }
 
     private function nullableText(mixed $value, int $limit): ?string

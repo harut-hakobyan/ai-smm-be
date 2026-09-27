@@ -56,6 +56,7 @@ final class TenantSettingsController extends Controller
                 'in:3,6,12,24',
             ],
             'conversation_intelligence_enabled' => ['sometimes', 'boolean'],
+            'instagram_sales_pipeline_enabled' => ['sometimes', 'boolean'],
             'reply_drafts_enabled' => ['sometimes', 'boolean'],
             'reply_sending_enabled' => ['sometimes', 'boolean'],
             'approval_mode' => ['sometimes', 'in:draft,approval_required,auto_publish'],

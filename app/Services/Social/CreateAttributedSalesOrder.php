@@ -14,6 +14,11 @@ use Illuminate\Validation\ValidationException;
 
 final class CreateAttributedSalesOrder
 {
+    public function __construct(
+        private readonly SyncInstagramSalesPipeline $salesPipeline,
+    ) {
+    }
+
     /** @param array<string,mixed> $data */
     public function create(
         Tenant $tenant,
@@ -111,7 +116,7 @@ final class CreateAttributedSalesOrder
         $confidence = (string) ($data['attribution_confidence']
             ?? ($inbound && $publication ? 'high' : ($publication ? 'medium' : 'low')));
 
-        return SocialSalesOrderAttribution::query()->create([
+        $attribution = SocialSalesOrderAttribution::query()->create([
             'tenant_id' => $tenant->id,
             'social_sales_order_id' => $order->id,
             'social_publication_id' => $publication?->id,
@@ -131,6 +136,17 @@ final class CreateAttributedSalesOrder
             ],
             'created_by_user_id' => $createdByUserId,
         ]);
+
+        if ($inbound) {
+            $this->salesPipeline->linkManualOrder($inbound, $order);
+        }
+
+        return $attribution;
+    }
+
+    public function syncPipelineStatus(SocialSalesOrder $order): void
+    {
+        $this->salesPipeline->syncOrderStatus($order);
     }
 
     public function recalculateAttributionRevenue(SocialSalesOrder $order): void

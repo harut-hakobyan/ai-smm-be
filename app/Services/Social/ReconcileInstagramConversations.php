@@ -215,6 +215,8 @@ final class ReconcileInstagramConversations
                         [
                             'ingestion_source' => 'reconciliation',
                             'conversation_id' => $this->string($conversation['id'] ?? null),
+                            'instagram_sales_label' =>
+                                $this->nativeSalesLabel($conversation),
                         ],
                     );
 
@@ -295,6 +297,22 @@ final class ReconcileInstagramConversations
         );
 
         return true;
+    }
+
+    private function nativeSalesLabel(array $conversation): ?string
+    {
+        foreach ([
+            $conversation['sales_label'] ?? null,
+            $conversation['conversation_label'] ?? null,
+            $conversation['lead_status'] ?? null,
+            $conversation['order_status'] ?? null,
+        ] as $value) {
+            if (is_scalar($value) && trim((string) $value) !== '') {
+                return mb_substr(trim((string) $value), 0, 128);
+            }
+        }
+
+        return null;
     }
 
     private function graphUrl(string $path): string
