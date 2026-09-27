@@ -10,6 +10,16 @@ return [
             'model' => env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             'timeout_seconds' => (int) env('SOCIAL_SMM_DIRECTOR_TIMEOUT_SECONDS', 180),
         ],
+        'revenue' => [
+            'enabled' => (bool) env(
+                'SOCIAL_REVENUE_INTELLIGENCE_ENABLED',
+                env('SOCIAL_SMM_DIRECTOR_ENABLED', false),
+            ),
+            'model' => env(
+                'SOCIAL_REVENUE_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+        ],
         'carousel' => [
             'planner_model' => env(
                 'SOCIAL_CAROUSEL_PLANNER_MODEL',
