@@ -5,6 +5,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class SocialAutopilotStep extends Model
 {
@@ -45,5 +46,13 @@ final class SocialAutopilotStep extends Model
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
+    }
+
+    public function events(): HasMany
+    {
+        return $this->hasMany(
+            SocialAgentEvent::class,
+            'social_autopilot_step_id',
+        )->orderBy('id');
     }
 }
