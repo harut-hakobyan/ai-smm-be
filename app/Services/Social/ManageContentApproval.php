@@ -251,7 +251,7 @@ final class ManageContentApproval
         User $user,
         string $comment,
     ): SocialContentCalendarItem {
-        return $this->transition(
+        $item = $this->transition(
             $tenant,
             $calendarItem,
             $user,
@@ -259,6 +259,33 @@ final class ManageContentApproval
             'changes_requested',
             $comment,
         );
+
+        $event = SocialContentApprovalEvent::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('calendar_item_id', $item->id)
+            ->where('user_id', $user->id)
+            ->where('action', 'changes_requested')
+            ->latest('id')
+            ->first();
+
+        if ($event) {
+            $snapshot = is_array($event->snapshot)
+                ? $event->snapshot
+                : [];
+
+            $event->forceFill([
+                'snapshot' => [
+                    ...$snapshot,
+                    'revision' => [
+                        'status' => 'queued',
+                        'message' => 'Requested changes are queued for AI agent routing.',
+                        'queued_at' => now()->toIso8601String(),
+                    ],
+                ],
+            ])->save();
+        }
+
+        return $item;
     }
 
     public function reject(
