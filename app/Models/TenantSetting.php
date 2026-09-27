@@ -9,6 +9,7 @@ final class TenantSetting extends Model
 {
     public const AGENT_KEYS = [
         'learning',
+        'revenue_intelligence',
         'director',
         'campaign_planner',
         'creator',
