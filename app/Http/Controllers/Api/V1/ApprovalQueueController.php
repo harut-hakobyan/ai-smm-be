@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ProcessApprovalChangeRequestJob;
+use App\Models\SocialContentApprovalEvent;
 use App\Models\SocialContentCalendarItem;
 use App\Models\SocialContentCalendarPlan;
 use App\Models\SocialVisualAsset;
@@ -115,12 +117,29 @@ final class ApprovalQueueController extends Controller
             'comment' => ['required', 'string', 'min:3', 'max:2000'],
         ]);
 
+        $user = $this->user($request);
         $item = $approval->requestChanges(
             $tenant,
             $this->calendarItem($tenant, $calendarItem),
-            $this->user($request),
+            $user,
             (string) $validated['comment'],
         );
+
+        $event = SocialContentApprovalEvent::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('calendar_item_id', $item->id)
+            ->where('user_id', $user->id)
+            ->where('action', 'changes_requested')
+            ->latest('id')
+            ->first();
+
+        if ($event) {
+            ProcessApprovalChangeRequestJob::dispatch(
+                (int) $tenant->id,
+                (int) $item->id,
+                (int) $event->id,
+            );
+        }
 
         return response()->json([
             'data' => $this->freshItemRow($tenant, $item),
@@ -248,6 +267,15 @@ final class ApprovalQueueController extends Controller
             }
         }
 
+        $revisionEvent = $item->approvalEvents->first(
+            static fn ($event): bool =>
+                is_array($event->snapshot)
+                && is_array($event->snapshot['revision'] ?? null)
+        );
+        $revision = $revisionEvent
+            ? ($revisionEvent->snapshot['revision'] ?? null)
+            : null;
+
         return [
             'id' => $item->id,
             'calendar_plan_id' => $item->calendar_plan_id,
@@ -260,6 +288,13 @@ final class ApprovalQueueController extends Controller
             'ready_to_publish' => $item->isReadyToPublish(),
             'approved_at' => $item->approved_at?->toIso8601String(),
             'ready_to_publish_at' => $item->ready_to_publish_at?->toIso8601String(),
+            'revision' => is_array($revision)
+                ? [
+                    ...$revision,
+                    'event_id' => $revisionEvent?->id,
+                    'action' => $revisionEvent?->action,
+                ]
+                : null,
             'approved_by' => $item->approvedBy ? [
                 'id' => $item->approvedBy->id,
                 'name' => $item->approvedBy->name,
@@ -309,6 +344,10 @@ final class ApprovalQueueController extends Controller
                     ] : null,
                     'locked_draft_id' => $event->locked_draft_id,
                     'locked_visual_asset_id' => $event->locked_visual_asset_id,
+                    'revision' => is_array($event->snapshot)
+                        && is_array($event->snapshot['revision'] ?? null)
+                            ? $event->snapshot['revision']
+                            : null,
                     'created_at' => $event->created_at?->toIso8601String(),
                 ])
                 ->all(),
