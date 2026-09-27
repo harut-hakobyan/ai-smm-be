@@ -143,6 +143,37 @@ final class TrackAgentActivity
      * @param array<string,mixed> $output
      * @param array<string,mixed> $metadata
      */
+    public function record(
+        Tenant $tenant,
+        SocialAutopilotRun $run,
+        ?SocialAutopilotStep $step,
+        string $agent,
+        string $type,
+        string $title,
+        ?string $message = null,
+        array $input = [],
+        array $output = [],
+        array $metadata = [],
+    ): void {
+        $this->event(
+            $tenant,
+            $run,
+            $step,
+            $agent,
+            $type,
+            $title,
+            $message,
+            $input,
+            $output,
+            $metadata,
+        );
+    }
+
+    /**
+     * @param array<string,mixed> $input
+     * @param array<string,mixed> $output
+     * @param array<string,mixed> $metadata
+     */
     private function event(
         Tenant $tenant,
         SocialAutopilotRun $run,
