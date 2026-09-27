@@ -11,12 +11,15 @@ final class SmmDirectorSession extends Model
 {
     protected $fillable = [
         'tenant_id', 'provider', 'provider_session_id', 'provider_agent_id',
-        'status', 'last_error', 'last_used_at',
+        'schema_version', 'status', 'last_error', 'last_used_at',
     ];
 
     protected function casts(): array
     {
-        return ['last_used_at' => 'immutable_datetime'];
+        return [
+            'schema_version' => 'integer',
+            'last_used_at' => 'immutable_datetime',
+        ];
     }
 
     public function tenant(): BelongsTo { return $this->belongsTo(Tenant::class); }
