@@ -41,10 +41,16 @@ final class RunVisualAssetPipeline
             $storyOverlayMode = $this->storyOverlayMode($run);
             $storyVisualMode = $this->storyVisualMode($run);
             $allowAiStoryImages = $this->allowAiStoryImages($run);
+            $request = is_array($run->request) ? $run->request : [];
+            $forceRegenerate = (bool) ($request['force_regenerate'] ?? false);
+            $revisionFeedback = is_array($request['revision_feedback'] ?? null)
+                ? $request['revision_feedback']
+                : [];
+            $supersedesDraftId = is_numeric($request['supersedes_visual_draft_id'] ?? null)
+                ? (int) $request['supersedes_visual_draft_id']
+                : null;
             $requestedItemIds = collect(
-                is_array($run->request)
-                    ? ($run->request['calendar_item_ids'] ?? [])
-                    : [],
+                $request['calendar_item_ids'] ?? [],
             )
                 ->filter(static fn ($value): bool => is_numeric($value))
                 ->map('intval')
@@ -68,15 +74,25 @@ final class RunVisualAssetPipeline
                         (int) $draft->id,
                     );
 
-                    if ($existingCover) {
+                    if ($existingCover && ! $forceRegenerate) {
                         $latestAssets->push($existingCover);
                         continue;
                     }
+
+                    $previousCarouselAssets = $forceRegenerate
+                        ? $this->previousCarouselAssets(
+                            $tenant,
+                            (int) $item->id,
+                            $supersedesDraftId ?? (int) $draft->id,
+                        )
+                        : null;
 
                     $carouselAssets = $this->carouselCreator->generate(
                         $tenant,
                         $item,
                         $run,
+                        $previousCarouselAssets,
+                        $revisionFeedback,
                     );
 
                     $reviewState = $this->reviewCarouselSet(
@@ -99,6 +115,7 @@ final class RunVisualAssetPipeline
                         && $revisionAttempt < $maxRevisions) {
                         $revisionAttempt++;
                         $feedback = [
+                            ...$revisionFeedback,
                             ...$reviewState['feedback'],
                             'revision_attempt' => $revisionAttempt,
                             'max_revisions' => $maxRevisions,
@@ -133,10 +150,23 @@ final class RunVisualAssetPipeline
                     ->latest('version')
                     ->first();
 
-                if ($existingApproved) {
+                if ($existingApproved && ! $forceRegenerate) {
                     $latestAssets->push($existingApproved);
                     continue;
                 }
+
+                $supersedesAsset = $forceRegenerate
+                    ? SocialVisualAsset::query()
+                        ->where('tenant_id', $tenant->id)
+                        ->where('calendar_item_id', $item->id)
+                        ->where(
+                            'social_content_draft_id',
+                            $supersedesDraftId ?? $draft->id,
+                        )
+                        ->where('status', 'approved')
+                        ->latest('version')
+                        ->first()
+                    : null;
 
                 $shortVideo = in_array(
                     $draft->content_type,
@@ -145,10 +175,22 @@ final class RunVisualAssetPipeline
                 );
 
                 if ($shortVideo) {
-                    $asset = $this->reelCreator->generate($tenant, $item, $run);
+                    $asset = $this->reelCreator->generate(
+                        $tenant,
+                        $item,
+                        $run,
+                        $supersedesAsset,
+                        $revisionFeedback,
+                    );
                     $review = $this->reelCritic->review($tenant, $asset);
                 } else {
-                    $asset = $this->creator->generate($tenant, $item, $run);
+                    $asset = $this->creator->generate(
+                        $tenant,
+                        $item,
+                        $run,
+                        $supersedesAsset,
+                        $revisionFeedback,
+                    );
 
                     if ($draft->content_type === 'story') {
                         if ($allowAiStoryImages
@@ -210,6 +252,7 @@ final class RunVisualAssetPipeline
                     && $revisionAttempt < $maxRevisions) {
                     $revisionAttempt++;
                     $feedback = [
+                        ...$revisionFeedback,
                         'revision_attempt' => $revisionAttempt,
                         'max_revisions' => $maxRevisions,
                         'rationale' => $review->rationale,
@@ -341,6 +384,48 @@ final class RunVisualAssetPipeline
         return in_array($mode, BuildStoryOverlayPlan::MODES, true)
             ? (string) $mode
             : 'auto';
+    }
+
+    /** @return Collection<int,SocialVisualAsset> */
+    private function previousCarouselAssets(
+        Tenant $tenant,
+        int $calendarItemId,
+        int $draftId,
+    ): Collection {
+        $cover = $this->approvedCarouselCover(
+            $tenant,
+            $calendarItemId,
+            $draftId,
+        );
+
+        if (! $cover) {
+            return collect();
+        }
+
+        $ids = collect(
+            is_array($cover->metadata)
+                ? ($cover->metadata['carousel_asset_ids'] ?? [])
+                : [],
+        )
+            ->filter(static fn ($value): bool => is_numeric($value))
+            ->map('intval')
+            ->values();
+
+        if ($ids->isEmpty()) {
+            return collect([$cover]);
+        }
+
+        return SocialVisualAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('calendar_item_id', $calendarItemId)
+            ->where('social_content_draft_id', $draftId)
+            ->whereIn('id', $ids->all())
+            ->where('status', 'approved')
+            ->get()
+            ->sortBy(static fn (SocialVisualAsset $asset): int =>
+                (int) ($asset->metadata['slide_index'] ?? 0)
+            )
+            ->values();
     }
 
     private function approvedCarouselCover(
