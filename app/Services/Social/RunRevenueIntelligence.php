@@ -99,6 +99,7 @@ final class RunRevenueIntelligence
             'content_fatigue' => $context['content_fatigue'] ?? [],
             'publication_performance_intelligence' =>
                 $context['publication_performance_intelligence'] ?? [],
+            'sales_attribution' => $context['sales_attribution'] ?? [],
             'seasonality_intelligence' => $context['seasonality_intelligence'] ?? [],
             'trend_intelligence' => $context['trend_intelligence'] ?? [],
             'experiment_intelligence' => $context['experiment_intelligence'] ?? [],

@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\V1\SocialIntelligenceController;
 use App\Http\Controllers\Api\V1\SocialSourceAssetController;
 use App\Http\Controllers\Api\V1\PublisherController;
 use App\Http\Controllers\Api\V1\SmmDirectorController;
+use App\Http\Controllers\Api\V1\SalesAttributionController;
 use App\Http\Controllers\Api\V1\TenantController;
 use App\Http\Controllers\Api\V1\TenantSettingsController;
 use App\Http\Controllers\Api\V1\TrendIntelligenceController;
@@ -113,6 +114,13 @@ Route::prefix('v1')->group(function (): void {
             Route::post('approval-queue/{calendarItem}/request-changes', [ApprovalQueueController::class, 'requestChanges']);
             Route::post('approval-queue/{calendarItem}/reject', [ApprovalQueueController::class, 'reject']);
             Route::get('publisher', [PublisherController::class, 'index']);
+            Route::get('sales-attribution', [SalesAttributionController::class, 'index']);
+            Route::post('sales-orders', [SalesAttributionController::class, 'store']);
+            Route::patch('sales-orders/{salesOrder}', [SalesAttributionController::class, 'update']);
+            Route::post(
+                'sales-orders/{salesOrder}/attributions',
+                [SalesAttributionController::class, 'addAttribution'],
+            );
             Route::get('conversation-intelligence', [ConversationIntelligenceController::class, 'index']);
             Route::post(
                 'conversation-intelligence/{inboundEvent}/reply/send',
