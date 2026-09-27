@@ -32,6 +32,8 @@ final class Tenant extends Model
     public function visualAssets(): HasMany { return $this->hasMany(SocialVisualAsset::class); }
     public function approvalEvents(): HasMany { return $this->hasMany(SocialContentApprovalEvent::class); }
     public function publications(): HasMany { return $this->hasMany(SocialPublication::class); }
+    public function salesOrders(): HasMany { return $this->hasMany(SocialSalesOrder::class); }
+    public function salesOrderAttributions(): HasMany { return $this->hasMany(SocialSalesOrderAttribution::class); }
     public function inboundEvents(): HasMany { return $this->hasMany(SocialInboundEvent::class); }
     public function conversationSignals(): HasMany { return $this->hasMany(SocialConversationSignal::class); }
     public function replyDrafts(): HasMany { return $this->hasMany(SocialReplyDraft::class); }
