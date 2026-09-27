@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SocialAgentEvent;
 use App\Models\SocialAssetRequest;
 use App\Models\SocialAutopilotRun;
+use App\Models\SocialRevenueIntelligenceRun;
 use App\Models\SocialAutopilotStep;
 use App\Models\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +21,7 @@ final class AgentCommandCenterController extends Controller
         ['key' => 'instagram_sync', 'label' => 'Instagram Sync', 'stage' => 'instagram_sync'],
         ['key' => 'trend_intelligence', 'label' => 'Trend Intelligence', 'stage' => 'trend_intelligence'],
         ['key' => 'learning', 'label' => 'Learning', 'stage' => 'learning'],
+        ['key' => 'revenue_intelligence', 'label' => 'Revenue Intelligence', 'stage' => 'revenue_intelligence'],
         ['key' => 'director', 'label' => 'SMM Director', 'stage' => 'director'],
         ['key' => 'campaign_planner', 'label' => 'Campaign Planner', 'stage' => 'campaign'],
         ['key' => 'creator', 'label' => 'Creator', 'stage' => 'creator_critic'],
@@ -49,6 +51,14 @@ final class AgentCommandCenterController extends Controller
             ->limit(12)
             ->get();
 
+        $revenueIntelligence = $run
+            ? SocialRevenueIntelligenceRun::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('social_autopilot_run_id', $run->id)
+                ->latest('id')
+                ->first()
+            : null;
+
         $assetRequests = SocialAssetRequest::query()
             ->where('tenant_id', $tenant->id)
             ->when(
@@ -74,6 +84,9 @@ final class AgentCommandCenterController extends Controller
                 'current_agent' => $run ? $this->currentAgent($run) : null,
                 'agent_overview' => $run ? $this->agentOverview($run) : [],
                 'handoffs' => $run ? $this->handoffs($run) : [],
+                'revenue_intelligence' => $revenueIntelligence
+                    ? $this->revenueIntelligenceRow($revenueIntelligence)
+                    : null,
                 'asset_requests' => $assetRequests
                     ->map(fn (SocialAssetRequest $row): array => $this->assetRequestRow($row))
                     ->values()
@@ -84,6 +97,32 @@ final class AgentCommandCenterController extends Controller
                     ->all(),
             ],
         ]);
+    }
+
+    /** @return array<string,mixed> */
+    private function revenueIntelligenceRow(
+        SocialRevenueIntelligenceRun $run,
+    ): array {
+        $result = is_array($run->result) ? $run->result : [];
+
+        return [
+            'id' => $run->id,
+            'uuid' => $run->uuid,
+            'status' => $run->status,
+            'confidence' => $result['confidence'] ?? null,
+            'summary' => $result['summary'] ?? null,
+            'market_scope' => $result['market_scope'] ?? [],
+            'objective' => $result['objective'] ?? [],
+            'funnel_diagnosis' => $result['funnel_diagnosis'] ?? [],
+            'portfolio_strategy' => $result['portfolio_strategy'] ?? [],
+            'opportunities' => is_array($result['opportunities'] ?? null)
+                ? $result['opportunities']
+                : [],
+            'next_measurements' => $result['next_measurements'] ?? [],
+            'data_gaps' => $result['data_gaps'] ?? [],
+            'started_at' => $run->started_at?->toIso8601String(),
+            'completed_at' => $run->completed_at?->toIso8601String(),
+        ];
     }
 
     /** @return array<string,mixed> */
@@ -365,8 +404,9 @@ final class AgentCommandCenterController extends Controller
     private function description(string $key): string
     {
         return match ($key) {
-            'trend_intelligence' => 'Finds and packages fresh, relevant trend signals for planning.',
-            'director' => 'Chooses the strategic direction from business context, trends, and learning.',
+            'trend_intelligence' => 'Finds and packages fresh, relevant market and trend signals for planning.',
+            'revenue_intelligence' => 'Ranks tenant-specific commercial opportunities for orders and revenue using market signals, tenant performance, seasonality, and execution readiness.',
+            'director' => 'Chooses the execution strategy from Revenue Intelligence, business context, trends, and learning.',
             'creator' => 'Creates tenant-grounded content drafts from the active strategy.',
             'critic' => 'Scores content quality and requests revisions until policy requirements are met.',
             'visual_creator' => 'Selects real media first and prepares grounded visual assets.',
