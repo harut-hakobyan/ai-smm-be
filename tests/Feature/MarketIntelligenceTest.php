@@ -31,13 +31,13 @@ final class MarketIntelligenceTest extends TestCase
         config()->set('social.openai.market.lookback_days', 30);
     }
 
-    public function test_market_policy_defaults_and_owner_can_update_scope(): void
+    public function test_market_policy_defaults_to_manual_and_owner_can_update_scope(): void
     {
         [$user, $tenant] = $this->fixture('Policy Shop', 'policy-shop');
 
         $settings = $tenant->settings()->firstOrFail();
 
-        $this->assertTrue($settings->market_auto_refresh);
+        $this->assertFalse($settings->market_auto_refresh);
         $this->assertSame(24, $settings->market_refresh_interval_hours);
 
         $this->actingAs($user)
