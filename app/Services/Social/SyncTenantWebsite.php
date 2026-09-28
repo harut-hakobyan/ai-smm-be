@@ -289,9 +289,13 @@ final class SyncTenantWebsite
                     continue;
                 }
 
-                $src = $this->attribute($tag, 'src')
+                $src = $this->bestSrcset(
+                        $this->attribute($tag, 'srcset')
+                            ?? $this->attribute($tag, 'data-srcset'),
+                    )
                     ?? $this->attribute($tag, 'data-src')
-                    ?? $this->firstSrcset($this->attribute($tag, 'srcset'));
+                    ?? $this->attribute($tag, 'data-lazy-src')
+                    ?? $this->attribute($tag, 'src');
 
                 $url = $src ? $this->resolve($pageUrl, $src) : null;
                 if ($url === null || $this->skipMediaUrl($url)) {
@@ -325,6 +329,18 @@ final class SyncTenantWebsite
                         'kind' => 'video',
                     ];
                 }
+
+                $poster = $this->attribute($tag, 'poster');
+                $posterUrl = $poster ? $this->resolve($pageUrl, $poster) : null;
+                if ($posterUrl !== null && ! $this->skipMediaUrl($posterUrl)) {
+                    $results[] = [
+                        'url' => $posterUrl,
+                        'page_url' => $pageUrl,
+                        'title' => null,
+                        'alt_text' => null,
+                        'kind' => 'image',
+                    ];
+                }
             }
         }
 
@@ -335,21 +351,83 @@ final class SyncTenantWebsite
                 }
 
                 $type = strtolower((string) ($this->attribute($tag, 'type') ?? ''));
-                if ($type !== '' && ! str_starts_with($type, 'video/')) {
+                $src = $this->bestSrcset($this->attribute($tag, 'srcset'))
+                    ?? $this->attribute($tag, 'src');
+                $url = $src ? $this->resolve($pageUrl, $src) : null;
+
+                if ($url === null || $this->skipMediaUrl($url)) {
                     continue;
                 }
 
-                $src = $this->attribute($tag, 'src');
-                $url = $src ? $this->resolve($pageUrl, $src) : null;
-                if ($url !== null && ! $this->skipMediaUrl($url)) {
-                    $results[] = [
-                        'url' => $url,
-                        'page_url' => $pageUrl,
-                        'title' => null,
-                        'alt_text' => null,
-                        'kind' => 'video',
-                    ];
+                $mime = $type !== '' ? $type : ($this->mimeFromUrl($url) ?? '');
+                $kind = str_starts_with($mime, 'image/') ? 'image'
+                    : (str_starts_with($mime, 'video/') ? 'video' : null);
+
+                if ($kind === null) {
+                    continue;
                 }
+
+                $results[] = [
+                    'url' => $url,
+                    'page_url' => $pageUrl,
+                    'title' => null,
+                    'alt_text' => null,
+                    'kind' => $kind,
+                ];
+            }
+        }
+
+        if (preg_match_all('/<meta\b[^>]*(?:property|name)\s*=\s*(["\'])(?:og:image|og:video|twitter:image)\1[^>]*>/i', $html, $matches)) {
+            foreach ($matches[0] ?? [] as $tag) {
+                if (! is_string($tag)) {
+                    continue;
+                }
+
+                $content = $this->attribute($tag, 'content');
+                $url = $content ? $this->resolve($pageUrl, $content) : null;
+                if ($url === null || $this->skipMediaUrl($url)) {
+                    continue;
+                }
+
+                $property = strtolower((string) (
+                    $this->attribute($tag, 'property')
+                    ?? $this->attribute($tag, 'name')
+                    ?? ''
+                ));
+
+                $results[] = [
+                    'url' => $url,
+                    'page_url' => $pageUrl,
+                    'title' => null,
+                    'alt_text' => null,
+                    'kind' => str_contains($property, 'video') ? 'video' : 'image',
+                ];
+            }
+        }
+
+        if (preg_match_all('/url\(\s*(["\']?)([^)"\']+)\1\s*\)/i', $html, $matches)) {
+            foreach ($matches[2] ?? [] as $rawUrl) {
+                if (! is_string($rawUrl)) {
+                    continue;
+                }
+
+                $url = $this->resolve($pageUrl, html_entity_decode(trim($rawUrl), ENT_QUOTES | ENT_HTML5));
+                if ($url === null || $this->skipMediaUrl($url)) {
+                    continue;
+                }
+
+                $mime = $this->mimeFromUrl($url);
+                if (! is_string($mime) || ! str_starts_with($mime, 'image/')) {
+                    continue;
+                }
+
+                $results[] = [
+                    'url' => $url,
+                    'page_url' => $pageUrl,
+                    'title' => null,
+                    'alt_text' => null,
+                    'kind' => 'image',
+                ];
             }
         }
 
@@ -732,18 +810,27 @@ final class SyncTenantWebsite
         return null;
     }
 
-    private function firstSrcset(?string $srcset): ?string
+    private function bestSrcset(?string $srcset): ?string
     {
         if (! is_string($srcset) || trim($srcset) === '') {
             return null;
         }
 
-        $first = trim(explode(',', $srcset)[0] ?? '');
-        if ($first === '') {
+        $candidates = array_values(array_filter(array_map(
+            static fn (string $candidate): string => trim($candidate),
+            explode(',', $srcset),
+        )));
+
+        if ($candidates === []) {
             return null;
         }
 
-        return trim(explode(' ', $first)[0] ?? '');
+        $best = end($candidates);
+        if (! is_string($best) || $best === '') {
+            return null;
+        }
+
+        return trim(explode(' ', $best)[0] ?? '');
     }
 
     private function cleanNullable(?string $value): ?string
