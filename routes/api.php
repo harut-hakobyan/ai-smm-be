@@ -89,6 +89,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('trend-intelligence/refresh', [TrendIntelligenceController::class, 'refresh'])
                 ->middleware('throttle:4,1');
             Route::get('market-intelligence', [MarketIntelligenceController::class, 'show']);
+            Route::post('market-intelligence/refresh', [MarketIntelligenceController::class, 'refresh'])
+                ->middleware('throttle:2,1');
 
             Route::get('agent-command-center', [AgentCommandCenterController::class, 'show']);
             Route::get('autopilot', [AutopilotController::class, 'show']);
