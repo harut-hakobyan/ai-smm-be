@@ -20,6 +20,28 @@ final class FulfillDirectorAssetRequests
 
     public function evaluateAsset(SocialSourceAsset $asset): void
     {
+        $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+        $explicitRequestId = is_numeric($metadata['asset_request_id'] ?? null)
+            ? (int) $metadata['asset_request_id']
+            : null;
+
+        if ($explicitRequestId
+            && $asset->status === 'active'
+            && $asset->ai_enabled === true) {
+            $directRequest = SocialAssetRequest::query()
+                ->where('tenant_id', $asset->tenant_id)
+                ->where('status', 'waiting')
+                ->where('asset_type', $asset->asset_type)
+                ->whereKey($explicitRequestId)
+                ->first();
+
+            if ($directRequest) {
+                $this->fulfillWithAsset($directRequest, $asset);
+
+                return;
+            }
+        }
+
         $requests = SocialAssetRequest::query()
             ->where('tenant_id', $asset->tenant_id)
             ->where('status', 'waiting')
