@@ -69,6 +69,7 @@ return [
                 env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
             ),
             'execution_enabled' => (bool) env('SOCIAL_PAID_GROWTH_EXECUTION_ENABLED', false),
+            'activation_enabled' => (bool) env('SOCIAL_PAID_GROWTH_ACTIVATION_ENABLED', false),
         ],
         'experiments' => [
             'enabled' => (bool) env('SOCIAL_EXPERIMENTS_ENABLED', false),
