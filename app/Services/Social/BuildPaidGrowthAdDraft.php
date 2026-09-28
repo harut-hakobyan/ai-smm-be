@@ -101,12 +101,17 @@ final class BuildPaidGrowthAdDraft
         $audienceRequirement = $this->audienceRequirement($audienceType);
         $audienceCapabilityReady = $audienceRequirement === null;
 
+        $creativeActorRequirement = $item->destination === 'instagram_dm'
+            ? 'verified_page_and_instagram_actor'
+            : 'verified_page_actor';
+
         $destinationRequirement = $this->destinationRequirement(
             (string) $item->destination,
             (string) $item->optimization_goal,
         );
 
         // Page/IG actor and Pixel/Dataset discovery are intentionally later checkpoints.
+        $creativeActorReady = false;
         $destinationCapabilityReady = $destinationRequirement === null;
 
         $readiness = [
@@ -118,6 +123,8 @@ final class BuildPaidGrowthAdDraft
             'sensitive_targeting_forbidden' => true,
             'audience_capability_ready' => $audienceCapabilityReady,
             'audience_capability_required' => $audienceRequirement,
+            'creative_actor_ready' => $creativeActorReady,
+            'creative_actor_required' => $creativeActorRequirement,
             'destination_capability_ready' => $destinationCapabilityReady,
             'destination_capability_required' => $destinationRequirement,
             'human_approval' => false,
@@ -207,6 +214,7 @@ final class BuildPaidGrowthAdDraft
                     ! $realMediaReady ? 'matching_real_media' : null,
                     ! $budgetReady ? 'positive_budget_within_guardrail' : null,
                     $audienceRequirement,
+                    $creativeActorRequirement,
                     $destinationRequirement,
                     'approved_ad_copy',
                     'current_meta_api_payload_mapping',
@@ -273,10 +281,6 @@ final class BuildPaidGrowthAdDraft
         string $destination,
         string $optimizationGoal,
     ): ?string {
-        if ($destination === 'instagram_dm') {
-            return 'verified_page_and_instagram_actor';
-        }
-
         if (in_array($destination, ['website', 'landing_page'], true)
             && in_array($optimizationGoal, ['purchase', 'conversion'], true)) {
             return 'verified_meta_pixel_or_dataset';
