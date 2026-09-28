@@ -120,6 +120,60 @@ final class MetaAdsWriteService
         );
     }
 
+    /** @return array<string,mixed> */
+    public function insights(
+        string $accessToken,
+        string $adId,
+        string $graphVersion,
+    ): array {
+        $response = $this->client($accessToken, $graphVersion)
+            ->get($this->url($adId.'/insights'), [
+                'fields' => implode(',', [
+                    'ad_id',
+                    'date_start',
+                    'date_stop',
+                    'account_currency',
+                    'spend',
+                    'impressions',
+                    'clicks',
+                    'reach',
+                    'frequency',
+                    'actions',
+                    'action_values',
+                    'outbound_clicks',
+                ]),
+                'action_report_time' => 'conversion',
+                'date_preset' => 'maximum',
+                'time_increment' => 'all_days',
+            ]);
+
+        if (! $response->successful()) {
+            throw new RuntimeException(
+                'Meta ad insights sync failed'.$this->failure($response).'.',
+            );
+        }
+
+        $data = $response->json('data', []);
+
+        if (! is_array($data) || $data === []) {
+            return [
+                'ad_id' => $adId,
+                'spend' => '0',
+                'impressions' => '0',
+                'clicks' => '0',
+                'reach' => '0',
+                'frequency' => null,
+                'actions' => [],
+                'action_values' => [],
+                'outbound_clicks' => [],
+            ];
+        }
+
+        $row = $data[0] ?? [];
+
+        return is_array($row) ? $row : [];
+    }
+
     public function pauseObject(
         string $accessToken,
         string $objectId,
