@@ -54,3 +54,8 @@ Schedule::command('social:run-autopilot')
 Schedule::command('social:refresh-instagram-capabilities')
     ->dailyAt('04:40')
     ->withoutOverlapping(120);
+
+
+Schedule::command('social:sync-paid-growth-meta --limit=100')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(14);
