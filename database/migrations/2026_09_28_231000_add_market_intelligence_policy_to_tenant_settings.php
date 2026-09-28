@@ -9,7 +9,7 @@ return new class extends Migration {
     public function up(): void
     {
         Schema::table('tenant_settings', function (Blueprint $table): void {
-            $table->boolean('market_auto_refresh')->default(true)
+            $table->boolean('market_auto_refresh')->default(false)
                 ->after('trend_last_refresh_error');
             $table->unsignedSmallInteger('market_refresh_interval_hours')->default(24)
                 ->after('market_auto_refresh');
