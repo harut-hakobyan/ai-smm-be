@@ -125,6 +125,7 @@ final class MetaAdsWriteService
         string $accessToken,
         string $adId,
         string $graphVersion,
+        string $datePreset = 'maximum',
     ): array {
         $response = $this->client($accessToken, $graphVersion)
             ->get($this->url($adId.'/insights'), [
@@ -143,7 +144,7 @@ final class MetaAdsWriteService
                     'outbound_clicks',
                 ]),
                 'action_report_time' => 'conversion',
-                'date_preset' => 'maximum',
+                'date_preset' => $datePreset,
                 'time_increment' => 'all_days',
             ]);
 
