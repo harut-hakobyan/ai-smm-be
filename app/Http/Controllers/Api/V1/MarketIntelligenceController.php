@@ -6,8 +6,10 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\MarketIntelligenceRun;
 use App\Models\Tenant;
+use App\Services\Social\ManageTenantMarketIntelligence;
 use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 final class MarketIntelligenceController extends Controller
 {
@@ -129,6 +131,30 @@ final class MarketIntelligenceController extends Controller
                     ])->values()->all(),
                 ] : null,
             ],
+        ]);
+    }
+
+    public function refresh(
+        Request $request,
+        Tenant $tenant,
+        ManageTenantMarketIntelligence $market,
+    ): JsonResponse {
+        $membership = $request->user()
+            ->tenants()
+            ->whereKey($tenant->id)
+            ->first();
+
+        abort_unless(
+            in_array($membership?->pivot?->role, ['owner', 'admin'], true),
+            403,
+        );
+
+        return response()->json([
+            'data' => $market->refreshIfNeeded(
+                $tenant,
+                true,
+                'dashboard',
+            ),
         ]);
     }
 }
