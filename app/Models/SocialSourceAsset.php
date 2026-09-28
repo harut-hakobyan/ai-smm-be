@@ -17,6 +17,10 @@ final class SocialSourceAsset extends Model
         'ai_enabled',
         'asset_type',
         'source_type',
+        'source_url',
+        'source_key',
+        'source_hash',
+        'source_synced_at',
         'disk',
         'path',
         'original_name',
@@ -45,6 +49,7 @@ final class SocialSourceAsset extends Model
     {
         return [
             'ai_enabled' => 'boolean',
+            'source_synced_at' => 'immutable_datetime',
             'bytes' => 'integer',
             'width' => 'integer',
             'height' => 'integer',
