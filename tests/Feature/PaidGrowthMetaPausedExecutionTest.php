@@ -84,12 +84,26 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
                 && $job->executionId === $execution->id,
         );
 
+        config()->set(
+            'social.openai.paid_growth.activation_enabled',
+            false,
+        );
+
+        Http::fake();
+
         $this->actingAs($user)
             ->postJson(
                 '/api/v1/tenants/'.$tenant->slug
                 .'/paid-growth/meta-executions/'.$execution->id.'/activate',
+                $this->activationPayload($execution, $package),
             )
-            ->assertNotFound();
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'message',
+                'Paid Growth activation is disabled by the server safety flag.',
+            );
+
+        Http::assertNothingSent();
     }
 
     public function test_completed_package_cannot_create_duplicate_meta_objects(): void
