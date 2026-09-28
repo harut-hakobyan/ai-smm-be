@@ -139,6 +139,14 @@ Route::prefix('v1')->group(function (): void {
                 'paid-growth/execution-packages/{package}/create-paused',
                 [PaidGrowthMetaExecutionController::class, 'createPaused'],
             )->middleware('throttle:2,1');
+            Route::post(
+                'paid-growth/meta-executions/{execution}/sync',
+                [PaidGrowthMetaExecutionController::class, 'sync'],
+            )->middleware('throttle:10,1');
+            Route::post(
+                'paid-growth/meta-executions/{execution}/pause',
+                [PaidGrowthMetaExecutionController::class, 'pause'],
+            )->middleware('throttle:10,1');
 
             Route::get('meta-ads', [MetaAdsConnectionController::class, 'show']);
             Route::post('meta-ads/connect', [MetaAdsConnectionController::class, 'connect'])
