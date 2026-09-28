@@ -90,7 +90,7 @@ final class AgentCommandCenterTest extends TestCase
             ->getJson('/api/v1/tenants/'.$tenant->slug.'/agent-command-center')
             ->assertOk()
             ->assertJsonPath('data.run.id', $run->id)
-            ->assertJsonCount(13, 'data.pipeline')
+            ->assertJsonCount(14, 'data.pipeline')
             ->assertJsonPath('data.pipeline.1.key', 'trend_intelligence')
             ->assertJsonPath('data.pipeline.1.status', 'completed')
             ->assertJsonPath('data.events.0.agent_key', 'trend_intelligence')
@@ -193,6 +193,7 @@ final class AgentCommandCenterTest extends TestCase
         $sequence = [
             10 => 'instagram_sync',
             15 => 'trend_intelligence',
+            18 => 'market_intelligence',
             20 => 'learning',
             25 => 'revenue_intelligence',
             30 => 'director',
