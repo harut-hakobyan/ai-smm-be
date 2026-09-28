@@ -610,10 +610,13 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
             return Http::response(['success' => true], 200);
         }
 
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $objectId = basename($path);
+
         if ($method === 'GET'
-            && preg_match('~/(camp-1|adset-1|ad-1)$~', $url) === 1) {
+            && in_array($objectId, ['camp-1', 'adset-1', 'ad-1'], true)) {
             return Http::response([
-                'id' => basename($url),
+                'id' => $objectId,
                 'status' => 'PAUSED',
                 'effective_status' => 'PAUSED',
             ], 200);
