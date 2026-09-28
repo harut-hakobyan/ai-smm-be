@@ -424,6 +424,28 @@ final class MetaAdsConnectionController extends Controller
                 'timezone_name' => $connection->selected_ad_account_timezone,
                 'account_status' => $connection->selected_ad_account_status,
             ] : null,
+            'execution_assets' => [
+                'available_pages' => $connection?->available_pages ?? [],
+                'selected_page' => $connection?->selected_page_id ? [
+                    'id' => $connection->selected_page_id,
+                    'name' => $connection->selected_page_name,
+                    'instagram_actor' => $connection->selected_instagram_actor_id ? [
+                        'id' => $connection->selected_instagram_actor_id,
+                        'username' => $connection->selected_instagram_username,
+                    ] : null,
+                ] : null,
+                'available_pixels' => $connection?->available_pixels ?? [],
+                'selected_pixel' => $connection?->selected_pixel_id ? [
+                    'id' => $connection->selected_pixel_id,
+                    'name' => $connection->selected_pixel_name,
+                ] : null,
+                'capabilities' => [
+                    ...($connection?->asset_capabilities ?? []),
+                    'planning_only' => true,
+                    'execution_allowed' => false,
+                ],
+                'last_verified_at' => $connection?->assets_last_verified_at?->toIso8601String(),
+            ],
             'capabilities' => [
                 ...($connection?->capabilities ?? []),
                 'planning_only' => true,
