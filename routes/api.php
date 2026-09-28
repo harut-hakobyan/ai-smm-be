@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\ManualContentController;
 use App\Http\Controllers\Api\V1\MarketIntelligenceController;
 use App\Http\Controllers\Api\V1\MetaAdsConnectionController;
+use App\Http\Controllers\Api\V1\MetaAdsAssetController;
 use App\Http\Controllers\Api\V1\PaidGrowthController;
 use App\Http\Controllers\Api\V1\PaidGrowthAdDraftController;
 use App\Http\Controllers\Api\V1\ManychatWebhookController;
@@ -120,6 +121,12 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('throttle:10,1');
             Route::post('meta-ads/verify', [MetaAdsConnectionController::class, 'verify'])
                 ->middleware('throttle:5,1');
+            Route::post('meta-ads/assets/refresh', [MetaAdsAssetController::class, 'refresh'])
+                ->middleware('throttle:5,1');
+            Route::post('meta-ads/assets/select-page', [MetaAdsAssetController::class, 'selectPage'])
+                ->middleware('throttle:10,1');
+            Route::post('meta-ads/assets/select-pixel', [MetaAdsAssetController::class, 'selectPixel'])
+                ->middleware('throttle:10,1');
             Route::delete('meta-ads', [MetaAdsConnectionController::class, 'destroy']);
 
             Route::get('agent-command-center', [AgentCommandCenterController::class, 'show']);
