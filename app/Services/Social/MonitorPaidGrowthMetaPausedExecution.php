@@ -30,6 +30,12 @@ final class MonitorPaidGrowthMetaPausedExecution
 
         $this->assertTenant($tenant, $execution);
 
+        if ($execution->status === 'active') {
+            throw new RuntimeException(
+                'PAUSED safety sync is not applied to an intentionally active execution. Use performance sync or Pause now.',
+            );
+        }
+
         if ($execution->remote_deleted_at !== null
             || $execution->status === 'remote_deleted') {
             return $execution;
