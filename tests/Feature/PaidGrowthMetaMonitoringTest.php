@@ -146,6 +146,102 @@ final class PaidGrowthMetaMonitoringTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_daily_spend_guardrail_auto_pauses_active_remote_objects(): void
+    {
+        [$user, $tenant, $execution] = $this->fixture('Guardrail Shop', 'guardrail-shop');
+
+        $execution->package()->firstOrFail()->forceFill([
+            'daily_budget_major' => 100,
+        ])->save();
+
+        $remote = [
+            'campaign-1' => 'ACTIVE',
+            'adset-1' => 'ACTIVE',
+            'ad-1' => 'ACTIVE',
+        ];
+        $pauseCalls = [];
+
+        Http::fake(function (HttpRequest $request) use (
+            &$remote,
+            &$pauseCalls,
+        ) {
+            $path = parse_url($request->url(), PHP_URL_PATH) ?: '';
+            $id = basename($path);
+
+            if (str_ends_with($path, '/ad-1/insights')) {
+                $datePreset = (string) ($request->data()['date_preset'] ?? '');
+
+                return Http::response([
+                    'data' => [[
+                        'ad_id' => 'ad-1',
+                        'account_currency' => 'AMD',
+                        'spend' => $datePreset === 'today' ? '100.00' : '100.00',
+                        'impressions' => '1000',
+                        'clicks' => '50',
+                        'reach' => '800',
+                        'frequency' => '1.25',
+                        'actions' => [],
+                        'action_values' => [],
+                    ]],
+                ], 200);
+            }
+
+            if (array_key_exists($id, $remote)
+                && $request->method() === 'POST') {
+                $status = (string) ($request->data()['status'] ?? '');
+                if ($status === 'PAUSED') {
+                    $pauseCalls[] = $id;
+                    $remote[$id] = 'PAUSED';
+                    return Http::response(['success' => true], 200);
+                }
+            }
+
+            if (array_key_exists($id, $remote)
+                && $request->method() === 'GET') {
+                return Http::response([
+                    'status' => $remote[$id],
+                    'effective_status' => $remote[$id],
+                ], 200);
+            }
+
+            return Http::response([
+                'error' => ['message' => 'Unexpected guardrail test request'],
+            ], 400);
+        });
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id.'/sync',
+            )
+            ->assertOk()
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.today_spend',
+                100,
+            )
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.daily_budget_guardrail',
+                100,
+            )
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.daily_guardrail_reached',
+                true,
+            )
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.automatic_pause_triggered',
+                true,
+            )
+            ->assertJsonPath('data.snapshot.campaign_status', 'PAUSED')
+            ->assertJsonPath('data.snapshot.adset_status', 'PAUSED')
+            ->assertJsonPath('data.snapshot.ad_status', 'PAUSED');
+
+        sort($pauseCalls);
+        $this->assertSame(
+            ['ad-1', 'adset-1', 'campaign-1'],
+            $pauseCalls,
+        );
+    }
+
     public function test_monitoring_is_tenant_isolated(): void
     {
         [, $firstTenant, $firstExecution] = $this->fixture('First Monitor', 'first-monitor');
