@@ -5,6 +5,7 @@ namespace App\Services\Social;
 
 use App\Models\BusinessKnowledgeItem;
 use App\Models\MarketIntelligenceRun;
+use App\Models\MetaAdsConnection;
 use App\Models\PaidGrowthPlan;
 use App\Models\PaidGrowthPlanItem;
 use App\Models\PaidGrowthRun;
@@ -60,6 +61,18 @@ final class PlanTenantPaidGrowth
             ->latest('completed_at')
             ->latest('id')
             ->first();
+
+        $metaConnection = MetaAdsConnection::query()
+            ->where('tenant_id', $tenant->id)
+            ->first();
+
+        $metaCapabilities = is_array($metaConnection?->capabilities)
+            ? $metaConnection->capabilities
+            : [];
+
+        $metaConnectionReady = $metaConnection?->status === 'active'
+            && filled($metaConnection->selected_ad_account_id)
+            && ($metaCapabilities['required_permissions_ready'] ?? false) === true;
 
         $verifiedProducts = BusinessKnowledgeItem::query()
             ->where('tenant_id', $tenant->id)
@@ -177,7 +190,12 @@ final class PlanTenantPaidGrowth
                             'qualified_lead',
                             'messaging_conversation',
                         ],
-                        'meta_ads_connection_available' => false,
+                        'meta_ads_connection_available' => $metaConnectionReady,
+                        'meta_ad_account' => $metaConnectionReady ? [
+                            'id' => $metaConnection?->selected_ad_account_id,
+                            'currency' => $metaConnection?->selected_ad_account_currency,
+                            'timezone' => $metaConnection?->selected_ad_account_timezone,
+                        ] : null,
                         'customer_list_available' => false,
                         'website_pixel_verified' => false,
                         'human_approval_required' => true,
@@ -201,6 +219,7 @@ final class PlanTenantPaidGrowth
                 $dailyBudget,
                 $currency,
                 $maxItems,
+                $metaConnectionReady,
             );
         } catch (Throwable $exception) {
             $run->forceFill([
@@ -226,6 +245,7 @@ final class PlanTenantPaidGrowth
         ?float $dailyBudget,
         ?string $currency,
         int $maxItems,
+        bool $metaConnectionReady,
     ): PaidGrowthPlan {
         $items = is_array($decoded['items'] ?? null)
             ? array_slice($decoded['items'], 0, $maxItems)
@@ -282,6 +302,7 @@ final class PlanTenantPaidGrowth
             $assetMap,
             $dailyBudget,
             $currency,
+            $metaConnectionReady,
         ): PaidGrowthPlan {
             PaidGrowthPlan::query()
                 ->where('tenant_id', $tenant->id)
@@ -309,6 +330,7 @@ final class PlanTenantPaidGrowth
                     'real_money_execution_allowed' => false,
                     'human_approval_required' => true,
                     'meta_ads_connection_required' => true,
+                    'meta_ads_connection_ready' => $metaConnectionReady,
                     'verified_tenant_product_required' => true,
                     'real_tenant_media_required' => true,
                     'sensitive_targeting_forbidden' => true,
@@ -356,9 +378,11 @@ final class PlanTenantPaidGrowth
                 $requirements = $this->audienceRequirements($audienceType);
                 $readiness = $assetIds === []
                     ? 'waiting_for_asset'
-                    : ($requirements['external_capability_required']
+                    : (! $metaConnectionReady
                         ? 'needs_meta_capability'
-                        : 'planning_only');
+                        : ($requirements['external_capability_required']
+                            ? 'needs_meta_capability'
+                            : 'planning_only'));
 
                 PaidGrowthPlanItem::query()->create([
                     'tenant_id' => $tenant->id,
