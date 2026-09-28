@@ -320,6 +320,148 @@ final class MetaAdsOAuthService
         ];
     }
 
+    /**
+     * Discover non-spending execution dependencies for the selected ad account.
+     *
+     * @return array{
+     *   pages:list<array<string,mixed>>,
+     *   pixels:list<array<string,mixed>>,
+     *   capabilities:array<string,bool>,
+     *   diagnostics:array<string,mixed>
+     * }
+     */
+    public function discoverExecutionAssets(
+        string $accessToken,
+        string $adAccountId,
+    ): array {
+        $normalizedAdAccountId = $this->normalizeAdAccountId($adAccountId);
+
+        $pagesResponse = $this->http()
+            ->withToken($accessToken)
+            ->get($this->graphUrl('me/accounts'), [
+                'fields' => 'id,name,tasks,instagram_business_account',
+                'limit' => 100,
+            ]);
+
+        $pagesError = null;
+        $pages = [];
+
+        if ($pagesResponse->successful()) {
+            $pages = collect($pagesResponse->json('data', []))
+                ->filter(static fn ($row): bool => is_array($row))
+                ->map(function (array $row) use ($accessToken): array {
+                    $tasks = collect($row['tasks'] ?? [])
+                        ->filter(static fn ($task): bool => is_string($task))
+                        ->map(static fn (string $task): string => strtoupper(trim($task)))
+                        ->filter()
+                        ->unique()
+                        ->values()
+                        ->all();
+
+                    $instagram = is_array($row['instagram_business_account'] ?? null)
+                        ? $row['instagram_business_account']
+                        : null;
+                    $instagramId = trim((string) ($instagram['id'] ?? ''));
+                    $instagramUsername = null;
+
+                    if ($instagramId !== '') {
+                        $igResponse = $this->http()
+                            ->withToken($accessToken)
+                            ->get($this->graphUrl($instagramId), [
+                                'fields' => 'id,username',
+                            ]);
+
+                        if ($igResponse->successful()) {
+                            $instagramUsername = trim(
+                                (string) $igResponse->json('username'),
+                            ) ?: null;
+                        }
+                    }
+
+                    return [
+                        'id' => trim((string) ($row['id'] ?? '')),
+                        'name' => trim((string) ($row['name'] ?? '')) ?: null,
+                        'tasks' => $tasks,
+                        'can_advertise' => in_array('ADVERTISE', $tasks, true)
+                            || in_array('MANAGE', $tasks, true),
+                        'instagram_actor' => $instagramId !== '' ? [
+                            'id' => $instagramId,
+                            'username' => $instagramUsername,
+                        ] : null,
+                    ];
+                })
+                ->filter(static fn (array $row): bool => $row['id'] !== '')
+                ->values()
+                ->all();
+        } else {
+            $pagesError = $this->failure($pagesResponse);
+        }
+
+        $pixelsResponse = $this->http()
+            ->withToken($accessToken)
+            ->get($this->graphUrl($normalizedAdAccountId.'/adspixels'), [
+                'fields' => 'id,name,last_fired_time',
+                'limit' => 100,
+            ]);
+
+        $pixelsError = null;
+        $pixels = [];
+
+        if ($pixelsResponse->successful()) {
+            $pixels = collect($pixelsResponse->json('data', []))
+                ->filter(static fn ($row): bool => is_array($row))
+                ->map(static fn (array $row): array => [
+                    'id' => trim((string) ($row['id'] ?? '')),
+                    'name' => trim((string) ($row['name'] ?? '')) ?: null,
+                    'last_fired_time' => is_string($row['last_fired_time'] ?? null)
+                        ? $row['last_fired_time']
+                        : null,
+                ])
+                ->filter(static fn (array $row): bool => $row['id'] !== '')
+                ->values()
+                ->all();
+        } else {
+            $pixelsError = $this->failure($pixelsResponse);
+        }
+
+        $advertisablePages = collect($pages)
+            ->where('can_advertise', true)
+            ->values();
+
+        $instagramActors = $advertisablePages
+            ->filter(static fn (array $row): bool =>
+                is_array($row['instagram_actor'] ?? null)
+                && filled($row['instagram_actor']['id'] ?? null)
+            )
+            ->values();
+
+        return [
+            'pages' => $pages,
+            'pixels' => $pixels,
+            'capabilities' => [
+                'page_discovery_ready' => $pagesResponse->successful(),
+                'pages_visible' => count($pages) > 0,
+                'advertisable_page_ready' => $advertisablePages->isNotEmpty(),
+                'instagram_actor_visible' => $instagramActors->isNotEmpty(),
+                'pixel_discovery_ready' => $pixelsResponse->successful(),
+                'pixels_visible' => count($pixels) > 0,
+                'planning_only' => true,
+                'execution_allowed' => false,
+            ],
+            'diagnostics' => [
+                'pages_http_status' => $pagesResponse->status(),
+                'pages_error' => $pagesError,
+                'pages_count' => count($pages),
+                'advertisable_pages_count' => $advertisablePages->count(),
+                'instagram_actors_count' => $instagramActors->count(),
+                'pixels_http_status' => $pixelsResponse->status(),
+                'pixels_error' => $pixelsError,
+                'pixels_count' => count($pixels),
+                'verified_at' => now()->toIso8601String(),
+            ],
+        ];
+    }
+
     public function normalizeAdAccountId(string $value): string
     {
         $value = trim($value);
