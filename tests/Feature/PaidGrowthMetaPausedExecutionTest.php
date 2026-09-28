@@ -16,6 +16,7 @@ use App\Models\Tenant;
 use App\Models\TenantSetting;
 use App\Models\User;
 use App\Services\Social\ExecutePaidGrowthMetaPaused;
+use App\Services\Social\MonitorPaidGrowthMetaPausedExecution;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
@@ -138,6 +139,180 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
                 ->where('paid_growth_execution_package_id', $package->id)
                 ->count(),
         );
+    }
+
+    public function test_safety_monitor_repauses_unexpected_active_campaign(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Monitor Meta', 'monitor-meta');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        $campaignActive = true;
+
+        Http::fake(function (HttpRequest $request) use (&$campaignActive) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+            $id = basename($path);
+
+            if ($request->method() === 'GET'
+                && in_array($id, ['camp-1', 'adset-1', 'ad-1'], true)) {
+                $active = $id === 'camp-1' && $campaignActive;
+
+                return Http::response([
+                    'id' => $id,
+                    'status' => $active ? 'ACTIVE' : 'PAUSED',
+                    'effective_status' => $active ? 'ACTIVE' : 'PAUSED',
+                ], 200);
+            }
+
+            if ($request->method() === 'POST' && $id === 'camp-1') {
+                $this->assertSame('PAUSED', $request->data()['status'] ?? null);
+                $campaignActive = false;
+
+                return Http::response(['success' => true], 200);
+            }
+
+            return Http::response([
+                'error' => [
+                    'code' => 100,
+                    'message' => 'Unexpected monitor request.',
+                ],
+            ], 400);
+        });
+
+        $result = app(MonitorPaidGrowthMetaPausedExecution::class)
+            ->sync($tenant, $execution);
+
+        $this->assertSame('completed', $result->status);
+        $this->assertNotNull($result->safety_violation_at);
+        $this->assertNotNull($result->last_remote_synced_at);
+        $this->assertSame(
+            ['campaign'],
+            $result->remote_status['violations'] ?? [],
+        );
+        $this->assertTrue(
+            (bool) ($result->remote_status['auto_repause']['campaign']['success'] ?? false),
+        );
+        $this->assertSame(
+            'PAUSED',
+            $result->remote_status['after']['campaign']['status'] ?? null,
+        );
+        $this->assertTrue(
+            (bool) ($result->remote_status['safe_after_sync'] ?? false),
+        );
+    }
+
+    public function test_emergency_delete_works_even_when_normal_execution_switches_are_off(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Delete Meta', 'delete-meta');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        config()->set('social.openai.paid_growth.execution_enabled', false);
+        config()->set('social.openai.paid_growth.paused_write_enabled', false);
+
+        Http::fake(function (HttpRequest $request) {
+            if ($request->method() === 'DELETE') {
+                return Http::response(['success' => true], 200);
+            }
+
+            return Http::response([
+                'error' => [
+                    'code' => 100,
+                    'message' => 'Unexpected delete test request.',
+                ],
+            ], 400);
+        });
+
+        $this->actingAs($user)
+            ->deleteJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id.'/remote',
+                ['confirm_uuid' => $execution->uuid],
+            )
+            ->assertOk()
+            ->assertJsonPath('data.status', 'remote_deleted')
+            ->assertJsonPath('data.remote_delete_audit.success', true);
+
+        $execution->refresh();
+
+        $this->assertNotNull($execution->remote_deleted_at);
+        $this->assertSame(
+            $user->id,
+            $execution->remote_delete_requested_by_user_id,
+        );
+
+        $deleteUrls = collect(Http::recorded())
+            ->filter(fn (array $pair): bool =>
+                $pair[0]->method() === 'DELETE'
+            )
+            ->map(fn (array $pair): string => $pair[0]->url())
+            ->values()
+            ->all();
+
+        $this->assertSame([
+            'https://graph.facebook.com/v24.0/ad-1',
+            'https://graph.facebook.com/v24.0/creative-1',
+            'https://graph.facebook.com/v24.0/adset-1',
+            'https://graph.facebook.com/v24.0/camp-1',
+        ], $deleteUrls);
+    }
+
+    public function test_emergency_delete_requires_execution_uuid_confirmation(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Confirm Meta', 'confirm-meta');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        Http::fake();
+
+        $this->actingAs($user)
+            ->deleteJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id.'/remote',
+                ['confirm_uuid' => 'wrong-uuid'],
+            )
+            ->assertUnprocessable();
+
+        Http::assertNothingSent();
+        $this->assertNull($execution->fresh()?->remote_deleted_at);
+    }
+
+    public function test_meta_execution_index_exposes_safety_monitor_state(): void
+    {
+        [$user, $tenant] = $this->fixture('State Meta', 'state-meta');
+
+        config()->set(
+            'social.openai.paid_growth.paused_safety_monitor_enabled',
+            true,
+        );
+
+        $this->actingAs($user)
+            ->getJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions',
+            )
+            ->assertOk()
+            ->assertJsonPath(
+                'data.paused_safety_monitor_enabled',
+                true,
+            )
+            ->assertJsonPath('data.activation_allowed', false)
+            ->assertJsonPath(
+                'data.real_money_activation_allowed',
+                false,
+            );
     }
 
     public function test_server_kill_switch_blocks_meta_write_queueing(): void
@@ -585,6 +760,38 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
                 'expires_at' => now()->addDays(3),
             ]),
         ];
+    }
+
+    private function completedExecution(
+        User $user,
+        Tenant $tenant,
+        PaidGrowthExecutionPackage $package,
+    ): PaidGrowthMetaExecution {
+        return PaidGrowthMetaExecution::query()->create([
+            'tenant_id' => $tenant->id,
+            'paid_growth_execution_package_id' => $package->id,
+            'created_by_user_id' => $user->id,
+            'status' => 'completed',
+            'mode' => 'paused_create',
+            'graph_version' => 'v24.0',
+            'ad_account_id' => 'act_123',
+            'source_asset_id' => '1',
+            'image_hash' => 'img-hash-1',
+            'campaign_id' => 'camp-1',
+            'adset_id' => 'adset-1',
+            'creative_id' => 'creative-1',
+            'ad_id' => 'ad-1',
+            'package_snapshot_hash' => app(
+                ExecutePaidGrowthMetaPaused::class,
+            )->snapshotHash($package),
+            'safety_snapshot' => [
+                'activation_allowed' => false,
+                'real_money_activation_allowed' => false,
+                'all_remote_delivery_objects_verified_paused' => true,
+            ],
+            'started_at' => now()->subMinute(),
+            'completed_at' => now(),
+        ]);
     }
 
     private function metaResponse(
