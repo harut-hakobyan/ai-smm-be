@@ -13,7 +13,7 @@ use RuntimeException;
 
 final class ImportWebsiteKnowledgeCandidates
 {
-    private const MAX_PAGES = 8;
+    private const MAX_PAGES = 80;
     private const MAX_BYTES = 2_000_000;
     private const MAX_CONTENT = 5000;
 
@@ -31,20 +31,10 @@ final class ImportWebsiteKnowledgeCandidates
         $this->assertPublicUrl($root);
 
         $host = strtolower((string) parse_url($root, PHP_URL_HOST));
-        $urls = [$root];
 
         $home = $this->fetch($root);
         $homeHtml = $home->body();
-
-        foreach ($this->links($homeHtml, $root, $host) as $url) {
-            if (count($urls) >= self::MAX_PAGES) {
-                break;
-            }
-
-            if (! in_array($url, $urls, true)) {
-                $urls[] = $url;
-            }
-        }
+        $urls = $this->discoverUrls($root, $homeHtml, $host);
 
         $created = 0;
         $updated = 0;
@@ -225,6 +215,130 @@ final class ImportWebsiteKnowledgeCandidates
             'title' => mb_substr($title, 0, 191),
             'content' => $content,
         ];
+    }
+
+    /** @return list<string> */
+    private function discoverUrls(string $root, string $homeHtml, string $host): array
+    {
+        $urls = [$root];
+        $seen = [$root => true];
+        $queue = [
+            ...$this->sitemapUrls($root, $host),
+            ...$this->links($homeHtml, $root, $host),
+        ];
+
+        while ($queue !== [] && count($urls) < self::MAX_PAGES) {
+            $url = array_shift($queue);
+            if (! is_string($url) || isset($seen[$url])) {
+                continue;
+            }
+
+            $seen[$url] = true;
+            $urls[] = $url;
+
+            if (count($urls) >= self::MAX_PAGES) {
+                break;
+            }
+
+            try {
+                $response = $this->fetch($url);
+                foreach ($this->links($response->body(), $url, $host) as $child) {
+                    if (! isset($seen[$child]) && count($queue) < self::MAX_PAGES * 4) {
+                        $queue[] = $child;
+                    }
+                }
+            } catch (\Throwable) {
+                // Import processing below records fetch failures with page context.
+            }
+        }
+
+        return array_values(array_unique($urls));
+    }
+
+    /** @return list<string> */
+    private function sitemapUrls(string $root, string $host): array
+    {
+        $parts = parse_url($root);
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
+            return [];
+        }
+
+        $origin = $parts['scheme'].'://'.$parts['host'].
+            (isset($parts['port']) ? ':'.$parts['port'] : '');
+        $candidates = [$origin.'/sitemap.xml'];
+        $urls = [];
+
+        try {
+            $robots = Http::accept('text/plain')
+                ->withHeaders(['User-Agent' => 'AI-SMM-Knowledge-Importer/1.0'])
+                ->connectTimeout(5)
+                ->timeout(8)
+                ->get($origin.'/robots.txt');
+
+            if ($robots->successful()
+                && preg_match_all('/^\\s*Sitemap:\\s*(\\S+)/im', $robots->body(), $matches)) {
+                foreach ($matches[1] ?? [] as $candidate) {
+                    if (is_string($candidate)) {
+                        $candidates[] = trim($candidate);
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // robots.txt is optional.
+        }
+
+        foreach (array_values(array_unique($candidates)) as $candidate) {
+            try {
+                $candidate = $this->normalizeUrl($candidate);
+                if (strtolower((string) parse_url($candidate, PHP_URL_HOST)) !== $host) {
+                    continue;
+                }
+
+                $this->assertPublicUrl($candidate);
+
+                $response = Http::accept('application/xml,text/xml,*/*')
+                    ->withHeaders(['User-Agent' => 'AI-SMM-Knowledge-Importer/1.0'])
+                    ->connectTimeout(8)
+                    ->timeout(15)
+                    ->get($candidate);
+
+                if (! $response->successful()
+                    || strlen($response->body()) > self::MAX_BYTES
+                    || ! preg_match_all('/<loc>\\s*(.*?)\\s*<\\/loc>/is', $response->body(), $matches)) {
+                    continue;
+                }
+
+                foreach ($matches[1] ?? [] as $loc) {
+                    if (! is_string($loc)) {
+                        continue;
+                    }
+
+                    $url = $this->normalizeUrl(
+                        html_entity_decode(trim($loc), ENT_QUOTES | ENT_HTML5),
+                    );
+
+                    if (strtolower((string) parse_url($url, PHP_URL_HOST)) !== $host) {
+                        continue;
+                    }
+
+                    $path = strtolower((string) parse_url($url, PHP_URL_PATH));
+                    if (str_ends_with($path, '.xml')
+                        || preg_match('/\\.(?:jpg|jpeg|png|gif|webp|svg|ico|css|js|json|pdf|zip|rar|mp4|mov|webm|woff2?|ttf|eot)$/i', $path)
+                        || preg_match('#/(?:login|signin|admin|cart|checkout|account)(?:/|$)#i', $path)) {
+                        continue;
+                    }
+
+                    $urls[] = $url;
+                    if (count($urls) >= self::MAX_PAGES - 1) {
+                        break 2;
+                    }
+                }
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        return array_values(array_unique($urls));
     }
 
     /** @return list<string> */
