@@ -9,6 +9,7 @@ use App\Models\PaidGrowthExecutionPackage;
 use App\Models\PaidGrowthMetaExecution;
 use App\Models\Tenant;
 use App\Services\Social\ExecutePaidGrowthMetaPaused;
+use App\Services\Social\MonitorPaidGrowthMetaPausedExecution;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -33,6 +34,10 @@ final class PaidGrowthMetaExecutionController extends Controller
                 ) === true,
                 'paused_write_enabled' => config(
                     'social.openai.paid_growth.paused_write_enabled',
+                ) === true,
+                'paused_safety_monitor_enabled' => config(
+                    'social.openai.paid_growth.paused_safety_monitor_enabled',
+                    true,
                 ) === true,
                 'activation_allowed' => false,
                 'real_money_activation_allowed' => false,
@@ -137,6 +142,55 @@ final class PaidGrowthMetaExecutionController extends Controller
         ], 202);
     }
 
+    public function sync(
+        Request $request,
+        Tenant $tenant,
+        PaidGrowthMetaExecution $execution,
+        MonitorPaidGrowthMetaPausedExecution $monitor,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+        $this->ensureTenantExecution($tenant, $execution);
+
+        $execution = $monitor->sync($tenant, $execution);
+
+        return response()->json([
+            'data' => $this->row($execution),
+        ]);
+    }
+
+    public function emergencyDelete(
+        Request $request,
+        Tenant $tenant,
+        PaidGrowthMetaExecution $execution,
+        MonitorPaidGrowthMetaPausedExecution $monitor,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+        $this->ensureTenantExecution($tenant, $execution);
+
+        $validated = $request->validate([
+            'confirm_uuid' => ['required', 'string', 'max:64'],
+        ]);
+
+        abort_unless(
+            hash_equals(
+                (string) $execution->uuid,
+                trim((string) $validated['confirm_uuid']),
+            ),
+            422,
+            'Emergency delete confirmation does not match this Meta execution.',
+        );
+
+        $execution = $monitor->emergencyDelete(
+            $tenant,
+            $execution,
+            (int) $request->user()->id,
+        );
+
+        return response()->json([
+            'data' => $this->row($execution),
+        ]);
+    }
+
     /** @return array<string,mixed> */
     private function row(PaidGrowthMetaExecution $execution): array
     {
@@ -162,6 +216,11 @@ final class PaidGrowthMetaExecutionController extends Controller
             'ad_id' => $execution->ad_id,
             'preflight' => $execution->preflight ?? [],
             'responses' => $execution->responses ?? [],
+            'remote_status' => $execution->remote_status ?? [],
+            'last_remote_synced_at' => $execution->last_remote_synced_at?->toIso8601String(),
+            'safety_violation_at' => $execution->safety_violation_at?->toIso8601String(),
+            'remote_deleted_at' => $execution->remote_deleted_at?->toIso8601String(),
+            'remote_delete_audit' => $execution->remote_delete_audit ?? [],
             'rollback' => $execution->rollback ?? [],
             'safety_snapshot' => $execution->safety_snapshot ?? [],
             'error' => $execution->error,
@@ -173,6 +232,16 @@ final class PaidGrowthMetaExecutionController extends Controller
             'completed_at' => $execution->completed_at?->toIso8601String(),
             'created_at' => $execution->created_at?->toIso8601String(),
         ];
+    }
+
+    private function ensureTenantExecution(
+        Tenant $tenant,
+        PaidGrowthMetaExecution $execution,
+    ): void {
+        abort_unless(
+            (int) $execution->tenant_id === (int) $tenant->id,
+            404,
+        );
     }
 
     private function ensureTenantPackage(
