@@ -229,7 +229,7 @@ final class RefreshTenantMarketIntelligence
                 }
 
                 $key = $this->urlKey($url);
-                if ($key === '') {
+                if ($key === '' || isset($sourceMap[$key])) {
                     continue;
                 }
 
