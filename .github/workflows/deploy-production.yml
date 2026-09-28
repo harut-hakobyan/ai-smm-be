@@ -82,6 +82,7 @@ jobs:
               echo 'SOCIAL_MARKET_INTELLIGENCE_ENABLED=true'
               echo 'SOCIAL_PAID_GROWTH_ENABLED=true'
               echo 'SOCIAL_PAID_GROWTH_EXECUTION_ENABLED=false'
+              echo 'SOCIAL_PAID_GROWTH_PAUSED_WRITE_ENABLED=false'
               echo 'META_ADS_ENABLED=true'
               echo 'META_ADS_CLIENT_ID='
               echo 'META_ADS_CLIENT_SECRET='
@@ -116,6 +117,7 @@ jobs:
           set_env SOCIAL_MARKET_INTELLIGENCE_ENABLED true
           set_env SOCIAL_PAID_GROWTH_ENABLED true
           set_env SOCIAL_PAID_GROWTH_EXECUTION_ENABLED false
+          set_env SOCIAL_PAID_GROWTH_PAUSED_WRITE_ENABLED false
           set_env META_ADS_ENABLED true
           set_env SOCIAL_EXPERIMENTS_ENABLED true
           export DOCKER_BUILDKIT=1
