@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\PlanTenantPaidGrowthJob;
+use App\Models\MetaAdsConnection;
 use App\Models\PaidGrowthPlan;
 use App\Models\PaidGrowthRun;
 use App\Models\SocialRevenueIntelligenceRun;
@@ -33,14 +34,41 @@ final class PaidGrowthController extends Controller
             ->latest('id')
             ->first();
 
+        $metaAds = MetaAdsConnection::query()
+            ->where('tenant_id', $tenant->id)
+            ->first();
+
+        $metaCapabilities = is_array($metaAds?->capabilities)
+            ? $metaAds->capabilities
+            : [];
+
         return response()->json([
             'data' => [
                 'enabled' => ($resolved['stages']['paid_growth'] ?? false) === true,
                 'execution_mode' => 'planning_only',
                 'real_money_execution_allowed' => false,
                 'meta_ads_connection' => [
-                    'connected' => false,
-                    'reason' => 'Meta Marketing API connection is not implemented in this checkpoint.',
+                    'configured' => config('social.meta_ads.enabled') === true
+                        && filled(config('social.meta_ads.client_id'))
+                        && filled(config('social.meta_ads.client_secret')),
+                    'connected' => $metaAds !== null
+                        && is_string($metaAds->access_token)
+                        && trim($metaAds->access_token) !== '',
+                    'status' => $metaAds?->status ?? 'disconnected',
+                    'selected_ad_account' => $metaAds?->selected_ad_account_id ? [
+                        'id' => $metaAds->selected_ad_account_id,
+                        'name' => $metaAds->selected_ad_account_name,
+                        'currency' => $metaAds->selected_ad_account_currency,
+                        'timezone_name' => $metaAds->selected_ad_account_timezone,
+                    ] : null,
+                    'required_permissions_ready' => (
+                        $metaCapabilities['required_permissions_ready'] ?? false
+                    ) === true,
+                    'execution_allowed' => false,
+                    'reason' => $metaAds === null
+                        ? 'Connect Meta Ads to verify ad-account access. Paid execution is still disabled.'
+                        : ($metaAds->last_error
+                            ?: 'Connection verified for planning. Paid execution is still disabled.'),
                 ],
                 'model' => (string) config(
                     'social.openai.paid_growth.model',
