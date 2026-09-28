@@ -1,0 +1,189 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Jobs\ExecutePaidGrowthMetaPausedJob;
+use App\Models\PaidGrowthExecutionPackage;
+use App\Models\PaidGrowthMetaExecution;
+use App\Models\Tenant;
+use App\Services\Social\ExecutePaidGrowthMetaPaused;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class PaidGrowthMetaExecutionController extends Controller
+{
+    public function index(Tenant $tenant): JsonResponse
+    {
+        $executions = PaidGrowthMetaExecution::query()
+            ->where('tenant_id', $tenant->id)
+            ->with([
+                'package:id,uuid,paid_growth_ad_draft_id,status,version,approved_at',
+                'createdBy:id,name',
+            ])
+            ->latest('id')
+            ->limit(100)
+            ->get();
+
+        return response()->json([
+            'data' => [
+                'execution_enabled' => config(
+                    'social.openai.paid_growth.execution_enabled',
+                ) === true,
+                'paused_write_enabled' => config(
+                    'social.openai.paid_growth.paused_write_enabled',
+                ) === true,
+                'activation_allowed' => false,
+                'real_money_activation_allowed' => false,
+                'executions' => $executions->map(
+                    fn (PaidGrowthMetaExecution $execution): array =>
+                        $this->row($execution),
+                )->values()->all(),
+            ],
+        ]);
+    }
+
+    public function store(
+        Request $request,
+        Tenant $tenant,
+        PaidGrowthExecutionPackage $package,
+        ExecutePaidGrowthMetaPaused $executor,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+        $this->ensureTenantPackage($tenant, $package);
+
+        abort_unless(
+            config('social.openai.paid_growth.execution_enabled') === true
+                && config(
+                    'social.openai.paid_growth.paused_write_enabled',
+                ) === true,
+            422,
+            'Meta PAUSED execution is disabled by server safety switches.',
+        );
+
+        abort_unless(
+            $package->status === 'approved'
+                && $package->approved_at !== null
+                && ($package->readiness['execution_package_approved'] ?? false) === true,
+            422,
+            'Approve the final execution package before creating PAUSED Meta objects.',
+        );
+
+        abort_if(
+            $package->expires_at?->isPast() === true,
+            422,
+            'This execution package expired. Build and approve a fresh version first.',
+        );
+
+        $running = PaidGrowthMetaExecution::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('paid_growth_execution_package_id', $package->id)
+            ->whereIn('status', ['queued', 'running'])
+            ->latest('id')
+            ->first();
+
+        if ($running) {
+            return response()->json([
+                'data' => $this->row($running),
+            ], 202);
+        }
+
+        $execution = PaidGrowthMetaExecution::query()->create([
+            'tenant_id' => $tenant->id,
+            'paid_growth_execution_package_id' => $package->id,
+            'created_by_user_id' => $request->user()->id,
+            'status' => 'queued',
+            'mode' => 'paused_create',
+            'graph_version' => $package->graph_version,
+            'ad_account_id' => $package->ad_account_id,
+            'package_snapshot_hash' => $executor->snapshotHash($package),
+            'safety_snapshot' => [
+                'requested_by_user_id' => $request->user()->id,
+                'execution_package_approved' => true,
+                'server_execution_switch' => true,
+                'server_paused_write_switch' => true,
+                'single_image_v1_only' => true,
+                'validate_only_before_each_create' => true,
+                'all_delivery_objects_must_start_paused' => true,
+                'rollback_on_partial_failure' => true,
+                'activation_endpoint_exists' => false,
+                'activation_allowed' => false,
+                'real_money_activation_allowed' => false,
+            ],
+        ]);
+
+        ExecutePaidGrowthMetaPausedJob::dispatch(
+            (int) $tenant->id,
+            (int) $package->id,
+            (int) $execution->id,
+        );
+
+        return response()->json([
+            'data' => $this->row($execution),
+        ], 202);
+    }
+
+    /** @return array<string,mixed> */
+    private function row(PaidGrowthMetaExecution $execution): array
+    {
+        $execution->loadMissing([
+            'package:id,uuid,paid_growth_ad_draft_id,status,version,approved_at',
+            'createdBy:id,name',
+        ]);
+
+        return [
+            'id' => $execution->id,
+            'uuid' => $execution->uuid,
+            'status' => $execution->status,
+            'mode' => $execution->mode,
+            'package_id' => $execution->paid_growth_execution_package_id,
+            'package_uuid' => $execution->package?->uuid,
+            'graph_version' => $execution->graph_version,
+            'ad_account_id' => $execution->ad_account_id,
+            'source_asset_id' => $execution->source_asset_id,
+            'image_hash' => $execution->image_hash,
+            'campaign_id' => $execution->campaign_id,
+            'adset_id' => $execution->adset_id,
+            'creative_id' => $execution->creative_id,
+            'ad_id' => $execution->ad_id,
+            'preflight' => $execution->preflight ?? [],
+            'responses' => $execution->responses ?? [],
+            'rollback' => $execution->rollback ?? [],
+            'safety_snapshot' => $execution->safety_snapshot ?? [],
+            'error' => $execution->error,
+            'created_by' => $execution->createdBy ? [
+                'id' => $execution->createdBy->id,
+                'name' => $execution->createdBy->name,
+            ] : null,
+            'started_at' => $execution->started_at?->toIso8601String(),
+            'completed_at' => $execution->completed_at?->toIso8601String(),
+            'created_at' => $execution->created_at?->toIso8601String(),
+        ];
+    }
+
+    private function ensureTenantPackage(
+        Tenant $tenant,
+        PaidGrowthExecutionPackage $package,
+    ): void {
+        abort_unless(
+            (int) $package->tenant_id === (int) $tenant->id,
+            404,
+        );
+    }
+
+    private function ensureCanManage(
+        Request $request,
+        Tenant $tenant,
+    ): void {
+        $membership = $request->user()
+            ->tenants()
+            ->whereKey($tenant->id)
+            ->first();
+
+        abort_unless(
+            in_array($membership?->pivot?->role, ['owner', 'admin'], true),
+            403,
+        );
+    }
+}
