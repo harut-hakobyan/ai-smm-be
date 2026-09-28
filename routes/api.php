@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\ManualContentController;
 use App\Http\Controllers\Api\V1\MarketIntelligenceController;
 use App\Http\Controllers\Api\V1\MetaAdsConnectionController;
 use App\Http\Controllers\Api\V1\PaidGrowthController;
+use App\Http\Controllers\Api\V1\PaidGrowthAdDraftController;
 use App\Http\Controllers\Api\V1\ManychatWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
@@ -98,6 +99,19 @@ Route::prefix('v1')->group(function (): void {
             Route::get('paid-growth', [PaidGrowthController::class, 'show']);
             Route::post('paid-growth/plan', [PaidGrowthController::class, 'plan'])
                 ->middleware('throttle:2,1');
+            Route::get('paid-growth/ad-drafts', [PaidGrowthAdDraftController::class, 'index']);
+            Route::post(
+                'paid-growth/items/{planItem}/ad-draft',
+                [PaidGrowthAdDraftController::class, 'store'],
+            )->middleware('throttle:10,1');
+            Route::post(
+                'paid-growth/ad-drafts/{draft}/approve',
+                [PaidGrowthAdDraftController::class, 'approve'],
+            )->middleware('throttle:20,1');
+            Route::post(
+                'paid-growth/ad-drafts/{draft}/reject',
+                [PaidGrowthAdDraftController::class, 'reject'],
+            )->middleware('throttle:20,1');
 
             Route::get('meta-ads', [MetaAdsConnectionController::class, 'show']);
             Route::post('meta-ads/connect', [MetaAdsConnectionController::class, 'connect'])
