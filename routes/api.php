@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\MetaAdsConnectionController;
 use App\Http\Controllers\Api\V1\MetaAdsAssetController;
 use App\Http\Controllers\Api\V1\PaidGrowthController;
 use App\Http\Controllers\Api\V1\PaidGrowthAdDraftController;
+use App\Http\Controllers\Api\V1\PaidGrowthExecutionPackageController;
 use App\Http\Controllers\Api\V1\ManychatWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
@@ -112,6 +113,22 @@ Route::prefix('v1')->group(function (): void {
             Route::post(
                 'paid-growth/ad-drafts/{draft}/reject',
                 [PaidGrowthAdDraftController::class, 'reject'],
+            )->middleware('throttle:20,1');
+            Route::get(
+                'paid-growth/execution-packages',
+                [PaidGrowthExecutionPackageController::class, 'index'],
+            );
+            Route::post(
+                'paid-growth/ad-drafts/{draft}/execution-package',
+                [PaidGrowthExecutionPackageController::class, 'store'],
+            )->middleware('throttle:5,1');
+            Route::post(
+                'paid-growth/execution-packages/{package}/approve',
+                [PaidGrowthExecutionPackageController::class, 'approve'],
+            )->middleware('throttle:20,1');
+            Route::post(
+                'paid-growth/execution-packages/{package}/reject',
+                [PaidGrowthExecutionPackageController::class, 'reject'],
             )->middleware('throttle:20,1');
 
             Route::get('meta-ads', [MetaAdsConnectionController::class, 'show']);
