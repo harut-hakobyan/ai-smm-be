@@ -38,6 +38,7 @@ final class PlanTenantPaidGrowth
         Tenant $tenant,
         array $request = [],
         string $trigger = 'manual',
+        ?PaidGrowthRun $existingRun = null,
     ): PaidGrowthPlan {
         $revenueRun = SocialRevenueIntelligenceRun::query()
             ->where('tenant_id', $tenant->id)
@@ -96,7 +97,8 @@ final class PlanTenantPaidGrowth
         $market = $this->market->build($tenant);
         $sales = $this->salesAttribution->build($tenant, 180);
 
-        $run = PaidGrowthRun::query()->create([
+        $run = $existingRun ?? new PaidGrowthRun();
+        $run->forceFill([
             'tenant_id' => $tenant->id,
             'social_revenue_intelligence_run_id' => $revenueRun->id,
             'market_intelligence_run_id' => $marketRun?->id,
@@ -122,8 +124,10 @@ final class PlanTenantPaidGrowth
                 'sales_measurement_readiness' => $sales['measurement_readiness'] ?? [],
                 'market_ready' => $market['ready'] ?? false,
             ],
+            'error' => null,
             'started_at' => now(),
-        ]);
+            'completed_at' => null,
+        ])->save();
 
         try {
             $decoded = $this->openai->generate(
