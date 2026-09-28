@@ -89,6 +89,57 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_completed_package_cannot_create_duplicate_meta_objects(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Duplicate Meta', 'duplicate-meta');
+
+        PaidGrowthMetaExecution::query()->create([
+            'tenant_id' => $tenant->id,
+            'paid_growth_execution_package_id' => $package->id,
+            'created_by_user_id' => $user->id,
+            'status' => 'completed',
+            'mode' => 'paused_create',
+            'graph_version' => 'v24.0',
+            'ad_account_id' => 'act_123',
+            'package_snapshot_hash' => app(
+                ExecutePaidGrowthMetaPaused::class,
+            )->snapshotHash($package),
+            'campaign_id' => 'camp-existing',
+            'adset_id' => 'adset-existing',
+            'creative_id' => 'creative-existing',
+            'ad_id' => 'ad-existing',
+            'safety_snapshot' => [
+                'activation_allowed' => false,
+                'real_money_activation_allowed' => false,
+            ],
+            'started_at' => now()->subMinute(),
+            'completed_at' => now(),
+        ]);
+
+        Queue::fake();
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/execution-packages/'.$package->id
+                .'/create-paused-meta',
+            )
+            ->assertStatus(409)
+            ->assertJsonPath(
+                'message',
+                'This immutable execution package already created PAUSED Meta objects. Build and approve a new package version before another remote creation.',
+            );
+
+        Queue::assertNothingPushed();
+        $this->assertSame(
+            1,
+            PaidGrowthMetaExecution::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('paid_growth_execution_package_id', $package->id)
+                ->count(),
+        );
+    }
+
     public function test_server_kill_switch_blocks_meta_write_queueing(): void
     {
         [$user, $tenant, $package] = $this->fixture('Switch Meta', 'switch-meta');
