@@ -1,0 +1,56 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+final class MetaAdsConnection extends Model
+{
+    protected $fillable = [
+        'tenant_id',
+        'status',
+        'meta_user_id',
+        'meta_user_name',
+        'access_token',
+        'token_type',
+        'token_expires_at',
+        'requested_scopes',
+        'permissions',
+        'available_ad_accounts',
+        'selected_ad_account_id',
+        'selected_ad_account_name',
+        'selected_ad_account_currency',
+        'selected_ad_account_timezone',
+        'selected_ad_account_status',
+        'capabilities',
+        'diagnostics',
+        'last_error',
+        'connected_at',
+        'last_verified_at',
+    ];
+
+    protected $hidden = ['access_token'];
+
+    protected function casts(): array
+    {
+        return [
+            'access_token' => 'encrypted',
+            'token_expires_at' => 'immutable_datetime',
+            'requested_scopes' => 'array',
+            'permissions' => 'array',
+            'available_ad_accounts' => 'array',
+            'selected_ad_account_status' => 'integer',
+            'capabilities' => 'array',
+            'diagnostics' => 'array',
+            'connected_at' => 'immutable_datetime',
+            'last_verified_at' => 'immutable_datetime',
+        ];
+    }
+
+    public function tenant(): BelongsTo
+    {
+        return $this->belongsTo(Tenant::class);
+    }
+}
