@@ -55,6 +55,12 @@ final class TenantSettingsController extends Controller
                 'integer',
                 'in:3,6,12,24',
             ],
+            'website_auto_sync' => ['sometimes', 'boolean'],
+            'website_sync_interval_hours' => [
+                'sometimes',
+                'integer',
+                'in:3,6,12,24,48,72,168',
+            ],
             'conversation_intelligence_enabled' => ['sometimes', 'boolean'],
             'instagram_sales_pipeline_enabled' => ['sometimes', 'boolean'],
             'reply_drafts_enabled' => ['sometimes', 'boolean'],
