@@ -156,6 +156,15 @@ final class PaidGrowthMetaExecutionController extends Controller
         $this->ensureCanManage($request, $tenant);
         $this->ensureTenantExecution($tenant, $execution);
 
+        abort_unless(
+            config(
+                'social.openai.paid_growth.paused_safety_monitor_enabled',
+                true,
+            ) === true,
+            422,
+            'Meta PAUSED safety monitor is disabled.',
+        );
+
         $execution = $monitor->sync($tenant, $execution);
 
         return response()->json([
