@@ -217,6 +217,7 @@ final class PaidGrowthAdDraftController extends Controller
             'budget_guardrail_ready',
             'commercial_audience_only',
             'audience_capability_ready',
+            'creative_actor_ready',
             'destination_capability_ready',
             'human_approval',
         ] as $key) {
