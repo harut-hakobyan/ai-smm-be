@@ -18,7 +18,7 @@ final class ImportWebsiteKnowledgeCandidates
     private const MAX_CONTENT = 5000;
 
     /** @return array<string,mixed> */
-    public function import(Tenant $tenant, User $user): array
+    public function import(Tenant $tenant, ?User $user = null): array
     {
         $profile = $tenant->businessProfile()->first();
         $website = is_string($profile?->website) ? trim($profile->website) : '';
@@ -78,7 +78,7 @@ final class ImportWebsiteKnowledgeCandidates
                     'source_url' => $url,
                     'active' => false,
                     'verified_at' => null,
-                    'updated_by_user_id' => $user->id,
+                    'updated_by_user_id' => $user?->id,
                 ];
 
                 if ($existing) {
@@ -88,7 +88,7 @@ final class ImportWebsiteKnowledgeCandidates
                     BusinessKnowledgeItem::query()->create([
                         'tenant_id' => $tenant->id,
                         ...$values,
-                        'created_by_user_id' => $user->id,
+                        'created_by_user_id' => $user?->id,
                     ]);
                     $created++;
                 }
