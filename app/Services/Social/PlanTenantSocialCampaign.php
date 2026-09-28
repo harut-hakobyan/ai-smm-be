@@ -95,6 +95,7 @@ final class PlanTenantSocialCampaign
                 'execution_capabilities' => $execution,
                 'seasonality_intelligence' => $context['seasonality_intelligence'] ?? [],
                 'trend_intelligence' => $context['trend_intelligence'] ?? [],
+                'market_intelligence' => $context['market_intelligence'] ?? [],
                 'conversation_intelligence' => $context['conversation_intelligence'] ?? [],
                 'recent_content' => $context['recent_content'] ?? [],
                 'campaign_constraints' => [
@@ -180,6 +181,7 @@ final class PlanTenantSocialCampaign
                     'execution_capabilities' => $execution,
                     'seasonality_intelligence' => $this->compact($context['seasonality_intelligence'] ?? []),
                     'trend_intelligence' => $this->compact($context['trend_intelligence'] ?? []),
+                    'market_intelligence' => $this->compact($context['market_intelligence'] ?? []),
                     'conversation_intelligence' => $this->compact($context['conversation_intelligence'] ?? []),
                     'planned_at' => now()->toIso8601String(),
                 ],
@@ -382,6 +384,7 @@ Requirements:
 - If Reel intelligence is ready, use only medium/high-confidence Reel patterns to decide when a Reel is justified and what structural direction it should have. Do not force Reels merely for variety.
 - Use medium/high-confidence seasonality patterns to improve timing and framing. Calendar context alone never proves weather, events, availability or operations.
 - Use only medium/high-confidence fresh trend signals for strategic inspiration. External trend evidence must never become a public factual claim unless independently present in business knowledge.
+- Use market_intelligence to preserve commercially relevant external demand, timing and broad audience hypotheses selected by Revenue Intelligence/Director. Treat ad_ready opportunities as stronger evidence than exploratory gaps, but never convert external evidence into an unsupported tenant product, offer, price, stock or delivery claim.
 - Actively avoid high-fatigue themes/angles unless there is a materially different treatment.
 - Use recurring conversation questions as content opportunities when appropriate, without exposing individual message text or identity.
 - Respect the tenant's real languages.
@@ -437,6 +440,27 @@ PROMPT;
                     : [],
                 0,
                 4,
+            ),
+            'reliable_signals' => array_slice(
+                is_array($value['reliable_signals'] ?? null)
+                    ? $value['reliable_signals']
+                    : [],
+                0,
+                6,
+            ),
+            'ad_ready_opportunities' => array_slice(
+                is_array($value['ad_ready_opportunities'] ?? null)
+                    ? $value['ad_ready_opportunities']
+                    : [],
+                0,
+                5,
+            ),
+            'exploratory_opportunities' => array_slice(
+                is_array($value['exploratory_opportunities'] ?? null)
+                    ? $value['exploratory_opportunities']
+                    : [],
+                0,
+                3,
             ),
             'calendar' => $value['calendar'] ?? null,
             'repeated_pillars' => $value['repeated_pillars'] ?? null,

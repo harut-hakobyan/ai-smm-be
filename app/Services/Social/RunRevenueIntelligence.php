@@ -102,6 +102,7 @@ final class RunRevenueIntelligence
             'sales_attribution' => $context['sales_attribution'] ?? [],
             'seasonality_intelligence' => $context['seasonality_intelligence'] ?? [],
             'trend_intelligence' => $context['trend_intelligence'] ?? [],
+            'market_intelligence' => $context['market_intelligence'] ?? [],
             'experiment_intelligence' => $context['experiment_intelligence'] ?? [],
             'source_media_inventory' => $context['source_media_inventory'] ?? [],
             'execution_capabilities' => $context['execution_capabilities'] ?? [],
@@ -112,6 +113,8 @@ final class RunRevenueIntelligence
                 'qualified_purchase_intent_is_proxy_when_sales_attribution_missing' => true,
                 'engagement_and_reach_are_secondary' => true,
                 'do_not_invent_conversion_or_revenue' => true,
+                'external_market_is_hypothesis_support_not_tenant_fact' => true,
+                'external_opportunity_requires_verified_tenant_product_before_execution' => true,
             ],
         ];
     }

@@ -52,6 +52,32 @@ return [
             ),
             'lookback_days' => (int) env('SOCIAL_TREND_LOOKBACK_DAYS', 14),
         ],
+        'market' => [
+            'enabled' => (bool) env('SOCIAL_MARKET_INTELLIGENCE_ENABLED', false),
+            'model' => env(
+                'SOCIAL_MARKET_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'lookback_days' => (int) env('SOCIAL_MARKET_LOOKBACK_DAYS', 30),
+            'max_sources' => max(10, min(100, (int) env('SOCIAL_MARKET_MAX_SOURCES', 40))),
+            'min_distinct_sources' => max(2, min(10, (int) env('SOCIAL_MARKET_MIN_DISTINCT_SOURCES', 3))),
+        ],
+        'paid_growth' => [
+            'enabled' => (bool) env('SOCIAL_PAID_GROWTH_ENABLED', false),
+            'model' => env(
+                'SOCIAL_PAID_GROWTH_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'execution_enabled' => (bool) env('SOCIAL_PAID_GROWTH_EXECUTION_ENABLED', false),
+            'paused_write_enabled' => (bool) env(
+                'SOCIAL_PAID_GROWTH_PAUSED_WRITE_ENABLED',
+                false,
+            ),
+            'paused_safety_monitor_enabled' => (bool) env(
+                'SOCIAL_PAID_GROWTH_PAUSED_SAFETY_MONITOR_ENABLED',
+                true,
+            ),
+        ],
         'experiments' => [
             'enabled' => (bool) env('SOCIAL_EXPERIMENTS_ENABLED', false),
             'model' => env(
@@ -141,6 +167,24 @@ return [
     'manychat' => [
         'webhook_secret' => env('MANYCHAT_WEBHOOK_SECRET'),
         'tenant_slug' => env('MANYCHAT_TENANT_SLUG'),
+    ],
+    'meta_ads' => [
+        'enabled' => (bool) env('META_ADS_ENABLED', false),
+        'client_id' => env('META_ADS_CLIENT_ID'),
+        'client_secret' => env('META_ADS_CLIENT_SECRET'),
+        'redirect_uri' => env(
+            'META_ADS_REDIRECT_URI',
+            rtrim((string) env('APP_URL', ''), '/').'/api/v1/integrations/meta-ads/callback',
+        ),
+        'graph_base_url' => env('META_ADS_GRAPH_BASE_URL', 'https://graph.facebook.com'),
+        'graph_version' => env('META_ADS_GRAPH_VERSION', 'v24.0'),
+        'scopes' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env(
+                'META_ADS_SCOPES',
+                'ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,instagram_basic',
+            )),
+        ))),
     ],
     'instagram' => [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),

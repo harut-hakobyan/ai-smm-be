@@ -79,6 +79,18 @@ jobs:
               echo
               echo 'SOCIAL_PUBLISH_ENABLED=true'
               echo 'SOCIAL_TREND_INTELLIGENCE_ENABLED=true'
+              echo 'SOCIAL_MARKET_INTELLIGENCE_ENABLED=true'
+              echo 'SOCIAL_PAID_GROWTH_ENABLED=true'
+              echo 'SOCIAL_PAID_GROWTH_EXECUTION_ENABLED=false'
+              echo 'SOCIAL_PAID_GROWTH_PAUSED_WRITE_ENABLED=false'
+              echo 'SOCIAL_PAID_GROWTH_PAUSED_SAFETY_MONITOR_ENABLED=true'
+              echo 'META_ADS_ENABLED=true'
+              echo 'META_ADS_CLIENT_ID='
+              echo 'META_ADS_CLIENT_SECRET='
+              echo 'META_ADS_REDIRECT_URI=https://api.cardismantler.cc/api/v1/integrations/meta-ads/callback'
+              echo 'META_ADS_GRAPH_BASE_URL=https://graph.facebook.com'
+              echo 'META_ADS_GRAPH_VERSION=v24.0'
+              echo 'META_ADS_SCOPES=ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,instagram_basic'
               echo 'SOCIAL_EXPERIMENTS_ENABLED=true'
               echo 'SOCIAL_REPLY_SEND_ENABLED=false'
               echo 'OPENAI_API_KEY='
@@ -103,6 +115,12 @@ jobs:
 
           set_env SOCIAL_PUBLISH_ENABLED true
           set_env SOCIAL_TREND_INTELLIGENCE_ENABLED true
+          set_env SOCIAL_MARKET_INTELLIGENCE_ENABLED true
+          set_env SOCIAL_PAID_GROWTH_ENABLED true
+          set_env SOCIAL_PAID_GROWTH_EXECUTION_ENABLED false
+          set_env SOCIAL_PAID_GROWTH_PAUSED_WRITE_ENABLED false
+          set_env SOCIAL_PAID_GROWTH_PAUSED_SAFETY_MONITOR_ENABLED true
+          set_env META_ADS_ENABLED true
           set_env SOCIAL_EXPERIMENTS_ENABLED true
           export DOCKER_BUILDKIT=1
           docker compose -f docker-compose.production.yml build app

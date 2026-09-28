@@ -25,6 +25,7 @@ final class BuildTenantSmmBriefing
         private readonly BuildTenantPublicationPerformanceIntelligence $publicationPerformance,
         private readonly BuildTenantSeasonalityIntelligence $seasonality,
         private readonly BuildTenantTrendIntelligence $trendIntelligence,
+        private readonly BuildTenantMarketIntelligence $marketIntelligence,
         private readonly BuildTenantScheduleIntelligence $scheduleIntelligence,
         private readonly BuildTenantAgentHealth $agentHealth,
         private readonly BuildSalesAttributionIntelligence $salesAttribution,
@@ -294,6 +295,7 @@ final class BuildTenantSmmBriefing
                 'enabled' => false,
                 'reason' => 'Trend Intelligence is disabled for this tenant.',
             ];
+        $marketIntelligence = $this->marketIntelligence->build($tenant);
         $scheduleIntelligence = $this->scheduleIntelligence->build($tenant, max(60, $days));
         $agentHealth = $this->agentHealth->build($tenant, 30);
 
@@ -560,6 +562,7 @@ final class BuildTenantSmmBriefing
             ],
             'seasonality_intelligence' => $seasonalityIntelligence,
             'trend_intelligence' => $trendIntelligence,
+            'market_intelligence' => $marketIntelligence,
             'schedule_intelligence' => $scheduleIntelligence,
             'experiment_intelligence' => $experimentIntelligence,
             'agent_health' => $agentHealth,
@@ -585,6 +588,7 @@ final class BuildTenantSmmBriefing
                 'decision_policy' => 'Prefer verified commercial outcomes when available, then medium/high-confidence purchase-intent and tenant performance evidence; use low-confidence signals only for exploration; actively diversify high-fatigue concepts.',
                 'media_seasonality_rule' => 'Use asset seasonal_fit and occasion_fit together with seasonality_intelligence calendar timing. Treat them as creative suitability signals, never as proof of current events, weather, stock, offers or demand.',
                 'media_domain_rule' => 'Use tenant-specific business_entities and business_attributes to understand real source media. These are visual recognition hints with confidence, not verified inventory, availability, exact identity or business facts.',
+                'external_market_rule' => 'Market Intelligence is current public evidence and hypothesis support, never tenant factual authority. Only verified Business Knowledge can establish what the tenant actually sells, offers, stocks, prices or promises.',
             ],
         ];
     }

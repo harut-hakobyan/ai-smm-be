@@ -129,6 +129,16 @@ final class ResolveTenantSmmCapabilities
                 $openAiConfigured
                     && config('social.openai.trends.enabled') === true,
             ),
+            'market_intelligence' => $agentEnabled(
+                'market_intelligence',
+                $openAiConfigured
+                    && config('social.openai.market.enabled') === true,
+            ),
+            'paid_growth' => $agentEnabled(
+                'paid_growth',
+                $openAiConfigured
+                    && config('social.openai.paid_growth.enabled') === true,
+            ),
             'reel_intelligence' => $agentEnabled(
                 'reel_intelligence',
                 $openAiConfigured

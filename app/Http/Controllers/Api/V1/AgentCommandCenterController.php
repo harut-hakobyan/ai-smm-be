@@ -20,6 +20,7 @@ final class AgentCommandCenterController extends Controller
     private const AGENTS = [
         ['key' => 'instagram_sync', 'label' => 'Instagram Sync', 'stage' => 'instagram_sync'],
         ['key' => 'trend_intelligence', 'label' => 'Trend Intelligence', 'stage' => 'trend_intelligence'],
+        ['key' => 'market_intelligence', 'label' => 'Market Intelligence', 'stage' => 'market_intelligence'],
         ['key' => 'learning', 'label' => 'Learning', 'stage' => 'learning'],
         ['key' => 'revenue_intelligence', 'label' => 'Revenue Intelligence', 'stage' => 'revenue_intelligence'],
         ['key' => 'director', 'label' => 'SMM Director', 'stage' => 'director'],
@@ -405,6 +406,7 @@ final class AgentCommandCenterController extends Controller
     {
         return match ($key) {
             'trend_intelligence' => 'Finds and packages fresh, relevant market and trend signals for planning.',
+            'market_intelligence' => 'Researches current external demand, competition, timing, market gaps and broad buyer hypotheses from auditable public web evidence.',
             'revenue_intelligence' => 'Ranks tenant-specific commercial opportunities for orders and revenue using market signals, tenant performance, seasonality, and execution readiness.',
             'director' => 'Chooses the execution strategy from Revenue Intelligence, business context, trends, and learning.',
             'creator' => 'Creates tenant-grounded content drafts from the active strategy.',

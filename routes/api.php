@@ -17,6 +17,13 @@ use App\Http\Controllers\Api\V1\InstagramPublishAssetController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\ManualContentController;
+use App\Http\Controllers\Api\V1\MarketIntelligenceController;
+use App\Http\Controllers\Api\V1\MetaAdsConnectionController;
+use App\Http\Controllers\Api\V1\MetaAdsAssetController;
+use App\Http\Controllers\Api\V1\PaidGrowthController;
+use App\Http\Controllers\Api\V1\PaidGrowthAdDraftController;
+use App\Http\Controllers\Api\V1\PaidGrowthExecutionPackageController;
+use App\Http\Controllers\Api\V1\PaidGrowthMetaExecutionController;
 use App\Http\Controllers\Api\V1\ManychatWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
@@ -43,6 +50,8 @@ Route::prefix('v1')->group(function (): void {
 
     Route::get('integrations/instagram/callback', [InstagramOAuthController::class, 'callback'])
         ->name('instagram.oauth.callback');
+    Route::get('integrations/meta-ads/callback', [MetaAdsConnectionController::class, 'callback'])
+        ->name('meta-ads.oauth.callback');
 
     Route::get('publish-assets/{publication}/{asset}', [InstagramPublishAssetController::class, 'show'])
         ->middleware('signed:relative')
@@ -87,6 +96,72 @@ Route::prefix('v1')->group(function (): void {
             Route::get('trend-intelligence', [TrendIntelligenceController::class, 'show']);
             Route::post('trend-intelligence/refresh', [TrendIntelligenceController::class, 'refresh'])
                 ->middleware('throttle:4,1');
+            Route::get('market-intelligence', [MarketIntelligenceController::class, 'show']);
+            Route::post('market-intelligence/refresh', [MarketIntelligenceController::class, 'refresh'])
+                ->middleware('throttle:2,1');
+            Route::get('paid-growth', [PaidGrowthController::class, 'show']);
+            Route::post('paid-growth/plan', [PaidGrowthController::class, 'plan'])
+                ->middleware('throttle:2,1');
+            Route::get('paid-growth/ad-drafts', [PaidGrowthAdDraftController::class, 'index']);
+            Route::post(
+                'paid-growth/items/{planItem}/ad-draft',
+                [PaidGrowthAdDraftController::class, 'store'],
+            )->middleware('throttle:10,1');
+            Route::post(
+                'paid-growth/ad-drafts/{draft}/approve',
+                [PaidGrowthAdDraftController::class, 'approve'],
+            )->middleware('throttle:20,1');
+            Route::post(
+                'paid-growth/ad-drafts/{draft}/reject',
+                [PaidGrowthAdDraftController::class, 'reject'],
+            )->middleware('throttle:20,1');
+            Route::get(
+                'paid-growth/execution-packages',
+                [PaidGrowthExecutionPackageController::class, 'index'],
+            );
+            Route::post(
+                'paid-growth/ad-drafts/{draft}/execution-package',
+                [PaidGrowthExecutionPackageController::class, 'store'],
+            )->middleware('throttle:5,1');
+            Route::post(
+                'paid-growth/execution-packages/{package}/approve',
+                [PaidGrowthExecutionPackageController::class, 'approve'],
+            )->middleware('throttle:20,1');
+            Route::post(
+                'paid-growth/execution-packages/{package}/reject',
+                [PaidGrowthExecutionPackageController::class, 'reject'],
+            )->middleware('throttle:20,1');
+            Route::get(
+                'paid-growth/meta-executions',
+                [PaidGrowthMetaExecutionController::class, 'index'],
+            );
+            Route::post(
+                'paid-growth/execution-packages/{package}/create-paused-meta',
+                [PaidGrowthMetaExecutionController::class, 'store'],
+            )->middleware('throttle:2,1');
+            Route::post(
+                'paid-growth/meta-executions/{execution}/sync',
+                [PaidGrowthMetaExecutionController::class, 'sync'],
+            )->middleware('throttle:20,1');
+            Route::delete(
+                'paid-growth/meta-executions/{execution}/remote',
+                [PaidGrowthMetaExecutionController::class, 'emergencyDelete'],
+            )->middleware('throttle:5,1');
+
+            Route::get('meta-ads', [MetaAdsConnectionController::class, 'show']);
+            Route::post('meta-ads/connect', [MetaAdsConnectionController::class, 'connect'])
+                ->middleware('throttle:5,1');
+            Route::post('meta-ads/select-account', [MetaAdsConnectionController::class, 'selectAccount'])
+                ->middleware('throttle:10,1');
+            Route::post('meta-ads/verify', [MetaAdsConnectionController::class, 'verify'])
+                ->middleware('throttle:5,1');
+            Route::post('meta-ads/assets/refresh', [MetaAdsAssetController::class, 'refresh'])
+                ->middleware('throttle:5,1');
+            Route::post('meta-ads/assets/select-page', [MetaAdsAssetController::class, 'selectPage'])
+                ->middleware('throttle:10,1');
+            Route::post('meta-ads/assets/select-pixel', [MetaAdsAssetController::class, 'selectPixel'])
+                ->middleware('throttle:10,1');
+            Route::delete('meta-ads', [MetaAdsConnectionController::class, 'destroy']);
 
             Route::get('agent-command-center', [AgentCommandCenterController::class, 'show']);
             Route::get('autopilot', [AutopilotController::class, 'show']);

@@ -55,6 +55,15 @@ final class TenantSettingsController extends Controller
                 'integer',
                 'in:3,6,12,24',
             ],
+            'market_auto_refresh' => ['sometimes', 'boolean'],
+            'market_refresh_interval_hours' => [
+                'sometimes',
+                'integer',
+                'in:6,12,24,48,72,168',
+            ],
+            'market_country' => ['sometimes', 'nullable', 'string', 'size:2'],
+            'market_region' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'market_city' => ['sometimes', 'nullable', 'string', 'max:120'],
             'website_auto_sync' => ['sometimes', 'boolean'],
             'website_sync_interval_hours' => [
                 'sometimes',
@@ -71,6 +80,11 @@ final class TenantSettingsController extends Controller
             'agent_overrides' => ['sometimes', 'array'],
             'agent_overrides.*' => ['boolean'],
         ]);
+
+        if (array_key_exists('market_country', $validated)
+            && is_string($validated['market_country'])) {
+            $validated['market_country'] = strtoupper(trim($validated['market_country']));
+        }
 
         if (array_key_exists('allow_ai_images', $validated)
             && $validated['allow_ai_images'] === false) {

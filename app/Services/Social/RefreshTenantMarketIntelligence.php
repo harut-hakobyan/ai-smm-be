@@ -1,0 +1,801 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services\Social;
+
+use App\Models\BusinessKnowledgeItem;
+use App\Models\MarketIntelligenceRun;
+use App\Models\MarketIntelligenceSignal;
+use App\Models\MarketOpportunity;
+use App\Models\MarketSourceEvidence;
+use App\Models\SocialSourceAsset;
+use App\Models\Tenant;
+use App\Services\OpenAI\OpenAiWebSearchStructuredResponsesClient;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
+
+final class RefreshTenantMarketIntelligence
+{
+    public function __construct(
+        private readonly OpenAiWebSearchStructuredResponsesClient $openai,
+    ) {}
+
+    /** @return array<string,mixed> */
+    public function refresh(Tenant $tenant, string $trigger = 'manual'): array
+    {
+        $profile = $tenant->businessProfile()->first();
+
+        if (! $profile) {
+            return [
+                'status' => 'no_business_profile',
+                'sources' => 0,
+                'signals' => 0,
+                'opportunities' => 0,
+            ];
+        }
+
+        $settings = $tenant->settings()->firstOrCreate(
+            ['tenant_id' => $tenant->id],
+            [],
+        );
+
+        $knowledge = BusinessKnowledgeItem::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('active', true)
+            ->whereNotNull('verified_at')
+            ->whereIn('kind', ['product', 'service', 'offer', 'fact', 'faq'])
+            ->latest('verified_at')
+            ->limit(80)
+            ->get();
+
+        $verifiedProducts = $knowledge
+            ->whereIn('kind', ['product', 'service'])
+            ->map(static fn (BusinessKnowledgeItem $item): array => [
+                'id' => $item->id,
+                'kind' => $item->kind,
+                'title' => trim((string) $item->title),
+                'content' => Str::limit(trim((string) $item->content), 700, ''),
+                'language' => $item->language,
+            ])
+            ->filter(static fn (array $item): bool => $item['title'] !== '')
+            ->values()
+            ->all();
+
+        $otherKnowledge = $knowledge
+            ->whereNotIn('kind', ['product', 'service'])
+            ->map(static fn (BusinessKnowledgeItem $item): array => [
+                'kind' => $item->kind,
+                'title' => trim((string) $item->title),
+                'content' => Str::limit(trim((string) $item->content), 500, ''),
+                'language' => $item->language,
+            ])
+            ->values()
+            ->all();
+
+        $mediaSummary = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->where('ai_enabled', true)
+            ->latest('id')
+            ->limit(80)
+            ->get(['id', 'asset_type', 'title', 'tags', 'metadata'])
+            ->map(static function (SocialSourceAsset $asset): array {
+                $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+
+                return [
+                    'id' => $asset->id,
+                    'asset_type' => $asset->asset_type,
+                    'title' => $asset->title,
+                    'tags' => array_slice(
+                        is_array($asset->tags) ? $asset->tags : [],
+                        0,
+                        12,
+                    ),
+                    'detected_subjects' => array_slice(
+                        is_array($metadata['detected_subjects'] ?? null)
+                            ? $metadata['detected_subjects']
+                            : [],
+                        0,
+                        12,
+                    ),
+                    'product_types' => array_slice(
+                        is_array($metadata['product_types'] ?? null)
+                            ? $metadata['product_types']
+                            : [],
+                        0,
+                        12,
+                    ),
+                ];
+            })
+            ->values()
+            ->all();
+
+        $market = [
+            'country' => $settings->market_country,
+            'region' => $settings->market_region,
+            'city' => $settings->market_city ?: $profile->city,
+        ];
+
+        $run = MarketIntelligenceRun::query()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'running',
+            'trigger' => Str::limit($trigger, 32, ''),
+            'market_country' => $settings->market_country,
+            'market_region' => $settings->market_region,
+            'market_city' => $settings->market_city ?: $profile->city,
+            'industry' => Str::limit((string) $profile->industry, 191, ''),
+            'category' => $this->category($verifiedProducts, (string) $profile->industry),
+            'request' => [
+                'lookback_days' => (int) config('social.openai.market.lookback_days', 30),
+                'market' => $market,
+                'verified_product_count' => count($verifiedProducts),
+                'media_asset_count' => count($mediaSummary),
+            ],
+            'started_at' => now(),
+        ]);
+
+        try {
+            $response = $this->openai->generate(
+                'tenant_external_market_intelligence',
+                $this->schema(),
+                $this->instructions(),
+                [
+                    'analysis_date' => now($tenant->timezone)->toDateString(),
+                    'lookback_days' => (int) config('social.openai.market.lookback_days', 30),
+                    'market' => $market,
+                    'business' => [
+                        'business_name' => $profile->business_name,
+                        'industry' => $profile->industry,
+                        'description' => Str::limit((string) $profile->description, 2500, ''),
+                        'city' => $profile->city,
+                        'languages' => $profile->languages ?? [],
+                        'goals' => $profile->goals ?? [],
+                    ],
+                    'verified_products_and_services' => $verifiedProducts,
+                    'verified_business_context' => $otherKnowledge,
+                    'available_media_summary' => $mediaSummary,
+                    'research_objective' => [
+                        'find_external_demand' => true,
+                        'find_competitor_patterns' => true,
+                        'find_visible_price_and_offer_patterns' => true,
+                        'find_seasonal_and_occasion_demand' => true,
+                        'find_market_gaps' => true,
+                        'find_buyer_segment_hypotheses' => true,
+                        'prioritize_orders_and_revenue' => true,
+                    ],
+                ],
+                (string) config(
+                    'social.openai.market.model',
+                    config('social.openai.director.model', 'gpt-5.6'),
+                ),
+                $market,
+                'medium',
+                7500,
+            );
+
+            return $this->persist(
+                $tenant,
+                $run,
+                $response,
+                $verifiedProducts,
+            );
+        } catch (Throwable $exception) {
+            $message = Str::limit($exception->getMessage(), 4000, '');
+
+            $run->forceFill([
+                'status' => 'failed',
+                'error' => $message,
+                'completed_at' => now(),
+            ])->save();
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param array{data:array<string,mixed>,sources:list<array<string,mixed>>,queries:list<string>} $response
+     * @param list<array<string,mixed>> $verifiedProducts
+     * @return array<string,mixed>
+     */
+    private function persist(
+        Tenant $tenant,
+        MarketIntelligenceRun $run,
+        array $response,
+        array $verifiedProducts,
+    ): array {
+        $data = $response['data'];
+        $sources = array_slice(
+            $response['sources'],
+            0,
+            (int) config('social.openai.market.max_sources', 40),
+        );
+
+        return DB::transaction(function () use (
+            $tenant,
+            $run,
+            $data,
+            $sources,
+            $response,
+            $verifiedProducts,
+        ): array {
+            $sourceMap = [];
+
+            foreach ($sources as $source) {
+                $url = trim((string) ($source['url'] ?? ''));
+                if ($url === '') {
+                    continue;
+                }
+
+                $key = $this->urlKey($url);
+                if ($key === '' || isset($sourceMap[$key])) {
+                    continue;
+                }
+
+                $host = parse_url($url, PHP_URL_HOST);
+                $row = MarketSourceEvidence::query()->create([
+                    'tenant_id' => $tenant->id,
+                    'market_intelligence_run_id' => $run->id,
+                    'source_type' => 'web_search',
+                    'source_name' => is_string($host) ? Str::lower($host) : null,
+                    'source_url' => $url,
+                    'source_hash' => hash('sha256', $key),
+                    'title' => Str::limit(trim((string) ($source['title'] ?? '')), 500, '') ?: null,
+                    'observed_at' => now(),
+                    'metadata' => [
+                        'provider' => 'openai_web_search',
+                        'source_type' => $source['type'] ?? 'web',
+                    ],
+                ]);
+
+                $sourceMap[$key] = $row;
+            }
+
+            $minSources = (int) config('social.openai.market.min_distinct_sources', 3);
+            $signalCount = 0;
+
+            foreach ((array) ($data['signals'] ?? []) as $candidate) {
+                if (! is_array($candidate)) {
+                    continue;
+                }
+
+                $evidenceRows = $this->evidenceRows(
+                    (array) ($candidate['evidence_urls'] ?? []),
+                    $sourceMap,
+                );
+
+                if ($this->distinctDomains($evidenceRows) < min(2, $minSources)) {
+                    continue;
+                }
+
+                MarketIntelligenceSignal::query()->create([
+                    'tenant_id' => $tenant->id,
+                    'market_intelligence_run_id' => $run->id,
+                    'signal_type' => $this->enum(
+                        $candidate['signal_type'] ?? null,
+                        [
+                            'demand', 'competitor', 'pricing', 'promotion',
+                            'creative', 'occasion', 'seasonality', 'saturation',
+                            'market_gap', 'audience', 'channel', 'other',
+                        ],
+                        'other',
+                    ),
+                    'subject_key' => Str::limit(
+                        Str::slug((string) ($candidate['subject_key'] ?? ''), '_'),
+                        191,
+                        '',
+                    ) ?: null,
+                    'title' => Str::limit(
+                        trim((string) ($candidate['title'] ?? 'Market signal')),
+                        500,
+                        '',
+                    ),
+                    'direction' => $this->enum(
+                        $candidate['direction'] ?? null,
+                        ['rising', 'stable', 'falling', 'mixed', 'unknown'],
+                        'unknown',
+                    ),
+                    'score' => $this->score($candidate['score'] ?? null),
+                    'confidence' => $this->score($candidate['confidence'] ?? null),
+                    'insight' => Str::limit(
+                        trim((string) ($candidate['insight'] ?? '')),
+                        4000,
+                        '',
+                    ) ?: null,
+                    'evidence_source_ids' => $evidenceRows
+                        ->pluck('id')
+                        ->values()
+                        ->all(),
+                    'metadata' => [
+                        'evidence_urls' => $evidenceRows
+                            ->pluck('source_url')
+                            ->values()
+                            ->all(),
+                    ],
+                    'observed_at' => now(),
+                    'expires_at' => now()->addDays(
+                        max(2, min(
+                            45,
+                            (int) config('social.openai.market.lookback_days', 30),
+                        )),
+                    ),
+                ]);
+
+                $signalCount++;
+            }
+
+            $verifiedTitles = collect($verifiedProducts)
+                ->pluck('title')
+                ->filter()
+                ->map(static fn ($title): string => mb_strtolower(trim((string) $title)))
+                ->values();
+
+            $opportunityCount = 0;
+            $opportunityConfidences = [];
+
+            foreach ((array) ($data['opportunities'] ?? []) as $candidate) {
+                if (! is_array($candidate)) {
+                    continue;
+                }
+
+                $evidenceRows = $this->evidenceRows(
+                    (array) ($candidate['evidence_urls'] ?? []),
+                    $sourceMap,
+                );
+                $distinctDomains = $this->distinctDomains($evidenceRows);
+
+                if ($distinctDomains < $minSources) {
+                    continue;
+                }
+
+                $productName = trim((string) ($candidate['product_name'] ?? ''));
+                $declaredMatch = ($candidate['tenant_product_match'] ?? false) === true;
+                $verifiedMatch = $declaredMatch
+                    && $this->verifiedProductMatch($productName, $verifiedTitles);
+
+                $demand = $this->score($candidate['demand_score'] ?? null) ?? 0.0;
+                $competition = $this->score($candidate['competition_score'] ?? null) ?? 50.0;
+                $productFit = $verifiedMatch
+                    ? ($this->score($candidate['product_fit_score'] ?? null) ?? 0.0)
+                    : min(35.0, $this->score($candidate['product_fit_score'] ?? null) ?? 0.0);
+                $timing = $this->score($candidate['timing_score'] ?? null) ?? 0.0;
+                $confidence = $this->score($candidate['confidence'] ?? null) ?? 0.0;
+                $evidenceQuality = min(
+                    100.0,
+                    30.0 + ($evidenceRows->count() * 8.0) + ($distinctDomains * 10.0),
+                );
+
+                $baseScore =
+                    ($demand * 0.30)
+                    + ($productFit * 0.25)
+                    + ($timing * 0.20)
+                    + ((100.0 - $competition) * 0.15)
+                    + ($evidenceQuality * 0.10);
+
+                $opportunityScore = round(
+                    $baseScore * (0.65 + (($confidence / 100.0) * 0.35)),
+                    2,
+                );
+
+                $adEligible = $verifiedMatch
+                    && $confidence >= 60
+                    && $opportunityScore >= 55;
+
+                MarketOpportunity::query()->create([
+                    'tenant_id' => $tenant->id,
+                    'market_intelligence_run_id' => $run->id,
+                    'status' => 'active',
+                    'opportunity_type' => $this->enum(
+                        $candidate['opportunity_type'] ?? null,
+                        ['sell_now', 'test_existing', 'market_gap', 'watch'],
+                        'watch',
+                    ),
+                    'product_key' => Str::limit(
+                        Str::slug($productName, '_'),
+                        191,
+                        '',
+                    ) ?: null,
+                    'product_name' => Str::limit($productName, 300, '') ?: null,
+                    'commercial_goal' => $this->enum(
+                        $candidate['commercial_goal'] ?? null,
+                        [
+                            'direct_order', 'qualified_dm', 'website_order',
+                            'repeat_order', 'upsell', 'product_discovery',
+                        ],
+                        'product_discovery',
+                    ),
+                    'demand_score' => $demand,
+                    'competition_score' => $competition,
+                    'product_fit_score' => $productFit,
+                    'timing_score' => $timing,
+                    'opportunity_score' => $opportunityScore,
+                    'confidence' => $confidence,
+                    'audience_hypothesis' => Str::limit(
+                        trim((string) ($candidate['audience_hypothesis'] ?? '')),
+                        5000,
+                        '',
+                    ) ?: null,
+                    'offer_hypothesis' => Str::limit(
+                        trim((string) ($candidate['offer_hypothesis'] ?? '')),
+                        4000,
+                        '',
+                    ) ?: null,
+                    'creative_hypothesis' => Str::limit(
+                        trim((string) ($candidate['creative_hypothesis'] ?? '')),
+                        4000,
+                        '',
+                    ) ?: null,
+                    'recommended_action' => Str::limit(
+                        trim((string) ($candidate['recommended_action'] ?? '')),
+                        4000,
+                        '',
+                    ) ?: null,
+                    'evidence' => $evidenceRows
+                        ->map(static fn (MarketSourceEvidence $row): array => [
+                            'source_id' => $row->id,
+                            'url' => $row->source_url,
+                            'title' => $row->title,
+                            'domain' => $row->source_name,
+                        ])
+                        ->values()
+                        ->all(),
+                    'constraints' => [
+                        'tenant_product_match' => $verifiedMatch,
+                        'declared_tenant_product_match' => $declaredMatch,
+                        'ad_eligible' => $adEligible,
+                        'requires_verified_product' => ! $verifiedMatch,
+                        'requires_real_media' => true,
+                        'do_not_invent_price_offer_stock_or_delivery' => true,
+                        'product_match_basis' => Str::limit(
+                            trim((string) ($candidate['product_match_basis'] ?? '')),
+                            1200,
+                            '',
+                        ),
+                    ],
+                    'valid_until' => now()->addDays(
+                        max(2, min(
+                            30,
+                            (int) ($candidate['valid_for_days'] ?? 14),
+                        )),
+                    ),
+                ]);
+
+                $opportunityCount++;
+                $opportunityConfidences[] = $confidence;
+            }
+
+            $confidence = $opportunityConfidences !== []
+                ? round(array_sum($opportunityConfidences) / count($opportunityConfidences), 2)
+                : null;
+
+            $run->forceFill([
+                'status' => 'completed',
+                'sources_count' => count($sourceMap),
+                'signals_count' => $signalCount,
+                'opportunities_count' => $opportunityCount,
+                'confidence' => $confidence,
+                'summary' => [
+                    'summary' => Str::limit(
+                        trim((string) ($data['summary'] ?? '')),
+                        5000,
+                        '',
+                    ),
+                    'market_state' => $data['market_state'] ?? [],
+                    'data_gaps' => array_slice(
+                        is_array($data['data_gaps'] ?? null)
+                            ? $data['data_gaps']
+                            : [],
+                        0,
+                        12,
+                    ),
+                    'search_queries' => array_slice($response['queries'], 0, 20),
+                    'scoring' => [
+                        'orders_and_revenue_first' => true,
+                        'opportunity_formula' => [
+                            'demand' => 0.30,
+                            'product_fit' => 0.25,
+                            'timing' => 0.20,
+                            'inverse_competition' => 0.15,
+                            'evidence_quality' => 0.10,
+                        ],
+                        'confidence_adjusted' => true,
+                    ],
+                ],
+                'completed_at' => now(),
+            ])->save();
+
+            return [
+                'status' => 'refreshed',
+                'run_id' => $run->id,
+                'run_uuid' => $run->uuid,
+                'sources' => count($sourceMap),
+                'signals' => $signalCount,
+                'opportunities' => $opportunityCount,
+                'confidence' => $confidence,
+            ];
+        });
+    }
+
+    /** @return array<string,mixed> */
+    private function schema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'summary' => ['type' => 'string'],
+                'market_state' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'demand_direction' => [
+                            'type' => 'string',
+                            'enum' => ['rising', 'stable', 'falling', 'mixed', 'unknown'],
+                        ],
+                        'competition_level' => [
+                            'type' => 'string',
+                            'enum' => ['low', 'medium', 'high', 'unknown'],
+                        ],
+                        'commercial_note' => ['type' => 'string'],
+                    ],
+                    'required' => [
+                        'demand_direction',
+                        'competition_level',
+                        'commercial_note',
+                    ],
+                    'additionalProperties' => false,
+                ],
+                'signals' => [
+                    'type' => 'array',
+                    'maxItems' => 16,
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'signal_type' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'demand', 'competitor', 'pricing', 'promotion',
+                                    'creative', 'occasion', 'seasonality', 'saturation',
+                                    'market_gap', 'audience', 'channel', 'other',
+                                ],
+                            ],
+                            'subject_key' => ['type' => 'string'],
+                            'title' => ['type' => 'string'],
+                            'direction' => [
+                                'type' => 'string',
+                                'enum' => ['rising', 'stable', 'falling', 'mixed', 'unknown'],
+                            ],
+                            'score' => [
+                                'type' => 'number',
+                                'minimum' => 0,
+                                'maximum' => 100,
+                            ],
+                            'confidence' => [
+                                'type' => 'number',
+                                'minimum' => 0,
+                                'maximum' => 100,
+                            ],
+                            'insight' => ['type' => 'string'],
+                            'evidence_urls' => [
+                                'type' => 'array',
+                                'minItems' => 2,
+                                'maxItems' => 8,
+                                'items' => ['type' => 'string'],
+                            ],
+                        ],
+                        'required' => [
+                            'signal_type', 'subject_key', 'title', 'direction',
+                            'score', 'confidence', 'insight', 'evidence_urls',
+                        ],
+                        'additionalProperties' => false,
+                    ],
+                ],
+                'opportunities' => [
+                    'type' => 'array',
+                    'maxItems' => 10,
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'opportunity_type' => [
+                                'type' => 'string',
+                                'enum' => ['sell_now', 'test_existing', 'market_gap', 'watch'],
+                            ],
+                            'product_name' => ['type' => 'string'],
+                            'commercial_goal' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'direct_order', 'qualified_dm', 'website_order',
+                                    'repeat_order', 'upsell', 'product_discovery',
+                                ],
+                            ],
+                            'tenant_product_match' => ['type' => 'boolean'],
+                            'product_match_basis' => ['type' => 'string'],
+                            'demand_score' => [
+                                'type' => 'number',
+                                'minimum' => 0,
+                                'maximum' => 100,
+                            ],
+                            'competition_score' => [
+                                'type' => 'number',
+                                'minimum' => 0,
+                                'maximum' => 100,
+                            ],
+                            'product_fit_score' => [
+                                'type' => 'number',
+                                'minimum' => 0,
+                                'maximum' => 100,
+                            ],
+                            'timing_score' => [
+                                'type' => 'number',
+                                'minimum' => 0,
+                                'maximum' => 100,
+                            ],
+                            'confidence' => [
+                                'type' => 'number',
+                                'minimum' => 0,
+                                'maximum' => 100,
+                            ],
+                            'audience_hypothesis' => ['type' => 'string'],
+                            'offer_hypothesis' => ['type' => 'string'],
+                            'creative_hypothesis' => ['type' => 'string'],
+                            'recommended_action' => ['type' => 'string'],
+                            'valid_for_days' => [
+                                'type' => 'integer',
+                                'minimum' => 2,
+                                'maximum' => 30,
+                            ],
+                            'evidence_urls' => [
+                                'type' => 'array',
+                                'minItems' => 2,
+                                'maxItems' => 8,
+                                'items' => ['type' => 'string'],
+                            ],
+                        ],
+                        'required' => [
+                            'opportunity_type', 'product_name', 'commercial_goal',
+                            'tenant_product_match', 'product_match_basis',
+                            'demand_score', 'competition_score', 'product_fit_score',
+                            'timing_score', 'confidence', 'audience_hypothesis',
+                            'offer_hypothesis', 'creative_hypothesis',
+                            'recommended_action', 'valid_for_days', 'evidence_urls',
+                        ],
+                        'additionalProperties' => false,
+                    ],
+                ],
+                'data_gaps' => [
+                    'type' => 'array',
+                    'maxItems' => 12,
+                    'items' => ['type' => 'string'],
+                ],
+            ],
+            'required' => [
+                'summary',
+                'market_state',
+                'signals',
+                'opportunities',
+                'data_gaps',
+            ],
+            'additionalProperties' => false,
+        ];
+    }
+
+    private function instructions(): string
+    {
+        return <<<'PROMPT'
+Act as a senior external market and paid-growth research analyst for one isolated business tenant.
+
+Your purpose is to discover current external commercial opportunities that could increase real orders and revenue. You MUST use web search and ground conclusions in current public evidence.
+
+Research the tenant's configured market, industry, competitors, visible product/price/promotion patterns, seasonal and occasion demand, customer-facing market gaps, public ad/creative patterns when available, and buyer-segment hypotheses.
+
+Hard evidence rules:
+- Search the public web. Do not answer from model memory alone.
+- Every signal and opportunity must cite at least two evidence URLs.
+- Prefer multiple independent domains. A repeated claim copied across sites is not independent evidence.
+- Separate observable facts from inference. Use cautious language for hypotheses.
+- Never claim a competitor's sales, revenue, conversion rate, market share, profitability, or customer demographics unless a credible public source explicitly provides that measurement.
+- Do not infer private customer attributes from public social content.
+- Do not use private data from any other tenant.
+- Do not recommend targeting based on sensitive traits such as race, ethnicity, religion, health, disability, sexual orientation, political beliefs, or similarly sensitive personal characteristics.
+- Public competitor activity is inspiration/evidence, never permission to copy protected creative or branding.
+
+Tenant-grounding rules:
+- verified_products_and_services is the only authority for whether this tenant currently offers a product/service.
+- Set tenant_product_match=true only when product_name clearly matches an item in verified_products_and_services.
+- A market_gap may describe an externally observed product not verified for the tenant, but it must not be presented as ready to advertise.
+- Never invent tenant price, discount, stock, delivery promise, availability, location, guarantee, testimonial, or operational capability.
+- available_media_summary only indicates possible real creative coverage; it does not prove stock.
+- If evidence is weak or conflicting, lower confidence or return no opportunity.
+
+Commercial reasoning:
+- Prioritize probable orders, revenue, repeat orders, qualified purchase conversations and profitable demand over likes/followers.
+- Evaluate demand, competition, product fit and timing separately.
+- Look for both hot categories and under-served gaps.
+- Treat high competition as a cost/risk signal, not proof an opportunity is bad.
+- Audience hypotheses must describe broad commercial segments and observable intent/context, not named people.
+- Offer hypotheses are test ideas only; they must not invent discounts or promises.
+- Creative hypotheses should use the tenant's real products/media and should describe direction rather than copy a competitor.
+- Prefer controlled tests for uncertain opportunities.
+PROMPT;
+    }
+
+    /** @param list<array<string,mixed>> $products */
+    private function category(array $products, string $industry): ?string
+    {
+        $titles = collect($products)
+            ->pluck('title')
+            ->filter()
+            ->take(5)
+            ->implode(', ');
+
+        $value = trim($industry.($titles !== '' ? ': '.$titles : ''));
+
+        return $value !== '' ? Str::limit($value, 191, '') : null;
+    }
+
+    private function score(mixed $value): ?float
+    {
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        return round(max(0.0, min(100.0, (float) $value)), 2);
+    }
+
+    private function enum(mixed $value, array $allowed, string $fallback): string
+    {
+        return is_string($value) && in_array($value, $allowed, true)
+            ? $value
+            : $fallback;
+    }
+
+    /** @param array<string,MarketSourceEvidence> $sourceMap */
+    private function evidenceRows(array $urls, array $sourceMap)
+    {
+        return collect($urls)
+            ->filter(static fn ($url): bool => is_string($url))
+            ->map(fn (string $url): string => $this->urlKey($url))
+            ->filter()
+            ->unique()
+            ->map(fn (string $key) => $sourceMap[$key] ?? null)
+            ->filter()
+            ->values();
+    }
+
+    private function distinctDomains($rows): int
+    {
+        return $rows
+            ->pluck('source_name')
+            ->filter()
+            ->unique()
+            ->count();
+    }
+
+    private function verifiedProductMatch(string $productName, $verifiedTitles): bool
+    {
+        $needle = mb_strtolower(trim($productName));
+        if ($needle === '') {
+            return false;
+        }
+
+        return $verifiedTitles->contains(static function (string $title) use ($needle): bool {
+            return $title === $needle
+                || str_contains($title, $needle)
+                || str_contains($needle, $title);
+        });
+    }
+
+    private function urlKey(string $url): string
+    {
+        $parts = parse_url(trim($url));
+
+        if (! is_array($parts) || ! isset($parts['host'])) {
+            return '';
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? 'https'));
+        $host = strtolower((string) $parts['host']);
+        $path = rtrim((string) ($parts['path'] ?? ''), '/');
+
+        return $scheme.'://'.$host.$path;
+    }
+}
