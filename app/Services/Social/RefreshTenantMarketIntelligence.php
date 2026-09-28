@@ -752,7 +752,7 @@ PROMPT;
     private function evidenceRows(array $urls, array $sourceMap)
     {
         return collect($urls)
-            ->filter('is_string')
+            ->filter(static fn ($url): bool => is_string($url))
             ->map(fn (string $url): string => $this->urlKey($url))
             ->filter()
             ->unique()
