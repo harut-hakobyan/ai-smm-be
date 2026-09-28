@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\ManualContentController;
 use App\Http\Controllers\Api\V1\MarketIntelligenceController;
+use App\Http\Controllers\Api\V1\MetaAdsConnectionController;
 use App\Http\Controllers\Api\V1\PaidGrowthController;
 use App\Http\Controllers\Api\V1\ManychatWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
@@ -45,6 +46,8 @@ Route::prefix('v1')->group(function (): void {
 
     Route::get('integrations/instagram/callback', [InstagramOAuthController::class, 'callback'])
         ->name('instagram.oauth.callback');
+    Route::get('integrations/meta-ads/callback', [MetaAdsConnectionController::class, 'callback'])
+        ->name('meta-ads.oauth.callback');
 
     Route::get('publish-assets/{publication}/{asset}', [InstagramPublishAssetController::class, 'show'])
         ->middleware('signed:relative')
@@ -95,6 +98,15 @@ Route::prefix('v1')->group(function (): void {
             Route::get('paid-growth', [PaidGrowthController::class, 'show']);
             Route::post('paid-growth/plan', [PaidGrowthController::class, 'plan'])
                 ->middleware('throttle:2,1');
+
+            Route::get('meta-ads', [MetaAdsConnectionController::class, 'show']);
+            Route::post('meta-ads/connect', [MetaAdsConnectionController::class, 'connect'])
+                ->middleware('throttle:5,1');
+            Route::post('meta-ads/select-account', [MetaAdsConnectionController::class, 'selectAccount'])
+                ->middleware('throttle:10,1');
+            Route::post('meta-ads/verify', [MetaAdsConnectionController::class, 'verify'])
+                ->middleware('throttle:5,1');
+            Route::delete('meta-ads', [MetaAdsConnectionController::class, 'destroy']);
 
             Route::get('agent-command-center', [AgentCommandCenterController::class, 'show']);
             Route::get('autopilot', [AutopilotController::class, 'show']);
