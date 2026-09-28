@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PaidGrowthExecutionPackage;
 use App\Models\PaidGrowthMetaExecution;
 use App\Models\Tenant;
+use App\Services\Social\ActivatePaidGrowthMetaExecution;
 use App\Services\Social\ExecuteApprovedPaidGrowthPackage;
 use App\Services\Social\PausePaidGrowthMetaExecution;
 use App\Services\Social\SyncPaidGrowthMetaExecution;
@@ -25,6 +26,7 @@ final class PaidGrowthMetaExecutionController extends Controller
                 'sourceAsset:id,uuid,title,asset_type,original_name',
                 'createdBy:id,name',
                 'latestSnapshot',
+                'latestActivationEvent.requestedBy:id,name',
             ])
             ->latest('id')
             ->limit(100)
@@ -35,7 +37,11 @@ final class PaidGrowthMetaExecutionController extends Controller
                 'execution_enabled' => config(
                     'social.openai.paid_growth.execution_enabled',
                 ) === true,
-                'activation_endpoint_available' => false,
+                'activation_enabled' => config(
+                    'social.openai.paid_growth.activation_enabled',
+                ) === true,
+                'activation_confirmation_phrase' => ActivatePaidGrowthMetaExecution::CONFIRMATION_PHRASE,
+                'activation_endpoint_available' => true,
                 'executions' => $executions->map(
                     fn (PaidGrowthMetaExecution $execution): array =>
                         $this->row($execution),
@@ -129,6 +135,60 @@ final class PaidGrowthMetaExecutionController extends Controller
         }
     }
 
+    public function activate(
+        Request $request,
+        Tenant $tenant,
+        PaidGrowthMetaExecution $execution,
+        ActivatePaidGrowthMetaExecution $activator,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+        $this->ensureTenantExecution($tenant, $execution);
+
+        $validated = $request->validate([
+            'confirmation' => ['required', 'string', 'max:64'],
+            'execution_uuid' => ['required', 'string', 'max:64'],
+            'daily_budget' => ['required', 'numeric', 'gt:0'],
+            'currency' => ['required', 'string', 'max:8'],
+        ]);
+
+        try {
+            $event = $activator->activate(
+                $tenant,
+                $execution,
+                $request->user(),
+                $validated,
+            );
+
+            return response()->json([
+                'data' => [
+                    'activation_event' => [
+                        'id' => $event->id,
+                        'uuid' => $event->uuid,
+                        'status' => $event->status,
+                        'remote_statuses' => $event->remote_statuses ?? [],
+                        'result' => $event->result ?? [],
+                        'activated_at' => $event->activated_at?->toIso8601String(),
+                        'rolled_back_at' => $event->rolled_back_at?->toIso8601String(),
+                        'requested_by' => $event->requestedBy ? [
+                            'id' => $event->requestedBy->id,
+                            'name' => $event->requestedBy->name,
+                        ] : null,
+                    ],
+                    'execution' => $this->row(
+                        $execution->refresh()->load([
+                            'latestSnapshot',
+                            'latestActivationEvent.requestedBy:id,name',
+                        ]),
+                    ),
+                ],
+            ]);
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+    }
+
     /** @return array<string,mixed> */
     private function row(PaidGrowthMetaExecution $execution): array
     {
@@ -172,6 +232,18 @@ final class PaidGrowthMetaExecutionController extends Controller
             'latest_snapshot' => $execution->latestSnapshot
                 ? $this->snapshotRow($execution->latestSnapshot)
                 : null,
+            'latest_activation_event' => $execution->latestActivationEvent ? [
+                'id' => $execution->latestActivationEvent->id,
+                'uuid' => $execution->latestActivationEvent->uuid,
+                'status' => $execution->latestActivationEvent->status,
+                'activated_at' => $execution->latestActivationEvent->activated_at?->toIso8601String(),
+                'rolled_back_at' => $execution->latestActivationEvent->rolled_back_at?->toIso8601String(),
+                'error' => $execution->latestActivationEvent->error,
+                'requested_by' => $execution->latestActivationEvent->requestedBy ? [
+                    'id' => $execution->latestActivationEvent->requestedBy->id,
+                    'name' => $execution->latestActivationEvent->requestedBy->name,
+                ] : null,
+            ] : null,
             'created_at' => $execution->created_at?->toIso8601String(),
         ];
     }
