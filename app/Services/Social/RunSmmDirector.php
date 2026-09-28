@@ -78,6 +78,7 @@ final class RunSmmDirector
                     'audience_intelligence' => $context['audience_intelligence'] ?? [],
                     'content_fatigue' => $context['content_fatigue'] ?? [],
                     'conversation_intelligence' => $context['conversation_intelligence'] ?? [],
+                    'market_intelligence' => $context['market_intelligence'] ?? [],
                 ],
                 directorRunId: (int) $run->id,
             );
