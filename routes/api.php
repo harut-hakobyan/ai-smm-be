@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\V1\MetaAdsAssetController;
 use App\Http\Controllers\Api\V1\PaidGrowthController;
 use App\Http\Controllers\Api\V1\PaidGrowthAdDraftController;
 use App\Http\Controllers\Api\V1\PaidGrowthExecutionPackageController;
+use App\Http\Controllers\Api\V1\PaidGrowthMetaExecutionController;
 use App\Http\Controllers\Api\V1\ManychatWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
@@ -130,6 +131,14 @@ Route::prefix('v1')->group(function (): void {
                 'paid-growth/execution-packages/{package}/reject',
                 [PaidGrowthExecutionPackageController::class, 'reject'],
             )->middleware('throttle:20,1');
+            Route::get(
+                'paid-growth/meta-executions',
+                [PaidGrowthMetaExecutionController::class, 'index'],
+            );
+            Route::post(
+                'paid-growth/execution-packages/{package}/create-paused',
+                [PaidGrowthMetaExecutionController::class, 'createPaused'],
+            )->middleware('throttle:2,1');
 
             Route::get('meta-ads', [MetaAdsConnectionController::class, 'show']);
             Route::post('meta-ads/connect', [MetaAdsConnectionController::class, 'connect'])
