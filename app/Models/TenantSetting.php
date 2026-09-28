@@ -56,7 +56,7 @@ final class TenantSetting extends Model
         'critic_max_revisions' => 1,
         'trend_auto_refresh' => true,
         'trend_refresh_interval_hours' => 12,
-        'market_auto_refresh' => true,
+        'market_auto_refresh' => false,
         'market_refresh_interval_hours' => 24,
         'website_auto_sync' => true,
         'website_sync_interval_hours' => 24,
