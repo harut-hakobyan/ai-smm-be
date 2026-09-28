@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\V1\SalesAttributionController;
 use App\Http\Controllers\Api\V1\TenantController;
 use App\Http\Controllers\Api\V1\TenantSettingsController;
 use App\Http\Controllers\Api\V1\TrendIntelligenceController;
+use App\Http\Controllers\Api\V1\WebsiteSyncController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -80,6 +81,9 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('business-knowledge/{knowledgeItem}', [BusinessKnowledgeController::class, 'destroy']);
             Route::get('settings', [TenantSettingsController::class, 'show']);
             Route::put('settings', [TenantSettingsController::class, 'update']);
+            Route::get('website-sync', [WebsiteSyncController::class, 'show']);
+            Route::post('website-sync', [WebsiteSyncController::class, 'sync'])
+                ->middleware('throttle:3,1');
             Route::get('trend-intelligence', [TrendIntelligenceController::class, 'show']);
             Route::post('trend-intelligence/refresh', [TrendIntelligenceController::class, 'refresh'])
                 ->middleware('throttle:4,1');
