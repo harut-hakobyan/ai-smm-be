@@ -58,3 +58,7 @@ Schedule::command('social:refresh-instagram-capabilities')
 Schedule::command('social:verify-paid-growth-meta-paused --limit=100')
     ->everyFiveMinutes()
     ->withoutOverlapping(4);
+
+Schedule::command('social:capture-paid-growth-meta-performance --limit=100')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(14);
