@@ -14,6 +14,7 @@ final class SyncPaidGrowthMetaExecution
 {
     public function __construct(
         private readonly MetaAdsWriteService $meta,
+        private readonly PausePaidGrowthMetaExecution $pauser,
     ) {}
 
     public function sync(
@@ -66,20 +67,38 @@ final class SyncPaidGrowthMetaExecution
         );
 
         $insights = [];
-        $insightsError = null;
+        $todayInsights = [];
+        $insightsErrors = [];
 
         try {
             $insights = $this->meta->insights(
                 $token,
                 (string) $execution->ad_id,
                 $version,
+                'maximum',
             );
         } catch (Throwable $exception) {
             report($exception);
-            $insightsError = mb_substr(
+            $insightsErrors[] = mb_substr(
                 $exception->getMessage(),
                 0,
-                4000,
+                2000,
+            );
+        }
+
+        try {
+            $todayInsights = $this->meta->insights(
+                $token,
+                (string) $execution->ad_id,
+                $version,
+                'today',
+            );
+        } catch (Throwable $exception) {
+            report($exception);
+            $insightsErrors[] = 'Today spend: '.mb_substr(
+                $exception->getMessage(),
+                0,
+                1800,
             );
         }
 
@@ -107,6 +126,56 @@ final class SyncPaidGrowthMetaExecution
             ['lead'],
         );
 
+        $todaySpend = $this->number($todayInsights['spend'] ?? null);
+        $package = $execution->package()->first();
+        $dailyGuardrail = is_numeric($package?->daily_budget_major)
+            ? round((float) $package->daily_budget_major, 4)
+            : null;
+        $isActive = in_array('ACTIVE', [
+            $campaign['status'] ?? null,
+            $adset['status'] ?? null,
+            $ad['status'] ?? null,
+        ], true);
+        $guardrailReached = $dailyGuardrail !== null
+            && $dailyGuardrail > 0
+            && $todaySpend >= $dailyGuardrail;
+        $autoPauseTriggered = false;
+
+        if ($guardrailReached && $isActive) {
+            $this->pauser->pause(
+                $tenant,
+                $execution,
+                sprintf(
+                    'Automatic daily spend guardrail reached: %.4f %s >= %.4f %s.',
+                    $todaySpend,
+                    strtoupper((string) ($todayInsights['account_currency']
+                        ?? $insights['account_currency']
+                        ?? $package?->currency
+                        ?? '')),
+                    $dailyGuardrail,
+                    strtoupper((string) ($package?->currency ?? '')),
+                ),
+            );
+
+            $autoPauseTriggered = true;
+
+            $campaign = $this->meta->status(
+                $token,
+                (string) $execution->campaign_id,
+                $version,
+            );
+            $adset = $this->meta->status(
+                $token,
+                (string) $execution->adset_id,
+                $version,
+            );
+            $ad = $this->meta->status(
+                $token,
+                (string) $execution->ad_id,
+                $version,
+            );
+        }
+
         $derived = [
             'purchase_actions' => $purchaseActions,
             'purchase_value' => $purchaseValue,
@@ -124,6 +193,10 @@ final class SyncPaidGrowthMetaExecution
             'reported_roas' => $spend > 0 && $purchaseValue > 0
                 ? round($purchaseValue / $spend, 4)
                 : null,
+            'today_spend' => $todaySpend,
+            'daily_budget_guardrail' => $dailyGuardrail,
+            'daily_guardrail_reached' => $guardrailReached,
+            'automatic_pause_triggered' => $autoPauseTriggered,
         ];
 
         $snapshot = PaidGrowthMetaExecutionSnapshot::query()->create([
@@ -135,8 +208,15 @@ final class SyncPaidGrowthMetaExecution
             'adset_effective_status' => $adset['effective_status'],
             'ad_status' => $ad['status'],
             'ad_effective_status' => $ad['effective_status'],
-            'account_currency' => filled($insights['account_currency'] ?? null)
-                ? strtoupper((string) $insights['account_currency'])
+            'account_currency' => filled(
+                $insights['account_currency']
+                ?? $todayInsights['account_currency']
+                ?? null
+            )
+                ? strtoupper((string) (
+                    $insights['account_currency']
+                    ?? $todayInsights['account_currency']
+                ))
                 : null,
             'spend' => $spend,
             'impressions' => max(0, (int) ($insights['impressions'] ?? 0)),
@@ -148,8 +228,13 @@ final class SyncPaidGrowthMetaExecution
             'actions' => $actions,
             'action_values' => $values,
             'derived_metrics' => $derived,
-            'raw_insights' => $insights,
-            'insights_error' => $insightsError,
+            'raw_insights' => [
+                'lifetime' => $insights,
+                'today' => $todayInsights,
+            ],
+            'insights_error' => $insightsErrors !== []
+                ? implode(' | ', $insightsErrors)
+                : null,
             'observed_at' => now(),
         ]);
 
