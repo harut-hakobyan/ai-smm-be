@@ -48,6 +48,21 @@ final class ActivatePaidGrowthMetaExecution
 
         $this->assertTenant($tenant, $execution);
 
+        $alreadyActivated = PaidGrowthMetaActivationEvent::query()
+            ->where('tenant_id', $tenant->id)
+            ->where(
+                'paid_growth_meta_execution_id',
+                $execution->id,
+            )
+            ->where('status', 'activated')
+            ->exists();
+
+        if ($alreadyActivated) {
+            throw new RuntimeException(
+                'This Meta execution was already activated once. Reactivation is intentionally unsupported.',
+            );
+        }
+
         if (! in_array($execution->status, ['completed', 'paused'], true)
             || ! filled($execution->campaign_id)
             || ! filled($execution->adset_id)
@@ -117,21 +132,6 @@ final class ActivatePaidGrowthMetaExecution
             || $confirmedCurrency !== $approvedCurrency) {
             throw new RuntimeException(
                 'Activation currency confirmation does not match the approved package.',
-            );
-        }
-
-        $alreadyActivated = PaidGrowthMetaActivationEvent::query()
-            ->where('tenant_id', $tenant->id)
-            ->where(
-                'paid_growth_meta_execution_id',
-                $execution->id,
-            )
-            ->where('status', 'activated')
-            ->exists();
-
-        if ($alreadyActivated) {
-            throw new RuntimeException(
-                'This Meta execution was already activated once. Reactivation is intentionally unsupported.',
             );
         }
 
