@@ -508,6 +508,16 @@ final class SyncTenantWebsite
         $sourceKey = hash('sha256', $this->normalizeMediaKey($url));
         $sourceHash = hash('sha256', $body);
 
+        $existing = SocialSourceAsset::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('source_type', 'website')
+            ->where('source_key', $sourceKey)
+            ->first();
+
+        if ($existing && $existing->status === 'archived') {
+            return $this->result(unchanged: 1);
+        }
+
         $sameContent = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('source_type', 'website')
@@ -537,12 +547,6 @@ final class SyncTenantWebsite
 
             return $this->result(duplicates: 1);
         }
-
-        $existing = SocialSourceAsset::query()
-            ->where('tenant_id', $tenant->id)
-            ->where('source_type', 'website')
-            ->where('source_key', $sourceKey)
-            ->first();
 
         if ($existing && $existing->source_hash === $sourceHash && $existing->status === 'active') {
             $metadata = is_array($existing->metadata) ? $existing->metadata : [];
