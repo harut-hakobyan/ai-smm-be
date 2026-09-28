@@ -441,6 +441,27 @@ PROMPT;
                 0,
                 4,
             ),
+            'reliable_signals' => array_slice(
+                is_array($value['reliable_signals'] ?? null)
+                    ? $value['reliable_signals']
+                    : [],
+                0,
+                6,
+            ),
+            'ad_ready_opportunities' => array_slice(
+                is_array($value['ad_ready_opportunities'] ?? null)
+                    ? $value['ad_ready_opportunities']
+                    : [],
+                0,
+                5,
+            ),
+            'exploratory_opportunities' => array_slice(
+                is_array($value['exploratory_opportunities'] ?? null)
+                    ? $value['exploratory_opportunities']
+                    : [],
+                0,
+                3,
+            ),
             'calendar' => $value['calendar'] ?? null,
             'repeated_pillars' => $value['repeated_pillars'] ?? null,
             'repeated_angles' => $value['repeated_angles'] ?? null,
