@@ -8,6 +8,7 @@ use App\Models\MetaAdsConnection;
 use App\Models\PaidGrowthAdDraft;
 use App\Models\PaidGrowthExecutionPackage;
 use App\Models\PaidGrowthMetaExecution;
+use App\Models\PaidGrowthMetaPerformanceSnapshot;
 use App\Models\PaidGrowthPlan;
 use App\Models\PaidGrowthPlanItem;
 use App\Models\PaidGrowthRun;
@@ -313,6 +314,207 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
                 'data.real_money_activation_allowed',
                 false,
             );
+    }
+
+    public function test_performance_sync_persists_conservative_sales_metrics(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Performance Meta', 'performance-meta');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        Http::fake(fn (HttpRequest $request) =>
+            $this->performanceResponse($request)
+        );
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/performance-sync',
+            )
+            ->assertOk()
+            ->assertJsonPath(
+                'data.snapshot.ad_status',
+                'PAUSED',
+            )
+            ->assertJsonPath(
+                'data.snapshot.account_currency',
+                'AMD',
+            )
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.purchase_actions',
+                2,
+            )
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.message_conversations',
+                3,
+            )
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.lead_actions',
+                4,
+            )
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.reported_roas',
+                2.4896,
+            )
+            ->assertJsonPath(
+                'data.snapshot.derived_metrics.ctr_percent',
+                5.5,
+            );
+
+        $snapshot = PaidGrowthMetaPerformanceSnapshot::query()
+            ->where('tenant_id', $tenant->id)
+            ->where(
+                'paid_growth_meta_execution_id',
+                $execution->id,
+            )
+            ->firstOrFail();
+
+        $this->assertSame('120.5000', (string) $snapshot->spend);
+        $this->assertSame(1000, $snapshot->impressions);
+        $this->assertSame(55, $snapshot->clicks);
+        $this->assertSame(
+            2.0,
+            (float) $snapshot->derived_metrics['purchase_actions'],
+        );
+
+        $this->actingAs($user)
+            ->getJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions',
+            )
+            ->assertOk()
+            ->assertJsonPath(
+                'data.executions.0.latest_performance_snapshot.id',
+                $snapshot->id,
+            );
+    }
+
+    public function test_scheduled_performance_command_captures_completed_execution(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Scheduled Meta', 'scheduled-meta');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        Http::fake(fn (HttpRequest $request) =>
+            $this->performanceResponse($request)
+        );
+
+        $this->artisan(
+            'social:capture-paid-growth-meta-performance',
+            ['--tenant' => $tenant->id],
+        )->assertSuccessful();
+
+        $this->assertSame(
+            1,
+            PaidGrowthMetaPerformanceSnapshot::query()
+                ->where(
+                    'paid_growth_meta_execution_id',
+                    $execution->id,
+                )
+                ->count(),
+        );
+    }
+
+    public function test_manual_pause_remains_available_when_writer_switches_are_off(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Pause Meta', 'pause-meta');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        config()->set('social.openai.paid_growth.execution_enabled', false);
+        config()->set('social.openai.paid_growth.paused_write_enabled', false);
+
+        Http::fake(function (HttpRequest $request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+            $id = basename($path);
+
+            if ($request->method() === 'POST'
+                && in_array($id, ['ad-1', 'adset-1', 'camp-1'], true)) {
+                $this->assertSame(
+                    'PAUSED',
+                    $request->data()['status'] ?? null,
+                );
+
+                return Http::response(['success' => true], 200);
+            }
+
+            if ($request->method() === 'GET'
+                && in_array($id, ['camp-1', 'adset-1', 'ad-1'], true)) {
+                return Http::response([
+                    'id' => $id,
+                    'status' => 'PAUSED',
+                    'effective_status' => 'PAUSED',
+                ], 200);
+            }
+
+            return Http::response([
+                'error' => [
+                    'code' => 100,
+                    'message' => 'Unexpected PAUSE test request.',
+                ],
+            ], 400);
+        });
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id.'/pause',
+                ['reason' => 'Owner requested immediate stop.'],
+            )
+            ->assertOk()
+            ->assertJsonPath(
+                'data.remote_status.manual_pause.all_paused',
+                true,
+            )
+            ->assertJsonPath(
+                'data.remote_status.manual_pause.reason',
+                'Owner requested immediate stop.',
+            );
+
+        $execution->refresh();
+
+        $this->assertSame(
+            $user->id,
+            $execution->remote_status['manual_pause']['requested_by_user_id'],
+        );
+        $this->assertNull($execution->error);
+    }
+
+    public function test_other_tenant_cannot_sync_performance_for_execution(): void
+    {
+        [$owner, $tenant, $package] = $this->fixture('Tenant A Meta', 'tenant-a-meta');
+        [$otherOwner, $otherTenant] = $this->fixture('Tenant B Meta', 'tenant-b-meta');
+
+        $execution = $this->completedExecution(
+            $owner,
+            $tenant,
+            $package,
+        );
+
+        Http::fake();
+
+        $this->actingAs($otherOwner)
+            ->postJson(
+                '/api/v1/tenants/'.$otherTenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/performance-sync',
+            )
+            ->assertNotFound();
+
+        Http::assertNothingSent();
     }
 
     public function test_server_kill_switch_blocks_meta_write_queueing(): void
@@ -792,6 +994,56 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
             'started_at' => now()->subMinute(),
             'completed_at' => now(),
         ]);
+    }
+
+    private function performanceResponse(
+        HttpRequest $request,
+    ) {
+        $url = $request->url();
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $id = basename($path);
+
+        if ($request->method() === 'GET'
+            && str_ends_with($path, '/ad-1/insights')) {
+            return Http::response([
+                'data' => [[
+                    'ad_id' => 'ad-1',
+                    'account_currency' => 'AMD',
+                    'spend' => '120.50',
+                    'impressions' => '1000',
+                    'clicks' => '55',
+                    'reach' => '800',
+                    'frequency' => '1.25',
+                    'actions' => [
+                        ['action_type' => 'purchase', 'value' => '2'],
+                        ['action_type' => 'offsite_conversion.fb_pixel_purchase', 'value' => '2'],
+                        ['action_type' => 'omni_purchase', 'value' => '2'],
+                        ['action_type' => 'messaging_conversation_started', 'value' => '3'],
+                        ['action_type' => 'lead', 'value' => '4'],
+                    ],
+                    'action_values' => [
+                        ['action_type' => 'purchase', 'value' => '300'],
+                        ['action_type' => 'offsite_conversion.fb_pixel_purchase', 'value' => '300'],
+                    ],
+                ]],
+            ], 200);
+        }
+
+        if ($request->method() === 'GET'
+            && in_array($id, ['camp-1', 'adset-1', 'ad-1'], true)) {
+            return Http::response([
+                'id' => $id,
+                'status' => 'PAUSED',
+                'effective_status' => 'PAUSED',
+            ], 200);
+        }
+
+        return Http::response([
+            'error' => [
+                'code' => 100,
+                'message' => 'Unexpected performance request: '.$request->method().' '.$url,
+            ],
+        ], 400);
     }
 
     private function metaResponse(

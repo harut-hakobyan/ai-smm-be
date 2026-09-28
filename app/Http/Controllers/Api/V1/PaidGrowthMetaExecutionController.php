@@ -8,10 +8,13 @@ use App\Jobs\ExecutePaidGrowthMetaPausedJob;
 use App\Models\PaidGrowthExecutionPackage;
 use App\Models\PaidGrowthMetaExecution;
 use App\Models\Tenant;
+use App\Services\Social\CapturePaidGrowthMetaPerformance;
 use App\Services\Social\ExecutePaidGrowthMetaPaused;
 use App\Services\Social\MonitorPaidGrowthMetaPausedExecution;
+use App\Services\Social\PausePaidGrowthMetaExecution;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use RuntimeException;
 
 final class PaidGrowthMetaExecutionController extends Controller
 {
@@ -22,6 +25,7 @@ final class PaidGrowthMetaExecutionController extends Controller
             ->with([
                 'package:id,uuid,paid_growth_ad_draft_id,status,version,approved_at',
                 'createdBy:id,name',
+                'latestPerformanceSnapshot',
             ])
             ->latest('id')
             ->limit(100)
@@ -172,6 +176,67 @@ final class PaidGrowthMetaExecutionController extends Controller
         ]);
     }
 
+    public function performance(
+        Request $request,
+        Tenant $tenant,
+        PaidGrowthMetaExecution $execution,
+        CapturePaidGrowthMetaPerformance $capture,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+        $this->ensureTenantExecution($tenant, $execution);
+
+        try {
+            $snapshot = $capture->capture($tenant, $execution);
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        $execution->setRelation(
+            'latestPerformanceSnapshot',
+            $snapshot,
+        );
+
+        return response()->json([
+            'data' => [
+                'execution' => $this->row($execution),
+                'snapshot' => $this->performanceSnapshotRow($snapshot),
+            ],
+        ]);
+    }
+
+    public function pause(
+        Request $request,
+        Tenant $tenant,
+        PaidGrowthMetaExecution $execution,
+        PausePaidGrowthMetaExecution $pauser,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+        $this->ensureTenantExecution($tenant, $execution);
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:1000'],
+        ]);
+
+        try {
+            $execution = $pauser->pause(
+                $tenant,
+                $execution,
+                (string) $validated['reason'],
+                (int) $request->user()->id,
+            );
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'data' => $this->row($execution),
+        ]);
+    }
+
     public function emergencyDelete(
         Request $request,
         Tenant $tenant,
@@ -211,6 +276,7 @@ final class PaidGrowthMetaExecutionController extends Controller
         $execution->loadMissing([
             'package:id,uuid,paid_growth_ad_draft_id,status,version,approved_at',
             'createdBy:id,name',
+            'latestPerformanceSnapshot',
         ]);
 
         return [
@@ -244,7 +310,37 @@ final class PaidGrowthMetaExecutionController extends Controller
             ] : null,
             'started_at' => $execution->started_at?->toIso8601String(),
             'completed_at' => $execution->completed_at?->toIso8601String(),
+            'latest_performance_snapshot' => $execution->latestPerformanceSnapshot
+                ? $this->performanceSnapshotRow(
+                    $execution->latestPerformanceSnapshot,
+                )
+                : null,
             'created_at' => $execution->created_at?->toIso8601String(),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function performanceSnapshotRow($snapshot): array
+    {
+        return [
+            'id' => $snapshot->id,
+            'campaign_status' => $snapshot->campaign_status,
+            'campaign_effective_status' => $snapshot->campaign_effective_status,
+            'adset_status' => $snapshot->adset_status,
+            'adset_effective_status' => $snapshot->adset_effective_status,
+            'ad_status' => $snapshot->ad_status,
+            'ad_effective_status' => $snapshot->ad_effective_status,
+            'account_currency' => $snapshot->account_currency,
+            'spend' => $snapshot->spend,
+            'impressions' => $snapshot->impressions,
+            'clicks' => $snapshot->clicks,
+            'reach' => $snapshot->reach,
+            'frequency' => $snapshot->frequency,
+            'actions' => $snapshot->actions ?? [],
+            'action_values' => $snapshot->action_values ?? [],
+            'derived_metrics' => $snapshot->derived_metrics ?? [],
+            'insights_error' => $snapshot->insights_error,
+            'observed_at' => $snapshot->observed_at?->toIso8601String(),
         ];
     }
 
