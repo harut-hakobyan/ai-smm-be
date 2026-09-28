@@ -51,6 +51,7 @@ final class AutopilotStartTest extends TestCase
         $this->assertSame([
             'instagram_sync',
             'trend_intelligence',
+            'market_intelligence',
             'learning',
             'revenue_intelligence',
             'director',
@@ -64,7 +65,7 @@ final class AutopilotStartTest extends TestCase
         ], $stages);
 
         $this->assertSame(
-            12,
+            13,
             $first->steps()->where('status', 'pending')->count(),
         );
 
