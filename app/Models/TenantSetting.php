@@ -19,6 +19,7 @@ final class TenantSetting extends Model
         'visual_critic',
         'trend_intelligence',
         'market_intelligence',
+        'paid_growth',
         'reel_intelligence',
         'experiments',
         'conversation_intelligence',
