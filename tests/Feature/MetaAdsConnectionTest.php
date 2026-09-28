@@ -35,6 +35,9 @@ final class MetaAdsConnectionTest extends TestCase
             'ads_management',
             'ads_read',
             'business_management',
+            'pages_show_list',
+            'pages_read_engagement',
+            'instagram_basic',
         ]);
     }
 
@@ -50,7 +53,14 @@ final class MetaAdsConnectionTest extends TestCase
             ->assertOk()
             ->assertJsonPath(
                 'data.scopes',
-                ['ads_management', 'ads_read', 'business_management'],
+                [
+                    'ads_management',
+                    'ads_read',
+                    'business_management',
+                    'pages_show_list',
+                    'pages_read_engagement',
+                    'instagram_basic',
+                ],
             )
             ->json('data.authorization_url');
 
@@ -137,6 +147,91 @@ final class MetaAdsConnectionTest extends TestCase
         $connection->refresh();
         $this->assertSame('active', $connection->status);
         $this->assertSame('act_222', $connection->selected_ad_account_id);
+    }
+
+    public function test_meta_ads_discovers_page_instagram_actor_and_pixels_without_execution(): void
+    {
+        [$user, $tenant] = $this->fixture('Meta Assets', 'meta-assets');
+
+        MetaAdsConnection::query()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'active',
+            'meta_user_id' => 'meta-user-1',
+            'meta_user_name' => 'Meta User',
+            'access_token' => 'long-token',
+            'permissions' => [
+                'ads_management' => 'granted',
+                'ads_read' => 'granted',
+                'business_management' => 'granted',
+                'pages_show_list' => 'granted',
+                'pages_read_engagement' => 'granted',
+                'instagram_basic' => 'granted',
+            ],
+            'available_ad_accounts' => [[
+                'id' => 'act_222',
+                'account_id' => '222',
+                'name' => 'Armenia Ads',
+                'currency' => 'AMD',
+            ]],
+            'selected_ad_account_id' => 'act_222',
+            'selected_ad_account_name' => 'Armenia Ads',
+            'selected_ad_account_currency' => 'AMD',
+            'selected_ad_account_timezone' => 'Asia/Yerevan',
+            'selected_ad_account_status' => 1,
+            'capabilities' => [
+                'required_permissions_ready' => true,
+                'account_selected' => true,
+                'execution_allowed' => false,
+            ],
+            'connected_at' => now(),
+            'last_verified_at' => now(),
+        ]);
+
+        Http::fake(fn (HttpRequest $request) =>
+            $this->metaResponse($request)
+        );
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug.'/meta-ads/assets/refresh',
+            )
+            ->assertOk()
+            ->assertJsonPath('data.selected_page.id', 'page-1')
+            ->assertJsonPath('data.selected_page.instagram_actor.id', 'ig-1')
+            ->assertJsonPath(
+                'data.selected_page.instagram_actor.username',
+                'muse_flower_shop',
+            )
+            ->assertJsonCount(2, 'data.available_pixels')
+            ->assertJsonPath('data.selected_pixel', null)
+            ->assertJsonPath('data.capabilities.page_actor_ready', true)
+            ->assertJsonPath('data.capabilities.instagram_actor_ready', true)
+            ->assertJsonPath('data.capabilities.pixel_ready', false)
+            ->assertJsonPath('data.capabilities.execution_allowed', false);
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug.'/meta-ads/assets/select-pixel',
+                ['pixel_id' => 'pixel-2'],
+            )
+            ->assertOk()
+            ->assertJsonPath('data.selected_pixel.id', 'pixel-2')
+            ->assertJsonPath('data.capabilities.pixel_ready', true)
+            ->assertJsonPath('data.capabilities.execution_allowed', false);
+
+        $this->actingAs($user)
+            ->getJson('/api/v1/tenants/'.$tenant->slug.'/meta-ads')
+            ->assertOk()
+            ->assertJsonPath('data.execution_assets.selected_page.id', 'page-1')
+            ->assertJsonPath(
+                'data.execution_assets.selected_page.instagram_actor.id',
+                'ig-1',
+            )
+            ->assertJsonPath('data.execution_assets.selected_pixel.id', 'pixel-2')
+            ->assertJsonPath(
+                'data.execution_assets.capabilities.execution_allowed',
+                false,
+            );
     }
 
     public function test_meta_ads_invalid_state_does_not_create_connection(): void
@@ -272,6 +367,46 @@ final class MetaAdsConnectionTest extends TestCase
                     ['permission' => 'ads_management', 'status' => 'granted'],
                     ['permission' => 'ads_read', 'status' => 'granted'],
                     ['permission' => 'business_management', 'status' => 'granted'],
+                    ['permission' => 'pages_show_list', 'status' => 'granted'],
+                    ['permission' => 'pages_read_engagement', 'status' => 'granted'],
+                    ['permission' => 'instagram_basic', 'status' => 'granted'],
+                ],
+            ], 200);
+        }
+
+        if (str_contains($url, '/me/accounts')) {
+            return Http::response([
+                'data' => [[
+                    'id' => 'page-1',
+                    'name' => 'Muse Flowers',
+                    'tasks' => ['ADVERTISE', 'ANALYZE', 'MANAGE'],
+                    'instagram_business_account' => [
+                        'id' => 'ig-1',
+                    ],
+                ]],
+            ], 200);
+        }
+
+        if (str_contains($url, '/ig-1')) {
+            return Http::response([
+                'id' => 'ig-1',
+                'username' => 'muse_flower_shop',
+            ], 200);
+        }
+
+        if (str_contains($url, '/act_222/adspixels')) {
+            return Http::response([
+                'data' => [
+                    [
+                        'id' => 'pixel-1',
+                        'name' => 'Primary Pixel',
+                        'last_fired_time' => now()->subHour()->toIso8601String(),
+                    ],
+                    [
+                        'id' => 'pixel-2',
+                        'name' => 'Store Pixel',
+                        'last_fired_time' => now()->subMinutes(5)->toIso8601String(),
+                    ],
                 ],
             ], 200);
         }
