@@ -165,6 +165,39 @@ final class ActivatePaidGrowthMetaExecution
 
         $this->assertConnectionMatchesPackage($connection, $package);
 
+        $token = $connection->access_token;
+        $version = $execution->graph_version;
+
+        $livePreflight = $this->readStatuses(
+            $token,
+            $version,
+            $execution,
+        );
+
+        foreach ($livePreflight as $label => $status) {
+            if (($status['status'] ?? null) !== 'PAUSED') {
+                throw new RuntimeException(
+                    'Live Meta preflight requires '.$label.' configured status PAUSED.',
+                );
+            }
+        }
+
+        $liveInsights = $this->meta->insights(
+            $token,
+            (string) $execution->ad_id,
+            $version,
+            'maximum',
+        );
+        $liveSpend = is_numeric($liveInsights['spend'] ?? null)
+            ? (float) $liveInsights['spend']
+            : 0.0;
+
+        if ($liveSpend > 0.0001) {
+            throw new RuntimeException(
+                'Live Meta preflight found previously reported spend. First activation is blocked.',
+            );
+        }
+
         $event = PaidGrowthMetaActivationEvent::query()->create([
             'tenant_id' => $tenant->id,
             'paid_growth_meta_execution_id' => $execution->id,
@@ -184,6 +217,8 @@ final class ActivatePaidGrowthMetaExecution
                 'adset_status' => $snapshot->adset_status,
                 'ad_status' => $snapshot->ad_status,
                 'reported_spend' => (float) $snapshot->spend,
+                'live_reported_spend' => $liveSpend,
+                'live_remote_statuses' => $livePreflight,
                 'approved_daily_budget' => $approvedBudget,
                 'currency' => $approvedCurrency,
                 'ad_account_id' => $package->ad_account_id,
@@ -192,9 +227,6 @@ final class ActivatePaidGrowthMetaExecution
                 'pixel_id' => $package->pixel_id,
             ],
         ]);
-
-        $token = $connection->access_token;
-        $version = $execution->graph_version;
 
         try {
             // Keep the ad itself PAUSED until campaign and ad set are ready.
