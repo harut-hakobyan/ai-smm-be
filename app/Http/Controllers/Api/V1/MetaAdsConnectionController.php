@@ -262,6 +262,9 @@ final class MetaAdsConnectionController extends Controller
             $capabilities['planning_only'] = true;
             $capabilities['execution_allowed'] = false;
 
+            $adAccountChanged = (string) $connection->selected_ad_account_id
+                !== (string) $selected['id'];
+
             $connection->forceFill([
                 'status' => ($capabilities['required_permissions_ready'] ?? false)
                     ? 'active'
@@ -271,6 +274,7 @@ final class MetaAdsConnectionController extends Controller
                 'selected_ad_account_currency' => $selected['currency'],
                 'selected_ad_account_timezone' => $selected['timezone_name'],
                 'selected_ad_account_status' => $selected['account_status'],
+                ...($adAccountChanged ? $this->emptyExecutionAssets() : []),
                 'capabilities' => $capabilities,
                 'last_error' => null,
                 'last_verified_at' => now(),
@@ -456,6 +460,23 @@ final class MetaAdsConnectionController extends Controller
             'connected_at' => $connection?->connected_at?->toIso8601String(),
             'last_verified_at' => $connection?->last_verified_at?->toIso8601String(),
             'last_error' => $connection?->last_error,
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function emptyExecutionAssets(): array
+    {
+        return [
+            'available_pages' => null,
+            'selected_page_id' => null,
+            'selected_page_name' => null,
+            'selected_instagram_actor_id' => null,
+            'selected_instagram_username' => null,
+            'available_pixels' => null,
+            'selected_pixel_id' => null,
+            'selected_pixel_name' => null,
+            'asset_capabilities' => null,
+            'assets_last_verified_at' => null,
         ];
     }
 
