@@ -143,6 +143,14 @@ Route::prefix('v1')->group(function (): void {
                 'paid-growth/meta-executions/{execution}/sync',
                 [PaidGrowthMetaExecutionController::class, 'sync'],
             )->middleware('throttle:20,1');
+            Route::post(
+                'paid-growth/meta-executions/{execution}/performance-sync',
+                [PaidGrowthMetaExecutionController::class, 'performance'],
+            )->middleware('throttle:10,1');
+            Route::post(
+                'paid-growth/meta-executions/{execution}/pause',
+                [PaidGrowthMetaExecutionController::class, 'pause'],
+            )->middleware('throttle:10,1');
             Route::delete(
                 'paid-growth/meta-executions/{execution}/remote',
                 [PaidGrowthMetaExecutionController::class, 'emergencyDelete'],
