@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\ManualContentController;
 use App\Http\Controllers\Api\V1\MarketIntelligenceController;
+use App\Http\Controllers\Api\V1\PaidGrowthController;
 use App\Http\Controllers\Api\V1\ManychatWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
@@ -90,6 +91,9 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('throttle:4,1');
             Route::get('market-intelligence', [MarketIntelligenceController::class, 'show']);
             Route::post('market-intelligence/refresh', [MarketIntelligenceController::class, 'refresh'])
+                ->middleware('throttle:2,1');
+            Route::get('paid-growth', [PaidGrowthController::class, 'show']);
+            Route::post('paid-growth/plan', [PaidGrowthController::class, 'plan'])
                 ->middleware('throttle:2,1');
 
             Route::get('agent-command-center', [AgentCommandCenterController::class, 'show']);
