@@ -58,13 +58,10 @@ final class SyncTenantWebsiteJob implements ShouldQueue
         try {
             $media = $mediaSync->sync($tenant);
 
-            $knowledge = null;
-            if ($this->userId !== null) {
-                $user = \App\Models\User::query()->find($this->userId);
-                if ($user) {
-                    $knowledge = $knowledgeImporter->import($tenant, $user);
-                }
-            }
+            $user = $this->userId !== null
+                ? \App\Models\User::query()->find($this->userId)
+                : null;
+            $knowledge = $knowledgeImporter->import($tenant, $user);
 
             $settings->forceFill([
                 'website_last_synced_at' => now(),
