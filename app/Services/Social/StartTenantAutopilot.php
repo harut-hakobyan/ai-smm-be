@@ -79,6 +79,7 @@ final class StartTenantAutopilot
             $stages = [
                 10 => 'instagram_sync',
                 15 => 'trend_intelligence',
+                18 => 'market_intelligence',
                 20 => 'learning',
                 25 => 'revenue_intelligence',
                 30 => 'director',
