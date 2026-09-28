@@ -174,6 +174,24 @@ final class MetaAdsWriteService
         return is_array($row) ? $row : [];
     }
 
+    public function activateObject(
+        string $accessToken,
+        string $objectId,
+        string $graphVersion,
+    ): void {
+        $response = $this->client($accessToken, $graphVersion)
+            ->asForm()
+            ->post($this->url($objectId), [
+                'status' => 'ACTIVE',
+            ]);
+
+        if (! $response->successful()) {
+            throw new RuntimeException(
+                'Meta activation failed'.$this->failure($response).'.',
+            );
+        }
+    }
+
     public function pauseObject(
         string $accessToken,
         string $objectId,
