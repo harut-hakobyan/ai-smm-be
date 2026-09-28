@@ -38,7 +38,7 @@ final class PaidGrowthAdDraftTest extends TestCase
             ->assertJsonPath('data.readiness.verified_product', true)
             ->assertJsonPath('data.readiness.real_tenant_media', true)
             ->assertJsonPath('data.readiness.budget_guardrail_ready', true)
-            ->assertJsonPath('data.readiness.creative_actor_ready', false)
+            ->assertJsonPath('data.readiness.creative_actor_ready', true)
             ->assertJsonPath('data.readiness.human_approval', false)
             ->assertJsonPath('data.readiness.execution_build_ready', false)
             ->assertJsonPath('data.safety_constraints.real_money_execution_allowed', false)
@@ -62,7 +62,7 @@ final class PaidGrowthAdDraftTest extends TestCase
             ->assertJsonPath('data.status', 'approved')
             ->assertJsonPath('data.readiness.human_approval', true)
             ->assertJsonPath('data.readiness.approval_locked', true)
-            ->assertJsonPath('data.readiness.execution_build_ready', false)
+            ->assertJsonPath('data.readiness.execution_build_ready', true)
             ->assertJsonPath('data.safety_constraints.real_money_execution_allowed', false);
 
         $draft->refresh();
@@ -241,6 +241,26 @@ final class PaidGrowthAdDraftTest extends TestCase
             'selected_ad_account_currency' => 'AMD',
             'selected_ad_account_timezone' => 'Asia/Yerevan',
             'selected_ad_account_status' => 1,
+            'available_pages' => [[
+                'id' => 'page-'.$tenant->id,
+                'name' => 'Tenant Page',
+                'tasks' => ['ADVERTISE', 'MANAGE'],
+                'can_advertise' => true,
+                'instagram_actor' => [
+                    'id' => 'ig-'.$tenant->id,
+                    'username' => 'tenant_ig_'.$tenant->id,
+                ],
+            ]],
+            'selected_page_id' => 'page-'.$tenant->id,
+            'selected_page_name' => 'Tenant Page',
+            'selected_instagram_actor_id' => 'ig-'.$tenant->id,
+            'selected_instagram_username' => 'tenant_ig_'.$tenant->id,
+            'asset_capabilities' => [
+                'page_actor_ready' => true,
+                'instagram_actor_ready' => true,
+                'pixel_ready' => false,
+                'execution_allowed' => false,
+            ],
             'capabilities' => [
                 'required_permissions_ready' => true,
                 'account_selected' => true,
