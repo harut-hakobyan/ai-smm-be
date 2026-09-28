@@ -8,6 +8,7 @@ use App\Jobs\ExecutePaidGrowthMetaPausedJob;
 use App\Models\PaidGrowthExecutionPackage;
 use App\Models\PaidGrowthMetaExecution;
 use App\Models\Tenant;
+use App\Services\Social\ActivatePaidGrowthMetaExecution;
 use App\Services\Social\CapturePaidGrowthMetaPerformance;
 use App\Services\Social\ExecutePaidGrowthMetaPaused;
 use App\Services\Social\MonitorPaidGrowthMetaPausedExecution;
@@ -26,6 +27,7 @@ final class PaidGrowthMetaExecutionController extends Controller
                 'package:id,uuid,paid_growth_ad_draft_id,status,version,approved_at',
                 'createdBy:id,name',
                 'latestPerformanceSnapshot',
+                'latestActivationEvent.requestedBy:id,name',
             ])
             ->latest('id')
             ->limit(100)
@@ -43,8 +45,19 @@ final class PaidGrowthMetaExecutionController extends Controller
                     'social.openai.paid_growth.paused_safety_monitor_enabled',
                     true,
                 ) === true,
-                'activation_allowed' => false,
-                'real_money_activation_allowed' => false,
+                'activation_enabled' => config(
+                    'social.openai.paid_growth.activation_enabled',
+                    false,
+                ) === true,
+                'activation_allowed' => config(
+                    'social.openai.paid_growth.activation_enabled',
+                    false,
+                ) === true,
+                'automatic_activation_allowed' => false,
+                'real_money_activation_allowed' => config(
+                    'social.openai.paid_growth.activation_enabled',
+                    false,
+                ) === true,
                 'executions' => $executions->map(
                     fn (PaidGrowthMetaExecution $execution): array =>
                         $this->row($execution),
@@ -90,6 +103,8 @@ final class PaidGrowthMetaExecutionController extends Controller
             ->where('paid_growth_execution_package_id', $package->id)
             ->whereIn('status', [
                 'completed',
+                'active',
+                'paused',
                 'safety_violation',
                 'remote_deleted',
                 'remote_delete_failed',
@@ -169,10 +184,58 @@ final class PaidGrowthMetaExecutionController extends Controller
             'Meta PAUSED safety monitor is disabled.',
         );
 
-        $execution = $monitor->sync($tenant, $execution);
+        try {
+            $execution = $monitor->sync($tenant, $execution);
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
 
         return response()->json([
             'data' => $this->row($execution),
+        ]);
+    }
+
+    public function activate(
+        Request $request,
+        Tenant $tenant,
+        PaidGrowthMetaExecution $execution,
+        ActivatePaidGrowthMetaExecution $activator,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+        $this->ensureTenantExecution($tenant, $execution);
+
+        $validated = $request->validate([
+            'confirmation' => ['required', 'string', 'max:64'],
+            'execution_uuid' => ['required', 'string', 'max:64'],
+            'daily_budget' => ['required', 'numeric', 'min:0'],
+            'currency' => ['required', 'string', 'max:8'],
+        ]);
+
+        try {
+            $event = $activator->activate(
+                $tenant,
+                $execution,
+                $request->user(),
+                $validated,
+            );
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'data' => [
+                'execution' => $this->row(
+                    $execution->refresh()->load([
+                        'latestPerformanceSnapshot',
+                        'latestActivationEvent.requestedBy:id,name',
+                    ]),
+                ),
+                'activation_event' => $this->activationEventRow($event),
+            ],
         ]);
     }
 
@@ -277,6 +340,7 @@ final class PaidGrowthMetaExecutionController extends Controller
             'package:id,uuid,paid_growth_ad_draft_id,status,version,approved_at',
             'createdBy:id,name',
             'latestPerformanceSnapshot',
+            'latestActivationEvent.requestedBy:id,name',
         ]);
 
         return [
@@ -315,7 +379,36 @@ final class PaidGrowthMetaExecutionController extends Controller
                     $execution->latestPerformanceSnapshot,
                 )
                 : null,
+            'latest_activation_event' => $execution->latestActivationEvent
+                ? $this->activationEventRow(
+                    $execution->latestActivationEvent,
+                )
+                : null,
             'created_at' => $execution->created_at?->toIso8601String(),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function activationEventRow($event): array
+    {
+        $event->loadMissing('requestedBy:id,name');
+
+        return [
+            'id' => $event->id,
+            'uuid' => $event->uuid,
+            'status' => $event->status,
+            'confirmation_snapshot' => $event->confirmation_snapshot ?? [],
+            'preflight_snapshot' => $event->preflight_snapshot ?? [],
+            'remote_statuses' => $event->remote_statuses ?? [],
+            'result' => $event->result ?? [],
+            'error' => $event->error,
+            'requested_by' => $event->requestedBy ? [
+                'id' => $event->requestedBy->id,
+                'name' => $event->requestedBy->name,
+            ] : null,
+            'activated_at' => $event->activated_at?->toIso8601String(),
+            'rolled_back_at' => $event->rolled_back_at?->toIso8601String(),
+            'created_at' => $event->created_at?->toIso8601String(),
         ];
     }
 

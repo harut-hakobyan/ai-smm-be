@@ -32,7 +32,7 @@ final class VerifyPaidGrowthMetaPausedExecutionsCommand extends Command
         $limit = max(1, min(500, (int) $this->option('limit')));
 
         $executions = PaidGrowthMetaExecution::query()
-            ->whereIn('status', ['completed', 'safety_violation'])
+            ->whereIn('status', ['completed', 'paused', 'safety_violation'])
             ->whereNull('remote_deleted_at')
             ->where(function ($query): void {
                 $query
