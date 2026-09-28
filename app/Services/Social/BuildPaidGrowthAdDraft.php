@@ -110,9 +110,22 @@ final class BuildPaidGrowthAdDraft
             (string) $item->optimization_goal,
         );
 
-        // Page/IG actor and Pixel/Dataset discovery are intentionally later checkpoints.
-        $creativeActorReady = false;
-        $destinationCapabilityReady = $destinationRequirement === null;
+        $assetCapabilities = is_array($connection?->asset_capabilities)
+            ? $connection->asset_capabilities
+            : [];
+
+        $creativeActorReady = filled($connection?->selected_page_id)
+            && (
+                $item->destination !== 'instagram_dm'
+                || filled($connection?->selected_instagram_actor_id)
+            );
+
+        $destinationCapabilityReady = $destinationRequirement === null
+            || (
+                $destinationRequirement === 'verified_meta_pixel_or_dataset'
+                && filled($connection?->selected_pixel_id)
+                && ($assetCapabilities['pixel_ready'] ?? false) === true
+            );
 
         $readiness = [
             'meta_account_verified' => $metaReady,
@@ -188,6 +201,11 @@ final class BuildPaidGrowthAdDraft
             ],
             'meta_payload_preview' => [
                 'api_call_allowed' => false,
+                'resolved_execution_assets' => [
+                    'page_id' => $connection?->selected_page_id,
+                    'instagram_actor_id' => $connection?->selected_instagram_actor_id,
+                    'pixel_id' => $connection?->selected_pixel_id,
+                ],
                 'campaign' => [
                     'objective_intent' => $objectiveIntent,
                     'future_status' => 'PAUSED',
