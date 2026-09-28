@@ -75,6 +75,22 @@ final class PaidGrowthMetaExecution extends Model
         return $this->belongsTo(User::class, 'created_by_user_id');
     }
 
+    public function activationEvents(): HasMany
+    {
+        return $this->hasMany(
+            PaidGrowthMetaActivationEvent::class,
+            'paid_growth_meta_execution_id',
+        );
+    }
+
+    public function latestActivationEvent(): HasOne
+    {
+        return $this->hasOne(
+            PaidGrowthMetaActivationEvent::class,
+            'paid_growth_meta_execution_id',
+        )->latestOfMany();
+    }
+
     public function snapshots(): HasMany
     {
         return $this->hasMany(
