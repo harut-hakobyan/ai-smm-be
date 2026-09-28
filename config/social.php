@@ -160,6 +160,24 @@ return [
         'webhook_secret' => env('MANYCHAT_WEBHOOK_SECRET'),
         'tenant_slug' => env('MANYCHAT_TENANT_SLUG'),
     ],
+    'meta_ads' => [
+        'enabled' => (bool) env('META_ADS_ENABLED', false),
+        'client_id' => env('META_ADS_CLIENT_ID'),
+        'client_secret' => env('META_ADS_CLIENT_SECRET'),
+        'redirect_uri' => env(
+            'META_ADS_REDIRECT_URI',
+            rtrim((string) env('APP_URL', ''), '/').'/api/v1/integrations/meta-ads/callback',
+        ),
+        'graph_base_url' => env('META_ADS_GRAPH_BASE_URL', 'https://graph.facebook.com'),
+        'graph_version' => env('META_ADS_GRAPH_VERSION', 'v24.0'),
+        'scopes' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env(
+                'META_ADS_SCOPES',
+                'ads_management,ads_read,business_management',
+            )),
+        ))),
+    ],
     'instagram' => [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),
         'client_secret' => env('INSTAGRAM_CLIENT_SECRET'),
