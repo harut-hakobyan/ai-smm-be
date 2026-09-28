@@ -246,11 +246,38 @@ final class PlanTenantPaidGrowth
 
         $assetMap = $assets->keyBy('id');
 
+        $eligibleItems = collect($items)
+            ->filter(function ($candidate) use ($verifiedTitles): bool {
+                if (! is_array($candidate)) {
+                    return false;
+                }
+
+                return $this->verifiedProductMatch(
+                    trim((string) ($candidate['product_name'] ?? '')),
+                    $verifiedTitles,
+                );
+            })
+            ->values();
+
+        if ($eligibleItems->isEmpty()) {
+            throw new RuntimeException(
+                'Paid Growth Agent produced no items that matched verified tenant products.',
+            );
+        }
+
+        $rawShares = $eligibleItems->map(
+            fn (array $candidate): float =>
+                $this->score($candidate['budget_share_percent'] ?? null) ?? 0.0,
+        );
+        $shareTotal = (float) $rawShares->sum();
+
         return DB::transaction(function () use (
             $tenant,
             $run,
             $decoded,
-            $items,
+            $eligibleItems,
+            $rawShares,
+            $shareTotal,
             $verifiedTitles,
             $assetMap,
             $dailyBudget,
@@ -293,15 +320,8 @@ final class PlanTenantPaidGrowth
 
             $saved = 0;
 
-            foreach ($items as $candidate) {
-                if (! is_array($candidate)) {
-                    continue;
-                }
-
+            foreach ($eligibleItems as $candidateIndex => $candidate) {
                 $productName = trim((string) ($candidate['product_name'] ?? ''));
-                if (! $this->verifiedProductMatch($productName, $verifiedTitles)) {
-                    continue;
-                }
 
                 $assetIds = collect((array) ($candidate['creative_asset_ids'] ?? []))
                     ->filter(static fn ($id): bool => is_numeric($id))
@@ -313,7 +333,10 @@ final class PlanTenantPaidGrowth
                     ->values()
                     ->all();
 
-                $share = $this->score($candidate['budget_share_percent'] ?? null) ?? 0.0;
+                $rawShare = (float) ($rawShares[$candidateIndex] ?? 0.0);
+                $share = $shareTotal > 0
+                    ? round(($rawShare / $shareTotal) * 100.0, 2)
+                    : round(100.0 / max(1, $eligibleItems->count()), 2);
                 $itemBudget = $dailyBudget !== null
                     ? round($dailyBudget * ($share / 100.0), 2)
                     : null;
@@ -452,12 +475,6 @@ final class PlanTenantPaidGrowth
                 ]);
 
                 $saved++;
-            }
-
-            if ($saved === 0) {
-                throw new RuntimeException(
-                    'Paid Growth Agent produced no items that matched verified tenant products.',
-                );
             }
 
             $run->forceFill([
