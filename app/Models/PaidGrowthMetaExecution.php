@@ -100,4 +100,21 @@ final class PaidGrowthMetaExecution extends Model
             'paid_growth_meta_execution_id',
         )->latestOfMany('observed_at');
     }
+
+
+    public function activationEvents(): HasMany
+    {
+        return $this->hasMany(
+            PaidGrowthMetaActivationEvent::class,
+            'paid_growth_meta_execution_id',
+        );
+    }
+
+    public function latestActivationEvent(): HasOne
+    {
+        return $this->hasOne(
+            PaidGrowthMetaActivationEvent::class,
+            'paid_growth_meta_execution_id',
+        )->latestOfMany('id');
+    }
 }
