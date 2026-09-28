@@ -120,6 +120,24 @@ final class MetaAdsWriteService
         );
     }
 
+    public function pauseObject(
+        string $accessToken,
+        string $objectId,
+        string $graphVersion,
+    ): void {
+        $response = $this->client($accessToken, $graphVersion)
+            ->asForm()
+            ->post($this->url($objectId), [
+                'status' => 'PAUSED',
+            ]);
+
+        if (! $response->successful()) {
+            throw new RuntimeException(
+                'Emergency Meta pause failed'.$this->failure($response).'.',
+            );
+        }
+    }
+
     /** @return array{status:?string,effective_status:?string} */
     public function status(
         string $accessToken,
