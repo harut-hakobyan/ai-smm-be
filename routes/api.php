@@ -148,6 +148,10 @@ Route::prefix('v1')->group(function (): void {
                 [PaidGrowthMetaExecutionController::class, 'performance'],
             )->middleware('throttle:10,1');
             Route::post(
+                'paid-growth/meta-executions/{execution}/activate',
+                [PaidGrowthMetaExecutionController::class, 'activate'],
+            )->middleware('throttle:2,1');
+            Route::post(
                 'paid-growth/meta-executions/{execution}/pause',
                 [PaidGrowthMetaExecutionController::class, 'pause'],
             )->middleware('throttle:10,1');
