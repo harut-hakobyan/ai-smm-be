@@ -5,6 +5,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 final class PaidGrowthMetaExecution extends Model
@@ -80,5 +82,22 @@ final class PaidGrowthMetaExecution extends Model
     public function createdBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+
+
+    public function performanceSnapshots(): HasMany
+    {
+        return $this->hasMany(
+            PaidGrowthMetaPerformanceSnapshot::class,
+            'paid_growth_meta_execution_id',
+        );
+    }
+
+    public function latestPerformanceSnapshot(): HasOne
+    {
+        return $this->hasOne(
+            PaidGrowthMetaPerformanceSnapshot::class,
+            'paid_growth_meta_execution_id',
+        )->latestOfMany('observed_at');
     }
 }
