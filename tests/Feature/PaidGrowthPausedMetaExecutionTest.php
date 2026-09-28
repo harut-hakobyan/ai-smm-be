@@ -73,7 +73,7 @@ final class PaidGrowthPausedMetaExecutionTest extends TestCase
                 '/api/v1/tenants/'.$tenant->slug
                 .'/paid-growth/execution-packages/'.$package->id.'/create-paused',
             )
-            ->assertOk()
+            ->assertCreated()
             ->assertJsonPath('data.status', 'completed')
             ->assertJsonPath('data.image_hash', 'image-hash-1')
             ->assertJsonPath('data.campaign_id', 'campaign-1')
@@ -311,7 +311,7 @@ final class PaidGrowthPausedMetaExecutionTest extends TestCase
                 '/api/v1/tenants/'.$tenant->slug
                 .'/paid-growth/execution-packages/'.$package->id.'/create-paused',
             )
-            ->assertOk()
+            ->assertCreated()
             ->assertJsonPath(
                 'data.remote_statuses.campaign.emergency_pause_applied',
                 true,
