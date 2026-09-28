@@ -85,7 +85,7 @@ final class PaidGrowthPlanningTest extends TestCase
         );
 
         foreach ($plan->items as $item) {
-            $this->assertSame('planning_only', $item->readiness);
+            $this->assertSame('needs_meta_capability', $item->readiness);
             $this->assertSame([$asset->id], $item->creative_asset_ids);
             $this->assertTrue(
                 (bool) ($item->safety_constraints['requires_human_approval'] ?? false),
