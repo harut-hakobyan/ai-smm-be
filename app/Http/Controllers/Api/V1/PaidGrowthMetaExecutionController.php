@@ -81,15 +81,20 @@ final class PaidGrowthMetaExecutionController extends Controller
             'This execution package expired. Build and approve a fresh version first.',
         );
 
-        $completed = PaidGrowthMetaExecution::query()
+        $alreadyExecuted = PaidGrowthMetaExecution::query()
             ->where('tenant_id', $tenant->id)
             ->where('paid_growth_execution_package_id', $package->id)
-            ->where('status', 'completed')
+            ->whereIn('status', [
+                'completed',
+                'safety_violation',
+                'remote_deleted',
+                'remote_delete_failed',
+            ])
             ->latest('id')
             ->first();
 
         abort_if(
-            $completed !== null,
+            $alreadyExecuted !== null,
             409,
             'This immutable execution package already created PAUSED Meta objects. Build and approve a new package version before another remote creation.',
         );
