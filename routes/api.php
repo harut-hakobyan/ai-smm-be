@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\V1\InstagramPublishAssetController;
 use App\Http\Controllers\Api\V1\InstagramSyncController;
 use App\Http\Controllers\Api\V1\InstagramWebhookController;
 use App\Http\Controllers\Api\V1\ManualContentController;
+use App\Http\Controllers\Api\V1\MarketIntelligenceController;
 use App\Http\Controllers\Api\V1\ManychatWebhookController;
 use App\Http\Controllers\Api\V1\SocialConnectionController;
 use App\Http\Controllers\Api\V1\SocialCampaignPlanController;
@@ -87,6 +88,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('trend-intelligence', [TrendIntelligenceController::class, 'show']);
             Route::post('trend-intelligence/refresh', [TrendIntelligenceController::class, 'refresh'])
                 ->middleware('throttle:4,1');
+            Route::get('market-intelligence', [MarketIntelligenceController::class, 'show']);
 
             Route::get('agent-command-center', [AgentCommandCenterController::class, 'show']);
             Route::get('autopilot', [AutopilotController::class, 'show']);
