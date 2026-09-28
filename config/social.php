@@ -52,6 +52,16 @@ return [
             ),
             'lookback_days' => (int) env('SOCIAL_TREND_LOOKBACK_DAYS', 14),
         ],
+        'market' => [
+            'enabled' => (bool) env('SOCIAL_MARKET_INTELLIGENCE_ENABLED', false),
+            'model' => env(
+                'SOCIAL_MARKET_INTELLIGENCE_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'lookback_days' => (int) env('SOCIAL_MARKET_LOOKBACK_DAYS', 30),
+            'max_sources' => max(10, min(100, (int) env('SOCIAL_MARKET_MAX_SOURCES', 40))),
+            'min_distinct_sources' => max(2, min(10, (int) env('SOCIAL_MARKET_MIN_DISTINCT_SOURCES', 3))),
+        ],
         'experiments' => [
             'enabled' => (bool) env('SOCIAL_EXPERIMENTS_ENABLED', false),
             'model' => env(
