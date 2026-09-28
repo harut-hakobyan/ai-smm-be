@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\Process\Process;
 
 final class SyncTenantWebsite
 {
@@ -397,12 +398,7 @@ final class SyncTenantWebsite
         $url = $candidate['url'];
         $this->assertPublicUrl($url);
 
-        $response = Http::accept('*/*')
-            ->withHeaders(['User-Agent' => 'AI-SMM-Website-Sync/1.0'])
-            ->connectTimeout(8)
-            ->timeout(35)
-            ->withOptions(['allow_redirects' => true])
-            ->get($url);
+        $response = $this->fetchMedia($url);
 
         if (! $response->successful()) {
             throw new RuntimeException('Media returned HTTP '.$response->status().'.');
@@ -597,13 +593,22 @@ final class SyncTenantWebsite
     /** @return array{width:?int,height:?int,duration_ms:?int,orientation:?string} */
     private function videoMetadata(string $path): array
     {
-        $command = sprintf(
-            'ffprobe -v error -show_entries format=duration -show_entries stream=codec_type,width,height -of json %s 2>/dev/null',
-            escapeshellarg($path),
-        );
+        $process = new Process([
+            'ffprobe',
+            '-v', 'error',
+            '-show_entries', 'format=duration',
+            '-show_entries', 'stream=codec_type,width,height',
+            '-of', 'json',
+            $path,
+        ]);
+        $process->setTimeout(25);
+        $process->run();
 
-        $output = shell_exec($command);
-        $decoded = is_string($output) ? json_decode($output, true) : null;
+        if (! $process->isSuccessful()) {
+            return ['width' => null, 'height' => null, 'duration_ms' => null, 'orientation' => null];
+        }
+
+        $decoded = json_decode($process->getOutput(), true);
 
         if (! is_array($decoded)) {
             return ['width' => null, 'height' => null, 'duration_ms' => null, 'orientation' => null];
@@ -636,6 +641,45 @@ final class SyncTenantWebsite
         if ($width > $height) return 'horizontal';
 
         return 'square';
+    }
+
+    private function fetchMedia(string $url): Response
+    {
+        $current = $url;
+
+        for ($redirects = 0; $redirects <= 4; $redirects++) {
+            $this->assertPublicUrl($current);
+
+            $response = Http::accept('*/*')
+                ->withHeaders(['User-Agent' => 'AI-SMM-Website-Sync/1.0'])
+                ->connectTimeout(8)
+                ->timeout(35)
+                ->withOptions(['allow_redirects' => false])
+                ->get($current);
+
+            if (! $response->redirect()) {
+                return $response;
+            }
+
+            if ($redirects >= 4) {
+                throw new RuntimeException('Media exceeded the redirect limit.');
+            }
+
+            $location = $response->header('Location');
+            if (! is_string($location) || trim($location) === '') {
+                throw new RuntimeException('Media returned a redirect without a Location header.');
+            }
+
+            $next = $this->resolve($current, trim($location));
+            if ($next === null) {
+                throw new RuntimeException('Media returned an invalid redirect target.');
+            }
+
+            $this->assertPublicUrl($next);
+            $current = $next;
+        }
+
+        throw new RuntimeException('Media redirect handling failed.');
     }
 
     private function supportedMime(string $mime): bool
