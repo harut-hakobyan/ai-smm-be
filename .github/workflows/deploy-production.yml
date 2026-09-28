@@ -79,6 +79,7 @@ jobs:
               echo
               echo 'SOCIAL_PUBLISH_ENABLED=true'
               echo 'SOCIAL_TREND_INTELLIGENCE_ENABLED=true'
+              echo 'SOCIAL_MARKET_INTELLIGENCE_ENABLED=true'
               echo 'SOCIAL_EXPERIMENTS_ENABLED=true'
               echo 'SOCIAL_REPLY_SEND_ENABLED=false'
               echo 'OPENAI_API_KEY='
@@ -103,6 +104,7 @@ jobs:
 
           set_env SOCIAL_PUBLISH_ENABLED true
           set_env SOCIAL_TREND_INTELLIGENCE_ENABLED true
+          set_env SOCIAL_MARKET_INTELLIGENCE_ENABLED true
           set_env SOCIAL_EXPERIMENTS_ENABLED true
           export DOCKER_BUILDKIT=1
           docker compose -f docker-compose.production.yml build app
