@@ -367,6 +367,8 @@ final class SocialSourceAssetController extends Controller
             'ai_enabled' => $asset->ai_enabled,
             'asset_type' => $asset->asset_type,
             'source_type' => $asset->source_type,
+            'source_url' => $asset->source_url,
+            'source_synced_at' => $asset->source_synced_at?->toIso8601String(),
             'original_name' => $asset->original_name,
             'mime_type' => $asset->mime_type,
             'bytes' => $asset->bytes,
