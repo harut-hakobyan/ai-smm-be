@@ -88,7 +88,7 @@ jobs:
               echo 'META_ADS_REDIRECT_URI=https://api.cardismantler.cc/api/v1/integrations/meta-ads/callback'
               echo 'META_ADS_GRAPH_BASE_URL=https://graph.facebook.com'
               echo 'META_ADS_GRAPH_VERSION=v24.0'
-              echo 'META_ADS_SCOPES=ads_management,ads_read,business_management'
+              echo 'META_ADS_SCOPES=ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,instagram_basic'
               echo 'SOCIAL_EXPERIMENTS_ENABLED=true'
               echo 'SOCIAL_REPLY_SEND_ENABLED=false'
               echo 'OPENAI_API_KEY='
