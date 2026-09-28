@@ -73,6 +73,10 @@ return [
                 'SOCIAL_PAID_GROWTH_PAUSED_WRITE_ENABLED',
                 false,
             ),
+            'paused_safety_monitor_enabled' => (bool) env(
+                'SOCIAL_PAID_GROWTH_PAUSED_SAFETY_MONITOR_ENABLED',
+                true,
+            ),
         ],
         'experiments' => [
             'enabled' => (bool) env('SOCIAL_EXPERIMENTS_ENABLED', false),
