@@ -62,6 +62,14 @@ return [
             'max_sources' => max(10, min(100, (int) env('SOCIAL_MARKET_MAX_SOURCES', 40))),
             'min_distinct_sources' => max(2, min(10, (int) env('SOCIAL_MARKET_MIN_DISTINCT_SOURCES', 3))),
         ],
+        'paid_growth' => [
+            'enabled' => (bool) env('SOCIAL_PAID_GROWTH_ENABLED', false),
+            'model' => env(
+                'SOCIAL_PAID_GROWTH_MODEL',
+                env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),
+            ),
+            'execution_enabled' => (bool) env('SOCIAL_PAID_GROWTH_EXECUTION_ENABLED', false),
+        ],
         'experiments' => [
             'enabled' => (bool) env('SOCIAL_EXPERIMENTS_ENABLED', false),
             'model' => env(
