@@ -19,6 +19,7 @@ use App\Services\Social\EvaluateTenantSocialExperiments;
 use App\Services\Social\InstagramSyncService;
 use App\Services\Social\ManageContentApproval;
 use App\Services\Social\ManageTenantTrendRefresh;
+use App\Services\Social\ManageTenantMarketIntelligence;
 use App\Services\Social\PlanTenantContentCalendar;
 use App\Services\Social\PlanTenantSocialCampaign;
 use App\Services\Social\RefreshSocialLearningPatterns;
@@ -59,6 +60,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         ResolveTenantSmmCapabilities $capabilities,
         InstagramSyncService $instagramSync,
         ManageTenantTrendRefresh $trends,
+        ManageTenantMarketIntelligence $market,
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
         RunRevenueIntelligence $revenueIntelligence,
@@ -145,6 +147,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $resolved,
                 $instagramSync,
                 $trends,
+                $market,
                 $learning,
                 $experiments,
                 $revenueIntelligence,
@@ -232,6 +235,7 @@ final class RunTenantAutopilotJob implements ShouldQueue
         array $resolved,
         InstagramSyncService $instagramSync,
         ManageTenantTrendRefresh $trends,
+        ManageTenantMarketIntelligence $market,
         RefreshSocialLearningPatterns $learning,
         EvaluateTenantSocialExperiments $experiments,
         RunRevenueIntelligence $revenueIntelligence,
@@ -250,6 +254,11 @@ final class RunTenantAutopilotJob implements ShouldQueue
                 $tenant,
                 $resolved,
                 $trends,
+            ),
+            'market_intelligence' => $this->refreshMarketIntelligence(
+                $tenant,
+                $resolved,
+                $market,
             ),
             'learning' => $this->refreshLearning(
                 $tenant,
@@ -362,6 +371,26 @@ final class RunTenantAutopilotJob implements ShouldQueue
         }
 
         return $trends->refreshIfNeeded($tenant);
+    }
+
+    /** @return array<string,mixed> */
+    private function refreshMarketIntelligence(
+        Tenant $tenant,
+        array $resolved,
+        ManageTenantMarketIntelligence $market,
+    ): array {
+        if (($resolved['stages']['market_intelligence'] ?? false) !== true) {
+            return [
+                '_step_status' => 'skipped',
+                'reason' => 'Market Intelligence is disabled for this tenant.',
+            ];
+        }
+
+        return $market->refreshIfNeeded(
+            $tenant,
+            false,
+            'autopilot',
+        );
     }
 
     /** @return array<string,mixed> */
