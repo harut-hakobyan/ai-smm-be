@@ -27,6 +27,10 @@ Schedule::command('social:refresh-trends')
     ->dailyAt('05:10')
     ->withoutOverlapping(180);
 
+Schedule::command('social:refresh-market-intelligence')
+    ->hourlyAt(50)
+    ->withoutOverlapping(50);
+
 Schedule::command('social:analyze-instagram-reels --limit=8')
     ->dailyAt('05:40')
     ->withoutOverlapping(180);
