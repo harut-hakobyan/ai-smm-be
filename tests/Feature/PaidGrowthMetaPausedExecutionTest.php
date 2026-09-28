@@ -7,6 +7,7 @@ use App\Jobs\ExecutePaidGrowthMetaPausedJob;
 use App\Models\MetaAdsConnection;
 use App\Models\PaidGrowthAdDraft;
 use App\Models\PaidGrowthExecutionPackage;
+use App\Models\PaidGrowthMetaActivationEvent;
 use App\Models\PaidGrowthMetaExecution;
 use App\Models\PaidGrowthMetaPerformanceSnapshot;
 use App\Models\PaidGrowthPlan;
@@ -517,6 +518,353 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_activation_flag_off_blocks_without_meta_calls(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Activation Off', 'activation-off');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        config()->set(
+            'social.openai.paid_growth.activation_enabled',
+            false,
+        );
+
+        Http::fake();
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/activate',
+                $this->activationPayload($execution, $package),
+            )
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'message',
+                'Paid Growth activation is disabled by the server safety flag.',
+            );
+
+        Http::assertNothingSent();
+        $this->assertSame(
+            0,
+            PaidGrowthMetaActivationEvent::query()->count(),
+        );
+        $this->assertSame(
+            'completed',
+            $execution->fresh()?->status,
+        );
+    }
+
+    public function test_human_confirmation_activates_once_and_manual_pause_stops_it(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Activation Meta', 'activation-meta');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        config()->set(
+            'social.openai.paid_growth.activation_enabled',
+            true,
+        );
+
+        $remote = [
+            'camp-1' => 'PAUSED',
+            'adset-1' => 'PAUSED',
+            'ad-1' => 'PAUSED',
+        ];
+        $activeCalls = [];
+
+        Http::fake(function (HttpRequest $request) use (
+            &$remote,
+            &$activeCalls,
+        ) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+            $id = basename($path);
+
+            if ($request->method() === 'GET'
+                && str_ends_with($path, '/ad-1/insights')) {
+                return Http::response([
+                    'data' => [[
+                        'ad_id' => 'ad-1',
+                        'account_currency' => 'AMD',
+                        'spend' => '0',
+                        'impressions' => '0',
+                        'clicks' => '0',
+                        'reach' => '0',
+                        'frequency' => null,
+                        'actions' => [],
+                        'action_values' => [],
+                    ]],
+                ], 200);
+            }
+
+            if ($request->method() === 'GET'
+                && array_key_exists($id, $remote)) {
+                return Http::response([
+                    'id' => $id,
+                    'status' => $remote[$id],
+                    'effective_status' => $remote[$id],
+                ], 200);
+            }
+
+            if ($request->method() === 'POST'
+                && array_key_exists($id, $remote)) {
+                $status = strtoupper(
+                    (string) ($request->data()['status'] ?? ''),
+                );
+
+                if ($status === 'ACTIVE') {
+                    $activeCalls[] = $id;
+                }
+
+                $remote[$id] = $status;
+
+                return Http::response(['success' => true], 200);
+            }
+
+            return Http::response([
+                'error' => [
+                    'code' => 100,
+                    'message' => 'Unexpected activation request.',
+                ],
+            ], 400);
+        });
+
+        $payload = $this->activationPayload(
+            $execution,
+            $package,
+        );
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/activate',
+                $payload,
+            )
+            ->assertOk()
+            ->assertJsonPath(
+                'data.execution.status',
+                'active',
+            )
+            ->assertJsonPath(
+                'data.activation_event.status',
+                'activated',
+            )
+            ->assertJsonPath(
+                'data.activation_event.result.automatic_agent_activation',
+                false,
+            )
+            ->assertJsonPath(
+                'data.activation_event.result.human_confirmation_required',
+                true,
+            );
+
+        $this->assertSame(
+            ['camp-1', 'adset-1', 'ad-1'],
+            $activeCalls,
+        );
+        $this->assertSame('ACTIVE', $remote['camp-1']);
+        $this->assertSame('ACTIVE', $remote['adset-1']);
+        $this->assertSame('ACTIVE', $remote['ad-1']);
+
+        $event = PaidGrowthMetaActivationEvent::query()
+            ->firstOrFail();
+
+        $this->assertSame('activated', $event->status);
+        $this->assertSame($user->id, $event->requested_by_user_id);
+
+        $callsBeforeBlockedActions = count(Http::recorded());
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/activate',
+                $payload,
+            )
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'message',
+                'This Meta execution was already activated once. Reactivation is intentionally unsupported.',
+            );
+
+        $this->assertCount(
+            $callsBeforeBlockedActions,
+            Http::recorded(),
+        );
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/sync',
+            )
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'message',
+                'PAUSED safety sync is not applied to an intentionally active execution. Use performance sync or Pause now.',
+            );
+
+        $this->assertCount(
+            $callsBeforeBlockedActions,
+            Http::recorded(),
+        );
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/pause',
+                ['reason' => 'Owner stopped live delivery.'],
+            )
+            ->assertOk()
+            ->assertJsonPath('data.status', 'paused')
+            ->assertJsonPath(
+                'data.remote_status.manual_pause.all_paused',
+                true,
+            );
+
+        $this->assertSame('PAUSED', $remote['camp-1']);
+        $this->assertSame('PAUSED', $remote['adset-1']);
+        $this->assertSame('PAUSED', $remote['ad-1']);
+        $this->assertSame(
+            'paused',
+            $execution->fresh()?->status,
+        );
+
+        $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/sync',
+            )
+            ->assertOk()
+            ->assertJsonPath(
+                'data.remote_status.safe_after_sync',
+                true,
+            );
+    }
+
+    public function test_partial_activation_failure_rolls_everything_back_to_paused(): void
+    {
+        [$user, $tenant, $package] = $this->fixture('Activation Rollback', 'activation-rollback');
+
+        $execution = $this->completedExecution(
+            $user,
+            $tenant,
+            $package,
+        );
+
+        config()->set(
+            'social.openai.paid_growth.activation_enabled',
+            true,
+        );
+
+        $remote = [
+            'camp-1' => 'PAUSED',
+            'adset-1' => 'PAUSED',
+            'ad-1' => 'PAUSED',
+        ];
+
+        Http::fake(function (HttpRequest $request) use (&$remote) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+            $id = basename($path);
+
+            if ($request->method() === 'GET'
+                && str_ends_with($path, '/ad-1/insights')) {
+                return Http::response([
+                    'data' => [[
+                        'ad_id' => 'ad-1',
+                        'account_currency' => 'AMD',
+                        'spend' => '0',
+                        'impressions' => '0',
+                        'clicks' => '0',
+                        'reach' => '0',
+                        'actions' => [],
+                        'action_values' => [],
+                    ]],
+                ], 200);
+            }
+
+            if ($request->method() === 'GET'
+                && array_key_exists($id, $remote)) {
+                return Http::response([
+                    'id' => $id,
+                    'status' => $remote[$id],
+                    'effective_status' => $remote[$id],
+                ], 200);
+            }
+
+            if ($request->method() === 'POST'
+                && array_key_exists($id, $remote)) {
+                $status = strtoupper(
+                    (string) ($request->data()['status'] ?? ''),
+                );
+
+                if ($id === 'adset-1' && $status === 'ACTIVE') {
+                    return Http::response([
+                        'error' => [
+                            'code' => 100,
+                            'message' => 'Simulated activation failure.',
+                        ],
+                    ], 400);
+                }
+
+                $remote[$id] = $status;
+
+                return Http::response(['success' => true], 200);
+            }
+
+            return Http::response([
+                'error' => [
+                    'code' => 100,
+                    'message' => 'Unexpected activation rollback request.',
+                ],
+            ], 400);
+        });
+
+        $response = $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug
+                .'/paid-growth/meta-executions/'.$execution->id
+                .'/activate',
+                $this->activationPayload(
+                    $execution,
+                    $package,
+                ),
+            )
+            ->assertUnprocessable();
+
+        $this->assertStringContainsString(
+            'Activation failed and PAUSE rollback was attempted',
+            (string) $response->json('message'),
+        );
+
+        $this->assertSame('PAUSED', $remote['camp-1']);
+        $this->assertSame('PAUSED', $remote['adset-1']);
+        $this->assertSame('PAUSED', $remote['ad-1']);
+
+        $event = PaidGrowthMetaActivationEvent::query()
+            ->firstOrFail();
+
+        $this->assertSame('rolled_back', $event->status);
+        $this->assertTrue(
+            (bool) ($event->result['rollback_all_paused'] ?? false),
+        );
+        $this->assertSame(
+            'completed',
+            $execution->fresh()?->status,
+        );
+    }
+
     public function test_server_kill_switch_blocks_meta_write_queueing(): void
     {
         [$user, $tenant, $package] = $this->fixture('Switch Meta', 'switch-meta');
@@ -994,6 +1342,18 @@ final class PaidGrowthMetaPausedExecutionTest extends TestCase
             'started_at' => now()->subMinute(),
             'completed_at' => now(),
         ]);
+    }
+
+    private function activationPayload(
+        PaidGrowthMetaExecution $execution,
+        PaidGrowthExecutionPackage $package,
+    ): array {
+        return [
+            'confirmation' => 'ACTIVATE PAID ADS',
+            'execution_uuid' => $execution->uuid,
+            'daily_budget' => (float) $package->daily_budget_major,
+            'currency' => (string) $package->currency,
+        ];
     }
 
     private function performanceResponse(
