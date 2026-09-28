@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\MarketIntelligenceRun;
 use App\Models\SmmDirectorRun;
 use App\Models\SocialContentGenerationRun;
 use App\Models\SocialContentReview;
@@ -20,6 +21,7 @@ final class BuildTenantAgentHealth
         $days = max(1, min(90, $days));
         $since = now()->subDays($days);
 
+        $marketRuns = MarketIntelligenceRun::query()->where('tenant_id', $tenant->id)->where('created_at', '>=', $since)->get();
         $directorRuns = SmmDirectorRun::query()->where('tenant_id', $tenant->id)->where('created_at', '>=', $since)->get();
         $generationRuns = SocialContentGenerationRun::query()->where('tenant_id', $tenant->id)->where('created_at', '>=', $since)->get();
         $visualRuns = SocialVisualGenerationRun::query()->where('tenant_id', $tenant->id)->where('created_at', '>=', $since)->get();
@@ -31,6 +33,18 @@ final class BuildTenantAgentHealth
         return [
             'window_days' => $days,
             'agents' => [
+                $this->runAgent(
+                    'market_intelligence',
+                    'Market Intelligence',
+                    $marketRuns->count(),
+                    $marketRuns->where('status', 'failed')->count(),
+                    [
+                        'completed' => $marketRuns->where('status', 'completed')->count(),
+                        'sources' => (int) $marketRuns->sum('sources_count'),
+                        'signals' => (int) $marketRuns->sum('signals_count'),
+                        'opportunities' => (int) $marketRuns->sum('opportunities_count'),
+                    ],
+                ),
                 $this->runAgent('director', 'SMM Director', $directorRuns->count(), $directorRuns->where('status', 'failed')->count()),
                 $this->runAgent('creator_critic', 'Creator + Critic', $generationRuns->count(), $generationRuns->where('status', 'failed')->count(), [
                     'reviews' => $reviews->count(),
