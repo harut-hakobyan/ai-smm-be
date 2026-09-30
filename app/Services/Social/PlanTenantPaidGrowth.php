@@ -223,6 +223,7 @@ final class PlanTenantPaidGrowth
                 ),
                 'high',
                 8000,
+                (int) config('social.openai.paid_growth.timeout_seconds', 180),
             );
 
             return $this->persist(

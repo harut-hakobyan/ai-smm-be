@@ -68,6 +68,10 @@ return [
         ],
         'paid_growth' => [
             'enabled' => (bool) env('SOCIAL_PAID_GROWTH_ENABLED', false),
+            'timeout_seconds' => max(
+                90,
+                min(540, (int) env('SOCIAL_PAID_GROWTH_TIMEOUT_SECONDS', 180)),
+            ),
             'model' => env(
                 'SOCIAL_PAID_GROWTH_MODEL',
                 env('SOCIAL_SMM_DIRECTOR_MODEL', 'gpt-5.6'),

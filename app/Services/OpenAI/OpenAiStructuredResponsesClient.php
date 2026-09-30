@@ -24,8 +24,9 @@ final class OpenAiStructuredResponsesClient
         string $model,
         string $reasoningEffort = 'low',
         int $maxOutputTokens = 4000,
+        int $timeoutSeconds = 90,
     ): array {
-        $response = $this->client()->post('/responses', [
+        $response = $this->client($timeoutSeconds)->post('/responses', [
             'model' => $model,
             'store' => false,
             'reasoning' => ['effort' => $reasoningEffort],
@@ -80,7 +81,7 @@ final class OpenAiStructuredResponsesClient
         throw new RuntimeException('OpenAI returned no structured output text.');
     }
 
-    private function client(): PendingRequest
+    private function client(int $timeoutSeconds): PendingRequest
     {
         $key = config('social.openai.api_key');
 
@@ -91,7 +92,7 @@ final class OpenAiStructuredResponsesClient
         return Http::withToken($key)
             ->acceptJson()
             ->connectTimeout(10)
-            ->timeout(90)
+            ->timeout(max(30, min(540, $timeoutSeconds)))
             ->baseUrl('https://api.openai.com/v1');
     }
 
