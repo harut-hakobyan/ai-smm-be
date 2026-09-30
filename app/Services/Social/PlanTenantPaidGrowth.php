@@ -9,7 +9,6 @@ use App\Models\MetaAdsConnection;
 use App\Models\PaidGrowthPlan;
 use App\Models\PaidGrowthPlanItem;
 use App\Models\PaidGrowthRun;
-use App\Models\SocialRevenueIntelligenceRun;
 use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use App\Services\OpenAI\OpenAiStructuredResponsesClient;
@@ -25,7 +24,7 @@ final class PlanTenantPaidGrowth
         private readonly OpenAiStructuredResponsesClient $openai,
         private readonly BuildTenantSmmBriefing $briefing,
         private readonly BuildTenantMarketIntelligence $market,
-        private readonly BuildSalesAttributionIntelligence $salesAttribution,
+        private readonly RefreshTenantMarketIntelligence $marketRefresh,
     ) {}
 
     /**
@@ -41,20 +40,6 @@ final class PlanTenantPaidGrowth
         string $trigger = 'manual',
         ?PaidGrowthRun $existingRun = null,
     ): PaidGrowthPlan {
-        $revenueRun = SocialRevenueIntelligenceRun::query()
-            ->where('tenant_id', $tenant->id)
-            ->where('status', 'completed')
-            ->whereNotNull('result')
-            ->latest('completed_at')
-            ->latest('id')
-            ->first();
-
-        if (! $revenueRun) {
-            throw new RuntimeException(
-                'Run Revenue Intelligence successfully before creating a Paid Growth plan.',
-            );
-        }
-
         $marketRun = MarketIntelligenceRun::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'completed')
@@ -83,12 +68,6 @@ final class PlanTenantPaidGrowth
             ->limit(100)
             ->get(['id', 'kind', 'title', 'content', 'metadata', 'verified_at']);
 
-        if ($verifiedProducts->isEmpty()) {
-            throw new RuntimeException(
-                'Paid Growth requires at least one verified product or service in Business Knowledge.',
-            );
-        }
-
         $assets = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
@@ -108,12 +87,30 @@ final class PlanTenantPaidGrowth
 
         $context = $this->briefing->build($tenant, 90);
         $market = $this->market->build($tenant);
-        $sales = $this->salesAttribution->build($tenant, 180);
+
+        if (($market['ready'] ?? false) !== true || $this->marketIsStale($market)) {
+            $this->marketRefresh->refresh($tenant, 'paid_growth_cold_start');
+
+            $marketRun = MarketIntelligenceRun::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('status', 'completed')
+                ->latest('completed_at')
+                ->latest('id')
+                ->first();
+
+            $market = $this->market->build($tenant);
+        }
+
+        if (($market['ready'] ?? false) !== true) {
+            throw new RuntimeException(
+                'Cold-start Ads Intelligence needs a completed external market scan before it can recommend Meta fields.',
+            );
+        }
 
         $run = $existingRun ?? new PaidGrowthRun();
         $run->forceFill([
             'tenant_id' => $tenant->id,
-            'social_revenue_intelligence_run_id' => $revenueRun->id,
+            'social_revenue_intelligence_run_id' => null,
             'market_intelligence_run_id' => $marketRun?->id,
             'status' => 'running',
             'trigger' => Str::limit($trigger, 32, ''),
@@ -122,9 +119,10 @@ final class PlanTenantPaidGrowth
                 'currency' => $currency,
                 'max_items' => $maxItems,
                 'execution_mode' => 'planning_only',
+                'analysis_mode' => 'cold_start_market',
             ],
             'context_snapshot' => [
-                'revenue_run_id' => $revenueRun->id,
+                'analysis_mode' => 'cold_start_market',
                 'market_run_id' => $marketRun?->id,
                 'verified_products' => $verifiedProducts->map(
                     static fn (BusinessKnowledgeItem $item): array => [
@@ -134,8 +132,16 @@ final class PlanTenantPaidGrowth
                         'verified_at' => $item->verified_at?->toIso8601String(),
                     ],
                 )->values()->all(),
-                'sales_measurement_readiness' => $sales['measurement_readiness'] ?? [],
                 'market_ready' => $market['ready'] ?? false,
+                'market_completed_at' => $market['completed_at'] ?? null,
+                'historical_private_data_used' => false,
+                'ignored_for_cold_start' => [
+                    'past_orders',
+                    'historical_product_sales',
+                    'instagram_dms_and_leads',
+                    'repeat_buyers',
+                    'historical_audience_performance',
+                ],
             ],
             'error' => null,
             'started_at' => now(),
@@ -158,15 +164,23 @@ final class PlanTenantPaidGrowth
                             'metadata' => $item->metadata ?? [],
                         ],
                     )->values()->all(),
-                    'revenue_intelligence' => $revenueRun->result ?? [],
+                    'analysis_date' => now($tenant->timezone)->toDateString(),
+                    'analysis_mode' => 'cold_start_market',
                     'external_market_intelligence' => $market,
-                    'sales_attribution' => $sales,
-                    'audience_intelligence' => $context['audience_intelligence'] ?? [],
-                    'conversation_intelligence' => $context['conversation_intelligence'] ?? [],
-                    'visual_intelligence' => $context['visual_intelligence'] ?? [],
-                    'publication_performance_intelligence' => $context['publication_performance_intelligence'] ?? [],
-                    'source_media_inventory' => $context['source_media_inventory'] ?? [],
                     'available_paid_creative_assets' => $this->assetRows($assets),
+                    'cold_start_policy' => [
+                        'use_past_orders' => false,
+                        'use_historical_product_sales' => false,
+                        'use_instagram_dms_or_leads' => false,
+                        'use_repeat_buyers' => false,
+                        'use_historical_audience_performance' => false,
+                        'allowed_evidence' => [
+                            'current_external_market_research',
+                            'current_verified_business_knowledge',
+                            'current_media_library_visual_analysis',
+                            'current_date_seasonality_and_occasions',
+                        ],
+                    ],
                     'planning_constraints' => [
                         'execution_mode' => 'planning_only',
                         'max_items' => $maxItems,
@@ -174,10 +188,6 @@ final class PlanTenantPaidGrowth
                         'currency' => $currency,
                         'allowed_audience_types' => [
                             'broad_acquisition',
-                            'warm_engagement',
-                            'website_retargeting',
-                            'customer_repeat',
-                            'customer_seed_expansion',
                         ],
                         'allowed_destinations' => [
                             'website',
@@ -198,6 +208,11 @@ final class PlanTenantPaidGrowth
                         ] : null,
                         'customer_list_available' => false,
                         'website_pixel_verified' => false,
+                        'cold_start_market_only' => true,
+                        'require_field_level_reasoning' => true,
+                        'require_field_level_evidence' => true,
+                        'require_field_level_confidence' => true,
+                        'require_alternative_test_for_each_field' => true,
                         'human_approval_required' => true,
                         'real_money_execution_allowed' => false,
                     ],
@@ -267,15 +282,24 @@ final class PlanTenantPaidGrowth
         $assetMap = $assets->keyBy('id');
 
         $eligibleItems = collect($items)
-            ->filter(function ($candidate) use ($verifiedTitles): bool {
+            ->filter(function ($candidate) use ($verifiedTitles, $assetMap): bool {
                 if (! is_array($candidate)) {
                     return false;
                 }
 
-                return $this->verifiedProductMatch(
-                    trim((string) ($candidate['product_name'] ?? '')),
-                    $verifiedTitles,
-                );
+                $productName = trim((string) ($candidate['product_name'] ?? ''));
+                if ($productName === '') {
+                    return false;
+                }
+
+                if ($this->verifiedProductMatch($productName, $verifiedTitles)) {
+                    return true;
+                }
+
+                return collect((array) ($candidate['creative_asset_ids'] ?? []))
+                    ->filter(static fn ($id): bool => is_numeric($id))
+                    ->map(static fn ($id): int => (int) $id)
+                    ->contains(fn (int $id): bool => $assetMap->has($id));
             })
             ->values();
 
@@ -336,6 +360,11 @@ final class PlanTenantPaidGrowth
                     'sensitive_targeting_forbidden' => true,
                     'cross_tenant_private_data_forbidden' => true,
                     'budget_amount_only_from_user_guardrail' => true,
+                    'analysis_mode_cold_start_market' => true,
+                    'historical_private_data_ignored' => true,
+                    'media_observed_products_allowed_for_planning' => true,
+                    'product_availability_must_be_confirmed_before_activation' => true,
+                    'market_evidence_required' => true,
                 ],
                 'planned_at' => now(),
             ]);
@@ -363,17 +392,7 @@ final class PlanTenantPaidGrowth
                     ? round($dailyBudget * ($share / 100.0), 2)
                     : null;
 
-                $audienceType = $this->enum(
-                    $candidate['audience_type'] ?? null,
-                    [
-                        'broad_acquisition',
-                        'warm_engagement',
-                        'website_retargeting',
-                        'customer_repeat',
-                        'customer_seed_expansion',
-                    ],
-                    'broad_acquisition',
-                );
+                $audienceType = 'broad_acquisition';
 
                 $requirements = $this->audienceRequirements($audienceType);
                 $readiness = $assetIds === []
@@ -431,6 +450,12 @@ final class PlanTenantPaidGrowth
                         '',
                     ),
                     'audience_constraints' => [
+                        'analysis_mode' => 'cold_start_market',
+                        'historical_private_data_used' => false,
+                        'product_source' => $this->verifiedProductMatch(
+                            $productName,
+                            $verifiedTitles,
+                        ) ? 'verified_business_knowledge' : 'observed_current_media',
                         'commercial_segment_only' => true,
                         'sensitive_traits_forbidden' => true,
                         'named_person_targeting_forbidden' => true,
@@ -441,6 +466,12 @@ final class PlanTenantPaidGrowth
                         'exclusions' => is_array($candidate['exclusions'] ?? null)
                             ? array_slice($candidate['exclusions'], 0, 10)
                             : [],
+                        'meta_field_recommendations' => is_array(
+                            $candidate['meta_field_recommendations'] ?? null,
+                        ) ? $candidate['meta_field_recommendations'] : [],
+                        'experiment_design' => is_array(
+                            $candidate['experiment_design'] ?? null,
+                        ) ? $candidate['experiment_design'] : [],
                     ],
                     'creative_asset_ids' => $assetIds,
                     'creative_direction' => Str::limit(
@@ -490,8 +521,10 @@ final class PlanTenantPaidGrowth
                         'planning_only' => true,
                         'requires_human_approval' => true,
                         'requires_meta_ads_connection' => true,
-                        'requires_verified_tenant_product' => true,
+                        'requires_verified_tenant_product_before_activation' => true,
+                        'media_observed_product_allowed_for_planning' => true,
                         'requires_real_tenant_media' => true,
+                        'requires_product_availability_confirmation_before_activation' => true,
                         'no_sensitive_targeting' => true,
                         'no_cross_tenant_private_data' => true,
                         'no_invented_price_offer_stock_or_delivery' => true,
@@ -566,6 +599,59 @@ final class PlanTenantPaidGrowth
     /** @return array<string,mixed> */
     private function schema(): array
     {
+        $fieldRecommendation = [
+            'type' => 'object',
+            'properties' => [
+                'value' => ['type' => 'string'],
+                'reason' => ['type' => 'string'],
+                'evidence' => [
+                    'type' => 'array',
+                    'minItems' => 1,
+                    'maxItems' => 5,
+                    'items' => ['type' => 'string'],
+                ],
+                'confidence' => [
+                    'type' => 'number',
+                    'minimum' => 0,
+                    'maximum' => 100,
+                ],
+                'alternative_test' => ['type' => 'string'],
+            ],
+            'required' => [
+                'value',
+                'reason',
+                'evidence',
+                'confidence',
+                'alternative_test',
+            ],
+            'additionalProperties' => false,
+        ];
+
+        $metaFields = [
+            'campaign_objective',
+            'buying_type',
+            'conversion_location',
+            'performance_goal',
+            'location',
+            'age_range',
+            'gender',
+            'languages',
+            'audience_strategy',
+            'detailed_targeting',
+            'placements',
+            'ad_format',
+            'call_to_action',
+            'budget_delivery',
+            'schedule',
+            'creative_asset',
+            'copy_angle',
+        ];
+
+        $metaProperties = [];
+        foreach ($metaFields as $field) {
+            $metaProperties[$field] = $fieldRecommendation;
+        }
+
         return [
             'type' => 'object',
             'properties' => [
@@ -591,8 +677,6 @@ final class PlanTenantPaidGrowth
                                     'direct_order',
                                     'qualified_dm',
                                     'website_order',
-                                    'repeat_order',
-                                    'upsell',
                                     'product_discovery',
                                 ],
                             ],
@@ -603,19 +687,12 @@ final class PlanTenantPaidGrowth
                                     'revenue',
                                     'qualified_dms',
                                     'website_conversions',
-                                    'repeat_orders',
                                     'purchase_intent',
                                 ],
                             ],
                             'audience_type' => [
                                 'type' => 'string',
-                                'enum' => [
-                                    'broad_acquisition',
-                                    'warm_engagement',
-                                    'website_retargeting',
-                                    'customer_repeat',
-                                    'customer_seed_expansion',
-                                ],
+                                'enum' => ['broad_acquisition'],
                             ],
                             'audience_hypothesis' => ['type' => 'string'],
                             'geography' => [
@@ -635,6 +712,7 @@ final class PlanTenantPaidGrowth
                             ],
                             'creative_asset_ids' => [
                                 'type' => 'array',
+                                'minItems' => 1,
                                 'maxItems' => 4,
                                 'items' => ['type' => 'integer'],
                             ],
@@ -667,6 +745,40 @@ final class PlanTenantPaidGrowth
                                 'minimum' => 0,
                                 'maximum' => 100,
                             ],
+                            'meta_field_recommendations' => [
+                                'type' => 'object',
+                                'properties' => $metaProperties,
+                                'required' => $metaFields,
+                                'additionalProperties' => false,
+                            ],
+                            'experiment_design' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'hypothesis' => ['type' => 'string'],
+                                    'control' => ['type' => 'string'],
+                                    'variant' => ['type' => 'string'],
+                                    'single_variable' => ['type' => 'string'],
+                                    'duration_days' => [
+                                        'type' => 'integer',
+                                        'minimum' => 1,
+                                        'maximum' => 14,
+                                    ],
+                                    'primary_success_metric' => ['type' => 'string'],
+                                    'stop_condition' => ['type' => 'string'],
+                                    'scale_condition' => ['type' => 'string'],
+                                ],
+                                'required' => [
+                                    'hypothesis',
+                                    'control',
+                                    'variant',
+                                    'single_variable',
+                                    'duration_days',
+                                    'primary_success_metric',
+                                    'stop_condition',
+                                    'scale_condition',
+                                ],
+                                'additionalProperties' => false,
+                            ],
                             'evidence' => [
                                 'type' => 'array',
                                 'minItems' => 1,
@@ -696,6 +808,8 @@ final class PlanTenantPaidGrowth
                             'budget_share_percent',
                             'priority_score',
                             'confidence',
+                            'meta_field_recommendations',
+                            'experiment_design',
                             'evidence',
                             'assumptions',
                         ],
@@ -711,65 +825,82 @@ final class PlanTenantPaidGrowth
     private function instructions(): string
     {
         return <<<'PROMPT'
-Act as a senior paid-growth strategist for one isolated business tenant.
+Act as a senior performance-marketing strategist and Meta Ads media buyer for one isolated business tenant.
 
-Build a ranked planning-only paid acquisition and retargeting portfolio. Your job is to answer:
-1) which VERIFIED tenant product/service is commercially strongest,
-2) which broad commercial audience segment should be tested,
-3) which REAL tenant-owned media assets best support the test,
-4) what conversion goal and destination should be used,
-5) how the supplied user budget should be distributed.
+This is COLD-START MARKET MODE. Build a professional ad recommendation from:
+1) fresh external market intelligence,
+2) current verified business knowledge when present,
+3) current Media Library visual/product analysis,
+4) current date, seasonality and occasion demand.
 
-Hard execution boundary:
-- You are planning only. You cannot create, edit, enable, pause or spend on ads.
-- Never claim that a campaign, audience or ad was created.
-- Never invent an ad-account capability.
-- human approval and a separate Meta Ads connection are required before execution.
+DO NOT use or infer from past orders, historical bouquet sales, Instagram DMs/leads, repeat buyers, historical audience performance or historical ad performance in this mode.
 
-Factual authority:
-- verified_products_and_services is the only authority for what the tenant sells.
-- available_paid_creative_assets is the only allowed source for creative_asset_ids.
-- External market intelligence is evidence and hypothesis support, never tenant product/stock/price/offer authority.
-- Revenue Intelligence and attributed orders are stronger tenant-specific commercial evidence than engagement.
-- Never invent prices, discounts, stock, availability, guarantees, delivery promises, testimonials or operational claims.
+Primary job:
+- Analyze the current market first.
+- Inspect what products/arrangements are visibly present in current tenant-owned media.
+- Recommend which current Muse product/arrangement should be advertised now.
+- Translate that decision into exact Meta Ads Manager fields the owner can fill.
+- For EVERY Meta field provide the recommended value, why it was chosen, concrete supplied evidence, confidence 0-100, and a practical alternative test.
 
-Commercial priority:
-- Optimize toward orders and revenue first.
-- Prefer verified conversion/order evidence over clicks, likes or reach.
-- Use external market demand, timing and competition to improve which verified products are tested.
-- Use organic performance only as supporting evidence when conversion evidence is sparse.
-- Do not force a market opportunity when tenant evidence contradicts it.
-- Separate exploit tests (proven tenant evidence) from exploration tests (credible market opportunity).
+Required Meta fields:
+campaign_objective, buying_type, conversion_location, performance_goal, location, age_range, gender, languages, audience_strategy, detailed_targeting, placements, ad_format, call_to_action, budget_delivery, schedule, creative_asset, copy_angle.
+
+Field standards:
+- Use Meta-style values, not vague marketing prose.
+- detailed_targeting must contain specific candidate interests/themes only when supported by market/product evidence. If Meta availability is not verified, explicitly say candidates must be checked in Ads Manager and give broad/Advantage+ as the alternative test.
+- age_range and gender are hypotheses, not facts. Prefer broad targeting when evidence is weak.
+- location must stay inside supplied market/service-area evidence.
+- placements must match the selected real asset's format and the commercial hypothesis.
+- creative_asset must name the exact Media Library asset ID(s).
+- budget_delivery may only use a currency amount if planning_constraints.daily_test_budget was supplied. Otherwise recommend percentage allocation and say that no amount was supplied.
+- schedule must reflect current occasion/season evidence when credible.
+- Do not pretend a field is verified when it is only a hypothesis.
+
+Product authority:
+- verified_products_and_services are authoritative product facts when present.
+- If verified products are empty, you MAY plan around a product/arrangement visibly observed in available_paid_creative_assets, but must treat price, stock, exact flower count, availability, delivery promise and fulfillment as unknown until the owner confirms them.
+- Never invent a bouquet, flower count, price, discount, stock level, delivery promise, guarantee, testimonial or operational claim.
+- Select only real tenant asset IDs supplied in available_paid_creative_assets.
+- Never recommend an AI-generated substitute product.
+
+Market evidence:
+- External market intelligence is evidence for demand, timing, competitor behavior, public price bands, buyer hypotheses and creative patterns.
+- It is NOT authority for Muse inventory, prices, stock, delivery or fulfillment.
+- Prefer signals supported by multiple sources and lower confidence when evidence is thin or conflicting.
 
 Audience rules:
-- audience_hypothesis must describe a commercial segment, intent/context or first-party relationship, never named people.
-- Never target or infer sensitive personal characteristics including race, ethnicity, religion, health, disability, sexual orientation, political beliefs, union membership or similarly sensitive traits.
-- Never use another tenant's private data.
-- broad_acquisition is the default for finding new customers when first-party targeting capabilities are not verified.
-- warm_engagement requires Meta engagement-audience capability before execution.
-- website_retargeting requires verified website pixel/event capability before execution.
-- customer_repeat requires a lawful first-party customer audience and appropriate permissions before execution.
-- customer_seed_expansion requires a lawful first-party seed audience and Meta capability before execution.
-- Because current planning_constraints say these external capabilities are unavailable, such audience types may be recommended as future tests but must be understood as not executable yet.
-- Geography must stay within the supplied tenant market/business service area evidence. Do not invent a city or delivery area.
+- Cold-start recommendations must use broad_acquisition as the plan audience_type.
+- Within the Meta field recommendations, compare broad/Advantage+ against interest-based hypotheses when useful.
+- Never target named individuals.
+- Never target or infer sensitive traits such as race, ethnicity, religion, health, disability, sexual orientation, political beliefs or union membership.
+- Do not use another tenant's private data.
 
-Creative rules:
-- Select only asset IDs present in available_paid_creative_assets.
-- Prefer assets that visibly match the verified product and have sufficient analysis confidence.
-- If no real matching asset exists, return an empty creative_asset_ids list and state the missing asset in assumptions.
-- Do not recommend AI-generated substitute products.
+Experiment design:
+- Every item must include one controlled A/B test.
+- Change ONE meaningful variable between control and variant where possible.
+- Success must be measured with a commercial result such as qualified conversations, orders, conversion value or cost per result, not likes.
+- Because there is no historical Muse ad benchmark in cold-start mode, do not invent a numeric CPA/ROAS threshold. Describe stop/scale rules using the supplied budget guardrail and observed commercial results.
 
-Budget rules:
-- If planning_constraints.daily_test_budget is null, allocate budget_share_percent only; do not invent a currency amount.
-- If a daily budget is provided, budget_share_percent across selected items should total approximately 100%.
-- Favor measured winners but reserve controlled exploration when evidence supports it.
-- Do not recommend automatic budget increases, real spend or scaling actions in this planning-only stage.
-
-Evidence:
-- Every item must cite concrete supplied evidence strings.
-- Distinguish measured tenant evidence, external market evidence and assumptions.
-- Lower confidence when data is sparse, conflicting or capability-dependent.
+Execution boundary:
+- Planning only.
+- Never claim an ad, audience or campaign was created.
+- Human review is required.
+- Real-money activation stays disabled unless a separate approved execution flow explicitly enables it.
 PROMPT;
+    }
+
+    private function marketIsStale(array $market): bool
+    {
+        $completedAt = trim((string) ($market['completed_at'] ?? ''));
+        if ($completedAt === '') {
+            return true;
+        }
+
+        try {
+            return now()->diffInHours(\Carbon\CarbonImmutable::parse($completedAt), true) > 72;
+        } catch (\Throwable) {
+            return true;
+        }
     }
 
     /** @return array{external_capability_required:bool,capability:string|null} */
