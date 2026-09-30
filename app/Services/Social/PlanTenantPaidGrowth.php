@@ -296,16 +296,26 @@ final class PlanTenantPaidGrowth
                     return true;
                 }
 
-                return collect((array) ($candidate['creative_asset_ids'] ?? []))
+                $candidateAssetIds = collect(
+                    (array) ($candidate['creative_asset_ids'] ?? []),
+                )
                     ->filter(static fn ($id): bool => is_numeric($id))
                     ->map(static fn ($id): int => (int) $id)
-                    ->contains(fn (int $id): bool => $assetMap->has($id));
+                    ->filter(fn (int $id): bool => $assetMap->has($id))
+                    ->values()
+                    ->all();
+
+                return $this->mediaProductMatch(
+                    $productName,
+                    $candidateAssetIds,
+                    $assetMap,
+                );
             })
             ->values();
 
         if ($eligibleItems->isEmpty()) {
             throw new RuntimeException(
-                'Paid Growth Agent produced no items that matched verified tenant products.',
+                'Paid Growth Agent produced no items grounded in verified tenant products or current tenant media.',
             );
         }
 
@@ -928,6 +938,96 @@ PROMPT;
                 'capability' => null,
             ],
         };
+    }
+
+    /**
+     * @param list<int> $assetIds
+     * @param Collection<int,SocialSourceAsset> $assetMap
+     */
+    private function mediaProductMatch(
+        string $productName,
+        array $assetIds,
+        Collection $assetMap,
+    ): bool {
+        if ($assetIds === []) {
+            return false;
+        }
+
+        $generic = [
+            'flower', 'flowers', 'floral', 'bouquet', 'bouquets',
+            'arrangement', 'arrangements', 'gift', 'gifting',
+            'premium', 'large', 'small', 'medium', 'mixed',
+            'hand', 'tied', 'handtied', 'fresh', 'beautiful',
+        ];
+
+        $tokens = collect(
+            preg_split(
+                '/[^\\p{L}\\p{N}]+/u',
+                mb_strtolower(trim($productName)),
+            ) ?: [],
+        )
+            ->map(static fn ($token): string => trim((string) $token))
+            ->filter(static fn (string $token): bool =>
+                mb_strlen($token) >= 3
+                && ! in_array($token, $generic, true)
+            )
+            ->unique()
+            ->values();
+
+        if ($tokens->isEmpty()) {
+            return false;
+        }
+
+        $haystack = collect($assetIds)
+            ->map(fn (int $id): ?SocialSourceAsset => $assetMap->get($id))
+            ->filter()
+            ->map(static function (SocialSourceAsset $asset): string {
+                $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+                $image = is_array($metadata['image_profile'] ?? null)
+                    ? $metadata['image_profile']
+                    : [];
+                $video = is_array($metadata['video_profile'] ?? null)
+                    ? $metadata['video_profile']
+                    : [];
+                $profile = $image !== [] ? $image : $video;
+
+                $entities = collect(
+                    is_array($profile['business_entities'] ?? null)
+                        ? $profile['business_entities']
+                        : [],
+                )
+                    ->filter(static fn ($row): bool => is_array($row))
+                    ->pluck('name')
+                    ->filter()
+                    ->implode(' ');
+
+                $attributes = collect(
+                    is_array($profile['business_attributes'] ?? null)
+                        ? $profile['business_attributes']
+                        : [],
+                )
+                    ->filter(static fn ($row): bool => is_array($row))
+                    ->map(static fn (array $row): string =>
+                        trim((string) ($row['value'] ?? ''))
+                    )
+                    ->filter()
+                    ->implode(' ');
+
+                return mb_strtolower(implode(' ', [
+                    (string) $asset->title,
+                    (string) $asset->alt_text,
+                    implode(' ', is_array($asset->tags) ? $asset->tags : []),
+                    (string) ($profile['summary'] ?? ''),
+                    (string) ($profile['domain_summary'] ?? ''),
+                    $entities,
+                    $attributes,
+                ]));
+            })
+            ->implode(' ');
+
+        return $tokens->contains(
+            static fn (string $token): bool => str_contains($haystack, $token),
+        );
     }
 
     private function verifiedProductMatch(
