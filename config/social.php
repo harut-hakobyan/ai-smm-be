@@ -70,7 +70,11 @@ return [
             'enabled' => (bool) env('SOCIAL_PAID_GROWTH_ENABLED', false),
             'timeout_seconds' => max(
                 90,
-                min(540, (int) env('SOCIAL_PAID_GROWTH_TIMEOUT_SECONDS', 180)),
+                min(540, (int) env('SOCIAL_PAID_GROWTH_TIMEOUT_SECONDS', 240)),
+            ),
+            'max_output_tokens' => max(
+                8000,
+                min(30000, (int) env('SOCIAL_PAID_GROWTH_MAX_OUTPUT_TOKENS', 20000)),
             ),
             'model' => env(
                 'SOCIAL_PAID_GROWTH_MODEL',

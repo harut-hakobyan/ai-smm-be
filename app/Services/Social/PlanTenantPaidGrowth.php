@@ -222,8 +222,8 @@ final class PlanTenantPaidGrowth
                     config('social.openai.director.model', 'gpt-5.6'),
                 ),
                 'high',
-                8000,
-                (int) config('social.openai.paid_growth.timeout_seconds', 180),
+                (int) config('social.openai.paid_growth.max_output_tokens', 20000),
+                (int) config('social.openai.paid_growth.timeout_seconds', 240),
             );
 
             return $this->persist(
