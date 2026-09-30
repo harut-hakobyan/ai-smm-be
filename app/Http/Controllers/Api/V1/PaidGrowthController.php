@@ -8,7 +8,6 @@ use App\Jobs\PlanTenantPaidGrowthJob;
 use App\Models\MetaAdsConnection;
 use App\Models\PaidGrowthPlan;
 use App\Models\PaidGrowthRun;
-use App\Models\SocialRevenueIntelligenceRun;
 use App\Models\Tenant;
 use App\Services\Social\ResolveTenantSmmCapabilities;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +45,8 @@ final class PaidGrowthController extends Controller
             'data' => [
                 'enabled' => ($resolved['stages']['paid_growth'] ?? false) === true,
                 'execution_mode' => 'planning_only',
+                'analysis_mode' => 'cold_start_market',
+                'historical_private_data_used' => false,
                 'real_money_execution_allowed' => false,
                 'meta_ads_connection' => [
                     'configured' => config('social.meta_ads.enabled') === true
@@ -134,20 +135,6 @@ final class PaidGrowthController extends Controller
             'OpenAI API key is not configured.',
         );
 
-        $revenueRun = SocialRevenueIntelligenceRun::query()
-            ->where('tenant_id', $tenant->id)
-            ->where('status', 'completed')
-            ->whereNotNull('result')
-            ->latest('completed_at')
-            ->latest('id')
-            ->first();
-
-        abort_unless(
-            $revenueRun !== null,
-            422,
-            'Run Revenue Intelligence successfully before creating a Paid Growth plan.',
-        );
-
         $running = PaidGrowthRun::query()
             ->where('tenant_id', $tenant->id)
             ->whereIn('status', ['queued', 'running'])
@@ -168,11 +155,12 @@ final class PaidGrowthController extends Controller
             'max_items' => (int) ($validated['max_items'] ?? 5),
             'trigger' => 'dashboard',
             'execution_mode' => 'planning_only',
+            'analysis_mode' => 'cold_start_market',
         ];
 
         $run = PaidGrowthRun::query()->create([
             'tenant_id' => $tenant->id,
-            'social_revenue_intelligence_run_id' => $revenueRun->id,
+            'social_revenue_intelligence_run_id' => null,
             'status' => 'queued',
             'trigger' => 'dashboard',
             'request' => $payload,

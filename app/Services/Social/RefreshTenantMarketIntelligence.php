@@ -83,30 +83,77 @@ final class RefreshTenantMarketIntelligence
             ->get(['id', 'asset_type', 'title', 'tags', 'metadata'])
             ->map(static function (SocialSourceAsset $asset): array {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+                $image = is_array($metadata['image_profile'] ?? null)
+                    ? $metadata['image_profile']
+                    : [];
+                $video = is_array($metadata['video_profile'] ?? null)
+                    ? $metadata['video_profile']
+                    : [];
+                $profile = $image !== [] ? $image : $video;
+                $entities = is_array($profile['business_entities'] ?? null)
+                    ? $profile['business_entities']
+                    : [];
+
+                $entityNames = collect($entities)
+                    ->filter(static fn ($row): bool => is_array($row))
+                    ->map(static fn (array $row): string =>
+                        trim((string) ($row['name'] ?? ''))
+                    )
+                    ->filter()
+                    ->unique()
+                    ->take(12)
+                    ->values()
+                    ->all();
+
+                $productTypes = collect($entities)
+                    ->filter(static fn ($row): bool =>
+                        is_array($row)
+                        && in_array(
+                            (string) ($row['category'] ?? ''),
+                            ['arrangement_type', 'flower_type', 'product_type'],
+                            true,
+                        )
+                    )
+                    ->map(static fn (array $row): string =>
+                        trim((string) ($row['name'] ?? ''))
+                    )
+                    ->filter()
+                    ->unique()
+                    ->take(12)
+                    ->values()
+                    ->all();
 
                 return [
                     'id' => $asset->id,
                     'asset_type' => $asset->asset_type,
                     'title' => $asset->title,
                     'tags' => array_slice(
-                        is_array($asset->tags) ? $asset->tags : [],
+                        is_array($profile['tags'] ?? null)
+                            ? $profile['tags']
+                            : (is_array($asset->tags) ? $asset->tags : []),
                         0,
                         12,
                     ),
-                    'detected_subjects' => array_slice(
-                        is_array($metadata['detected_subjects'] ?? null)
-                            ? $metadata['detected_subjects']
+                    'summary' => $profile['summary'] ?? null,
+                    'domain_summary' => $profile['domain_summary'] ?? null,
+                    'detected_subjects' => $entityNames,
+                    'product_types' => $productTypes,
+                    'occasion_fit' => array_slice(
+                        is_array($profile['occasion_fit'] ?? null)
+                            ? $profile['occasion_fit']
                             : [],
                         0,
-                        12,
+                        10,
                     ),
-                    'product_types' => array_slice(
-                        is_array($metadata['product_types'] ?? null)
-                            ? $metadata['product_types']
+                    'business_entities' => array_slice($entities, 0, 12),
+                    'business_attributes' => array_slice(
+                        is_array($profile['business_attributes'] ?? null)
+                            ? $profile['business_attributes']
                             : [],
                         0,
-                        12,
+                        10,
                     ),
+                    'profile_confidence' => $profile['confidence'] ?? null,
                 ];
             })
             ->values()
