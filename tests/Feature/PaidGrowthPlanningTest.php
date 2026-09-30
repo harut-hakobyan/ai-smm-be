@@ -5,9 +5,10 @@ namespace Tests\Feature;
 
 use App\Models\BusinessKnowledgeItem;
 use App\Models\BusinessProfile;
+use App\Models\MarketIntelligenceRun;
+use App\Models\MarketIntelligenceSignal;
 use App\Models\PaidGrowthPlan;
 use App\Models\PaidGrowthRun;
-use App\Models\SocialRevenueIntelligenceRun;
 use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use App\Models\TenantSetting;
@@ -30,7 +31,7 @@ final class PaidGrowthPlanningTest extends TestCase
         config()->set('social.openai.paid_growth.enabled', true);
         config()->set('social.openai.paid_growth.model', 'gpt-5.6');
         config()->set('social.openai.paid_growth.execution_enabled', false);
-        config()->set('social.openai.market.enabled', false);
+        config()->set('social.openai.market.enabled', true);
         config()->set('social.openai.trends.enabled', false);
     }
 
@@ -100,7 +101,7 @@ final class PaidGrowthPlanningTest extends TestCase
             ->assertNotFound();
     }
 
-    public function test_paid_growth_rejects_unverified_product_even_when_ai_recommends_it(): void
+    public function test_paid_growth_rejects_media_mismatched_product_even_when_ai_recommends_it(): void
     {
         [, $tenant] = $this->fixture('Muse Safe Paid', 'muse-safe-paid');
         $asset = $this->realAsset($tenant);
@@ -127,10 +128,10 @@ final class PaidGrowthPlanningTest extends TestCase
                 trigger: 'test',
             );
 
-            $this->fail('Expected unverified product recommendation to be rejected.');
+            $this->fail('Expected media-mismatched product recommendation to be rejected.');
         } catch (RuntimeException $exception) {
             $this->assertStringContainsString(
-                'no items that matched verified tenant products',
+                'no items grounded in verified tenant products or current tenant media',
                 mb_strtolower($exception->getMessage()),
             );
         }
@@ -234,63 +235,45 @@ final class PaidGrowthPlanningTest extends TestCase
             'verified_at' => now(),
         ]);
 
-        SocialRevenueIntelligenceRun::query()->create([
+        $marketRun = MarketIntelligenceRun::query()->create([
             'tenant_id' => $tenant->id,
             'status' => 'completed',
-            'request' => [],
-            'context_snapshot' => [],
-            'result' => [
-                'summary' => 'Verified tenant product is suitable for a controlled revenue-focused test.',
-                'confidence' => 'high',
-                'market_scope' => [
-                    'label' => 'Yerevan',
-                    'basis' => 'verified tenant context',
+            'trigger' => 'test',
+            'market_country' => 'AM',
+            'market_region' => 'Yerevan',
+            'market_city' => 'Yerevan',
+            'industry' => 'Flower shop',
+            'category' => 'flowers',
+            'sources_count' => 3,
+            'signals_count' => 1,
+            'opportunities_count' => 0,
+            'confidence' => 85,
+            'request' => ['lookback_days' => 30],
+            'summary' => [
+                'summary' => 'Current Yerevan flower market shows active gifting demand.',
+                'market_state' => [
+                    'demand_direction' => 'rising',
+                    'competition_level' => 'high',
                 ],
-                'objective' => [
-                    'primary' => 'orders',
-                    'optimization_rule' => 'orders first',
-                ],
-                'funnel_diagnosis' => [
-                    'primary_bottleneck' => 'purchase_intent',
-                    'summary' => 'More qualified purchase demand is needed.',
-                    'evidence' => ['verified product exists'],
-                ],
-                'portfolio_strategy' => [
-                    'exploit_percent' => 80,
-                    'explore_percent' => 20,
-                    'rationale' => 'Exploit verified product evidence.',
-                ],
-                'opportunities' => [[
-                    'id' => 'rev-red-roses',
-                    'title' => 'Sell 51 Red Roses',
-                    'product_or_offer' => '51 Red Roses',
-                    'commercial_goal' => 'direct_order',
-                    'funnel_stage' => 'intent',
-                    'target_audience' => 'Gift buyers in the verified service market',
-                    'sales_score' => 90,
-                    'confidence' => 'high',
-                    'purchase_intent_score' => 90,
-                    'tenant_fit_score' => 100,
-                    'market_demand_score' => 80,
-                    'seasonality_score' => 70,
-                    'media_readiness_score' => 80,
-                    'competition_opportunity_score' => 60,
-                    'expected_value_class' => 'high',
-                    'recommended_formats' => ['photo'],
-                    'offer_angle' => 'Use verified product presentation only.',
-                    'cta_strategy' => 'Order inquiry',
-                    'evidence' => ['verified product exists'],
-                    'assumptions' => [],
-                    'required_media' => [],
-                    'execution_readiness' => 'ready',
-                    'test_type' => 'exploit',
-                    'rationale' => 'Strong verified fit.',
-                ]],
-                'next_measurements' => ['orders'],
-                'data_gaps' => [],
             ],
             'started_at' => now()->subMinute(),
             'completed_at' => now(),
+        ]);
+
+        MarketIntelligenceSignal::query()->create([
+            'tenant_id' => $tenant->id,
+            'market_intelligence_run_id' => $marketRun->id,
+            'signal_type' => 'occasion',
+            'subject_key' => 'gift_flowers',
+            'title' => 'Current gifting demand',
+            'direction' => 'rising',
+            'score' => 90,
+            'confidence' => 90,
+            'insight' => 'Current market evidence supports testing gift-oriented flower creatives in Yerevan.',
+            'evidence_source_ids' => [],
+            'metadata' => [],
+            'observed_at' => now(),
+            'expires_at' => now()->addDays(7),
         ]);
 
         return [$user, $tenant];
@@ -339,6 +322,18 @@ final class PaidGrowthPlanningTest extends TestCase
      * @param list<int> $shares
      * @return array<string,mixed>
      */
+    /** @return array<string,mixed> */
+    private function field(string $value, string $reason): array
+    {
+        return [
+            'value' => $value,
+            'reason' => $reason,
+            'evidence' => ['Current market and product evidence support this test.'],
+            'confidence' => 80,
+            'alternative_test' => 'Keep the field broader and compare results.',
+        ];
+    }
+
     private function paidGrowthResponse(
         string $productName,
         int $assetId,
@@ -368,8 +363,37 @@ final class PaidGrowthPlanningTest extends TestCase
                 'budget_share_percent' => $share,
                 'priority_score' => 90 - $index,
                 'confidence' => 88,
+                'meta_field_recommendations' => [
+                    'campaign_objective' => $this->field('Sales', 'Direct commercial intent'),
+                    'buying_type' => $this->field('Auction', 'Standard cold-start delivery'),
+                    'conversion_location' => $this->field('Instagram Direct', 'Use message-based ordering path'),
+                    'performance_goal' => $this->field('Maximize messaging conversations', 'Commercial conversations first'),
+                    'location' => $this->field('Yerevan, Armenia', 'Matches verified market scope'),
+                    'age_range' => $this->field('24-44', 'Cold-start hypothesis to test broadly'),
+                    'gender' => $this->field('All', 'No strong evidence to narrow by gender'),
+                    'languages' => $this->field('Armenian, Russian, English', 'Matches business languages'),
+                    'audience_strategy' => $this->field('Advantage+ / broad acquisition', 'Avoid over-narrowing without first-party history'),
+                    'detailed_targeting' => $this->field('Flowers; gifts; birthday gifts (verify availability in Meta)', 'Market/product themes only'),
+                    'placements' => $this->field('Instagram Feed + Stories', 'Matches real vertical image asset'),
+                    'ad_format' => $this->field('Single image', 'Uses selected real Muse asset'),
+                    'call_to_action' => $this->field('Send Message', 'Matches Instagram Direct destination'),
+                    'budget_delivery' => $this->field('Use supplied daily test budget', 'Never invent budget'),
+                    'schedule' => $this->field('3-day controlled test', 'Enough for cold-start comparison'),
+                    'creative_asset' => $this->field('Media Library asset '.$assetId, 'Real tenant-owned media'),
+                    'copy_angle' => $this->field('Gift-oriented product presentation', 'Matches current market signal'),
+                ],
+                'experiment_design' => [
+                    'hypothesis' => 'Broad/Advantage+ will find qualified gift buyers without historical data.',
+                    'control' => 'Broad/Advantage+ audience',
+                    'variant' => 'Interest-supported audience',
+                    'single_variable' => 'audience strategy',
+                    'duration_days' => 3,
+                    'primary_success_metric' => 'qualified messaging conversations',
+                    'stop_condition' => 'Stop the weaker variant if it spends the allowed test budget without qualified commercial conversations.',
+                    'scale_condition' => 'Scale only the variant producing stronger qualified commercial results within the approved budget guardrail.',
+                ],
                 'evidence' => [
-                    'Revenue Intelligence ranks the verified product highly.',
+                    'Current external market signal supports gift-oriented flower demand.',
                     'A matching real tenant-owned source image is available.',
                 ],
                 'assumptions' => [
