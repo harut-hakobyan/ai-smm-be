@@ -87,9 +87,18 @@ final class PlanTenantPaidGrowth
 
         $context = $this->briefing->build($tenant, 90);
         $market = $this->market->build($tenant);
+        $marketRefreshError = null;
 
         if (($market['ready'] ?? false) !== true || $this->marketIsStale($market)) {
-            $this->marketRefresh->refresh($tenant, 'paid_growth_cold_start');
+            try {
+                $this->marketRefresh->refresh($tenant, 'paid_growth_cold_start');
+            } catch (Throwable $exception) {
+                $marketRefreshError = Str::limit(
+                    $exception->getMessage(),
+                    1000,
+                    '',
+                );
+            }
 
             $marketRun = MarketIntelligenceRun::query()
                 ->where('tenant_id', $tenant->id)
@@ -134,6 +143,8 @@ final class PlanTenantPaidGrowth
                 )->values()->all(),
                 'market_ready' => $market['ready'] ?? false,
                 'market_completed_at' => $market['completed_at'] ?? null,
+                'market_is_stale' => $this->marketIsStale($market),
+                'market_refresh_error' => $marketRefreshError,
                 'historical_private_data_used' => false,
                 'ignored_for_cold_start' => [
                     'past_orders',
@@ -167,6 +178,10 @@ final class PlanTenantPaidGrowth
                     'analysis_date' => now($tenant->timezone)->toDateString(),
                     'analysis_mode' => 'cold_start_market',
                     'external_market_intelligence' => $market,
+                    'market_freshness' => [
+                        'is_stale' => $this->marketIsStale($market),
+                        'refresh_error' => $marketRefreshError,
+                    ],
                     'available_paid_creative_assets' => $this->assetRows($assets),
                     'cold_start_policy' => [
                         'use_past_orders' => false,
@@ -875,6 +890,7 @@ Product authority:
 
 Market evidence:
 - External market intelligence is evidence for demand, timing, competitor behavior, public price bands, buyer hypotheses and creative patterns.
+- If market_freshness.is_stale is true or refresh_error is present, continue only when a prior completed market scan exists, explicitly lower confidence for time-sensitive claims, and avoid treating old timing signals as current facts.
 - It is NOT authority for Muse inventory, prices, stock, delivery or fulfillment.
 - Prefer signals supported by multiple sources and lower confidence when evidence is thin or conflicting.
 
