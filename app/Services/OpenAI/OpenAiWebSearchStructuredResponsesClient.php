@@ -212,7 +212,10 @@ final class OpenAiWebSearchStructuredResponsesClient
         return Http::withToken($key)
             ->acceptJson()
             ->connectTimeout(10)
-            ->timeout(180)
+            ->timeout(max(120, min(540, (int) config(
+                'social.openai.market.timeout_seconds',
+                300,
+            ))))
             ->baseUrl('https://api.openai.com/v1');
     }
 
