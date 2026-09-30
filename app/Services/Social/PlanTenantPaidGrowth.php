@@ -83,7 +83,7 @@ final class PlanTenantPaidGrowth
 
         $currency = strtoupper(trim((string) ($request['currency'] ?? '')));
         $currency = $currency !== '' ? Str::limit($currency, 8, '') : null;
-        $maxItems = max(1, min(8, (int) ($request['max_items'] ?? 5)));
+        $maxItems = max(1, min(3, (int) ($request['max_items'] ?? 3)));
 
         $context = $this->briefing->build($tenant, 90);
         $market = $this->market->build($tenant);
@@ -222,7 +222,7 @@ final class PlanTenantPaidGrowth
                     config('social.openai.director.model', 'gpt-5.6'),
                 ),
                 'high',
-                8000,
+                16000,
                 (int) config('social.openai.paid_growth.timeout_seconds', 180),
             );
 
@@ -675,7 +675,7 @@ final class PlanTenantPaidGrowth
                 'items' => [
                     'type' => 'array',
                     'minItems' => 1,
-                    'maxItems' => 8,
+                    'maxItems' => 3,
                     'items' => [
                         'type' => 'object',
                         'properties' => [
@@ -852,6 +852,8 @@ Primary job:
 - Recommend which current Muse product/arrangement should be advertised now.
 - Translate that decision into exact Meta Ads Manager fields the owner can fill.
 - For EVERY Meta field provide the recommended value, why it was chosen, concrete supplied evidence, confidence 0-100, and a practical alternative test.
+- Keep each field concise: reason under 35 words, 1-2 short evidence strings, and alternative_test under 30 words.
+- Return no more than 3 complete ad tests. Prefer 1 strong test over several weak or repetitive tests.
 
 Required Meta fields:
 campaign_objective, buying_type, conversion_location, performance_goal, location, age_range, gender, languages, audience_strategy, detailed_targeting, placements, ad_format, call_to_action, budget_delivery, schedule, creative_asset, copy_angle.
