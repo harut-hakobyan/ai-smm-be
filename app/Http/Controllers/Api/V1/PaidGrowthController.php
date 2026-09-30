@@ -111,7 +111,7 @@ final class PaidGrowthController extends Controller
                 'nullable',
                 'string',
                 'min:3',
-                'max:8',
+                'max:3',
             ],
             'max_items' => [
                 'sometimes',
@@ -152,7 +152,7 @@ final class PaidGrowthController extends Controller
             'currency' => isset($validated['currency'])
                 ? strtoupper(trim((string) $validated['currency']))
                 : null,
-            'max_items' => (int) ($validated['max_items'] ?? 5),
+            'max_items' => (int) ($validated['max_items'] ?? 3),
             'trigger' => 'dashboard',
             'execution_mode' => 'planning_only',
             'analysis_mode' => 'cold_start_market',
