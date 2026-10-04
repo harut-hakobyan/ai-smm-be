@@ -1,5 +1,3 @@
-[Reading 1013 lines from start (total: 1013 lines, 0 remaining)]
-
 <?php
 declare(strict_types=1);
 
