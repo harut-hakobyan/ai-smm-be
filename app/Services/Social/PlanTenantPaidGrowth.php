@@ -1057,6 +1057,8 @@ Field standards:
 - budget_delivery may only use a currency amount if planning_constraints.daily_test_budget was supplied. Otherwise recommend percentage allocation and say that no amount was supplied.
 - schedule must reflect current occasion/season evidence when credible, including whether the commercial window is upcoming, pre-peak or active.
 - If paid_growth_learning contains a medium/high-confidence pattern matching a field value, use it as first_party_performance evidence and explain the observed commercial signal. Do not promote observational history above directional unless a controlled experiment separately establishes causality.
+- Evidence hierarchy for paid learning: directly attributed confirmed/completed orders and attributed revenue are stronger commercial evidence than Meta-reported purchase actions; purchase actions are stronger than leads/messages; clicks/CTR are supporting diagnostics only.
+- When profit_readiness is false, never call revenue minus ad spend 'profit'. Use revenue_after_ad_spend_pre_cogs and explicitly state that verified gross margin/COGS is missing. Only use estimated_contribution_after_ad_spend when verified product margin metadata exists.
 - Use prediction_calibration to reduce confidence when historically high-confidence recommendations have not produced commercial signals reliably.
 - Do not pretend a field is verified when it is only a hypothesis.
 

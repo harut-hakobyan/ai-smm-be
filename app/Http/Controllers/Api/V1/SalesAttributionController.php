@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\PaidGrowthMetaExecution;
 use App\Models\SocialCampaignItem;
 use App\Models\SocialInboundEvent;
 use App\Models\SocialPublication;
@@ -31,6 +32,7 @@ final class SalesAttributionController extends Controller
                 'attributions.publication',
                 'attributions.inboundEvent',
                 'attributions.campaignItem',
+                'attributions.paidGrowthExecution.package.draft.item',
             ])
             ->latest('ordered_at')
             ->latest('id')
@@ -49,6 +51,17 @@ final class SalesAttributionController extends Controller
             ->where('tenant_id', $tenant->id)
             ->with('signal')
             ->latest('received_at')
+            ->limit(80)
+            ->get();
+
+        $paidExecutions = PaidGrowthMetaExecution::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereNotNull('ad_id')
+            ->with([
+                'package.draft.item',
+                'latestPerformanceSnapshot',
+            ])
+            ->latest('id')
             ->limit(80)
             ->get();
 
@@ -79,6 +92,38 @@ final class SalesAttributionController extends Controller
                             'sales_confidence' => $event->signal?->sales_confidence,
                             'received_at' => $event->received_at?->toIso8601String(),
                         ])
+                        ->all(),
+                    'paid_meta_executions' => $paidExecutions
+                        ->map(static function (PaidGrowthMetaExecution $execution): array {
+                            $item = $execution->package?->draft?->item;
+                            $snapshot = $execution->latestPerformanceSnapshot;
+                            $derived = is_array($snapshot?->derived_metrics)
+                                ? $snapshot->derived_metrics
+                                : [];
+
+                            return [
+                                'id' => $execution->id,
+                                'uuid' => $execution->uuid,
+                                'status' => $execution->status,
+                                'campaign_id' => $execution->campaign_id,
+                                'adset_id' => $execution->adset_id,
+                                'ad_id' => $execution->ad_id,
+                                'plan_item_id' => $item?->id,
+                                'product_name' => $item?->product_name,
+                                'revenue_opportunity_id' => $item?->revenue_opportunity_id,
+                                'commercial_goal' => $item?->commercial_goal,
+                                'primary_kpi' => $item?->primary_kpi,
+                                'currency' => $snapshot?->account_currency,
+                                'spend' => $snapshot?->spend !== null
+                                    ? (float) $snapshot->spend
+                                    : null,
+                                'impressions' => $snapshot?->impressions,
+                                'message_conversations' => $derived['message_conversations'] ?? null,
+                                'purchase_actions' => $derived['purchase_actions'] ?? null,
+                                'observed_at' => $snapshot?->observed_at?->toIso8601String(),
+                            ];
+                        })
+                        ->values()
                         ->all(),
                 ],
             ],
@@ -205,10 +250,19 @@ final class SalesAttributionController extends Controller
         return [
             'social_publication_id' => ['nullable', 'integer'],
             'social_inbound_event_id' => ['nullable', 'integer'],
+            'paid_growth_meta_execution_id' => ['nullable', 'integer'],
             'revenue_opportunity_id' => ['nullable', 'string', 'max:191'],
             'attribution_method' => [
                 'nullable',
-                Rule::in(['direct_link', 'dm_linked', 'manual', 'assisted']),
+                Rule::in([
+                    'direct_link',
+                    'dm_linked',
+                    'paid_ad_linked',
+                    'utm_linked',
+                    'meta_conversion',
+                    'manual',
+                    'assisted',
+                ]),
             ],
             'attribution_confidence' => [
                 'nullable',
@@ -243,6 +297,7 @@ final class SalesAttributionController extends Controller
                 'social_publication_id' => $a->social_publication_id,
                 'social_inbound_event_id' => $a->social_inbound_event_id,
                 'social_campaign_item_id' => $a->social_campaign_item_id,
+                'paid_growth_meta_execution_id' => $a->paid_growth_meta_execution_id,
                 'revenue_opportunity_id' => $a->revenue_opportunity_id,
                 'attribution_method' => $a->attribution_method,
                 'confidence' => $a->confidence,
@@ -250,9 +305,14 @@ final class SalesAttributionController extends Controller
                 'attributed_revenue' => (float) $a->attributed_revenue,
                 'publication_permalink' => $a->publication?->permalink,
                 'inbound_source_kind' => $a->inboundEvent?->source_kind,
-                'commercial_goal' => $a->campaignItem?->commercial_goal,
-                'primary_kpi' => $a->campaignItem?->primary_kpi,
+                'commercial_goal' => $a->campaignItem?->commercial_goal
+                    ?? $a->paidGrowthExecution?->package?->draft?->item?->commercial_goal,
+                'primary_kpi' => $a->campaignItem?->primary_kpi
+                    ?? $a->paidGrowthExecution?->package?->draft?->item?->primary_kpi,
                 'offer_angle' => $a->campaignItem?->offer_angle,
+                'paid_ad_id' => $a->paidGrowthExecution?->ad_id,
+                'paid_campaign_id' => $a->paidGrowthExecution?->campaign_id,
+                'paid_product_name' => $a->paidGrowthExecution?->package?->draft?->item?->product_name,
             ])->values()->all(),
         ];
     }

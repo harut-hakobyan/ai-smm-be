@@ -16,7 +16,12 @@ final class BuildSalesAttributionIntelligence
             ->where('tenant_id', $tenant->id)
             ->where('ordered_at', '>=', now()->subDays(max(1, $days)))
             ->where('status', '!=', 'cancelled')
-            ->with(['attributions.campaignItem', 'attributions.publication'])
+            ->with([
+                'attributions.campaignItem',
+                'attributions.publication',
+                'attributions.paidGrowthExecution.package.draft.item',
+                'attributions.paidGrowthExecution.latestPerformanceSnapshot',
+            ])
             ->latest('ordered_at')
             ->limit(2000)
             ->get();
@@ -57,10 +62,14 @@ final class BuildSalesAttributionIntelligence
             'top_revenue_opportunities' => $this->topOpportunities($recognizedOrders),
             'top_commercial_goals' => $this->topCommercialGoals($recognizedOrders),
             'top_publications' => $this->topPublications($recognizedOrders),
+            'paid_growth_attribution' => $this->paidGrowthAttribution($recognizedOrders),
             'measurement_readiness' => [
                 'has_orders' => $orders->isNotEmpty(),
                 'has_attributed_orders' => $attributions->isNotEmpty(),
                 'has_reliable_attribution' => $reliable->isNotEmpty(),
+                'has_paid_growth_attribution' => $attributions->contains(
+                    static fn ($a): bool => $a->paid_growth_meta_execution_id !== null,
+                ),
                 'coverage_percent' => $recognizedOrders->count() > 0
                     ? round(($recognizedOrders->filter(
                         fn (SocialSalesOrder $order): bool => $order->attributions->isNotEmpty()
@@ -175,6 +184,104 @@ final class BuildSalesAttributionIntelligence
             ->take(10)
             ->values()
             ->all();
+    }
+
+    /** @param Collection<int,SocialSalesOrder> $orders @return array<string,mixed> */
+    private function paidGrowthAttribution(Collection $orders): array
+    {
+        $rows = $orders
+            ->flatMap(function (SocialSalesOrder $order): array {
+                return $order->attributions
+                    ->filter(fn ($a): bool => $a->paidGrowthExecution !== null)
+                    ->map(function ($a) use ($order): array {
+                        $execution = $a->paidGrowthExecution;
+                        $item = $execution?->package?->draft?->item;
+                        $snapshot = $execution?->latestPerformanceSnapshot;
+
+                        return [
+                            'execution_id' => $execution?->id,
+                            'campaign_id' => $execution?->campaign_id,
+                            'ad_id' => $execution?->ad_id,
+                            'plan_item_id' => $item?->id,
+                            'product_name' => $item?->product_name,
+                            'revenue_opportunity_id' => $item?->revenue_opportunity_id,
+                            'currency' => $order->currency,
+                            'revenue' => (float) $a->attributed_revenue,
+                            'order_id' => $order->id,
+                            'confidence' => $a->confidence,
+                            'spend_currency' => $snapshot?->account_currency,
+                            'spend' => $snapshot?->spend !== null
+                                ? (float) $snapshot->spend
+                                : null,
+                            'observed_at' => $snapshot?->observed_at?->toIso8601String(),
+                        ];
+                    })->all();
+            })
+            ->filter(static fn (array $row): bool => $row['execution_id'] !== null)
+            ->values();
+
+        $grouped = $rows
+            ->groupBy(fn (array $row): string =>
+                $row['currency'].'|'.(string) $row['execution_id']
+            )
+            ->map(function (Collection $group): array {
+                $first = $group->first();
+                $revenue = round((float) $group->sum('revenue'), 2);
+                $spendCurrency = collect($group->pluck('spend_currency'))
+                    ->filter()
+                    ->unique()
+                    ->values();
+                $spend = collect($group->pluck('spend'))
+                    ->filter(static fn ($value): bool => is_numeric($value))
+                    ->max();
+                $sameCurrency = $spend !== null
+                    && $spendCurrency->count() === 1
+                    && strtoupper((string) $spendCurrency->first()) === strtoupper((string) $first['currency']);
+
+                return [
+                    'execution_id' => $first['execution_id'],
+                    'campaign_id' => $first['campaign_id'],
+                    'ad_id' => $first['ad_id'],
+                    'plan_item_id' => $first['plan_item_id'],
+                    'product_name' => $first['product_name'],
+                    'revenue_opportunity_id' => $first['revenue_opportunity_id'],
+                    'currency' => $first['currency'],
+                    'orders' => $group->pluck('order_id')->unique()->count(),
+                    'high_confidence_orders' => $group
+                        ->where('confidence', 'high')
+                        ->pluck('order_id')
+                        ->unique()
+                        ->count(),
+                    'attributed_revenue' => $revenue,
+                    'spend' => $sameCurrency ? round((float) $spend, 2) : null,
+                    'measured_roas' => $sameCurrency && (float) $spend > 0
+                        ? round($revenue / (float) $spend, 4)
+                        : null,
+                    'revenue_after_ad_spend_pre_cogs' => $sameCurrency
+                        ? round($revenue - (float) $spend, 2)
+                        : null,
+                    'profit_ready' => false,
+                    'profit_gap' => 'Verified product margin/COGS is required before this can be called profit.',
+                    'last_performance_observed_at' => $group->pluck('observed_at')->filter()->max(),
+                ];
+            })
+            ->sortByDesc(fn (array $row): array => [
+                $row['attributed_revenue'],
+                $row['orders'],
+            ])
+            ->values();
+
+        return [
+            'attributed_orders' => $rows->pluck('order_id')->unique()->count(),
+            'executions_with_orders' => $grouped->count(),
+            'top_executions' => $grouped->take(20)->all(),
+            'rules' => [
+                'attribution_is_evidence_based' => true,
+                'customer_pii_excluded' => true,
+                'revenue_after_spend_is_not_profit' => true,
+                'verified_margin_required_for_profit' => true,
+            ],
+        ];
     }
 
     /** @param Collection<int,SocialSalesOrder> $orders @return list<array<string,mixed>> */

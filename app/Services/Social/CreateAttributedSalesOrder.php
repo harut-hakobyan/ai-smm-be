@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\PaidGrowthMetaExecution;
 use App\Models\SocialCampaignItem;
 use App\Models\SocialInboundEvent;
 use App\Models\SocialPublication;
@@ -71,6 +72,10 @@ final class CreateAttributedSalesOrder
 
         $publication = $this->publication($tenant, $data['social_publication_id'] ?? null);
         $inbound = $this->inboundEvent($tenant, $data['social_inbound_event_id'] ?? null);
+        $paidExecution = $this->paidExecution(
+            $tenant,
+            $data['paid_growth_meta_execution_id'] ?? null,
+        );
 
         if (! $publication && $inbound?->external_media_id) {
             $publication = SocialPublication::query()
@@ -84,12 +89,18 @@ final class CreateAttributedSalesOrder
             ? $this->campaignItemForPublication($tenant, $publication)
             : null;
 
+        $paidPlanItem = $paidExecution?->package?->draft?->item;
         $opportunityId = $this->nullable($data['revenue_opportunity_id'] ?? null)
+            ?? $paidPlanItem?->revenue_opportunity_id
             ?? $campaignItem?->revenue_opportunity_id;
 
-        if (! $publication && ! $inbound && ! $campaignItem && ! $opportunityId) {
+        if (! $publication
+            && ! $inbound
+            && ! $campaignItem
+            && ! $paidExecution
+            && ! $opportunityId) {
             throw ValidationException::withMessages([
-                'attribution' => 'Link a publication, inbound event, or revenue opportunity.',
+                'attribution' => 'Link a publication, inbound event, paid Meta execution, or revenue opportunity.',
             ]);
         }
 
@@ -112,9 +123,13 @@ final class CreateAttributedSalesOrder
         }
 
         $method = (string) ($data['attribution_method']
-            ?? ($inbound ? 'dm_linked' : 'manual'));
+            ?? ($paidExecution
+                ? 'paid_ad_linked'
+                : ($inbound ? 'dm_linked' : 'manual')));
         $confidence = (string) ($data['attribution_confidence']
-            ?? ($inbound && $publication ? 'high' : ($publication ? 'medium' : 'low')));
+            ?? ($paidExecution
+                ? 'medium'
+                : ($inbound && $publication ? 'high' : ($publication ? 'medium' : 'low'))));
 
         $attribution = SocialSalesOrderAttribution::query()->create([
             'tenant_id' => $tenant->id,
@@ -122,6 +137,7 @@ final class CreateAttributedSalesOrder
             'social_publication_id' => $publication?->id,
             'social_inbound_event_id' => $inbound?->id,
             'social_campaign_item_id' => $campaignItem?->id,
+            'paid_growth_meta_execution_id' => $paidExecution?->id,
             'revenue_opportunity_id' => $opportunityId,
             'attribution_method' => $method,
             'confidence' => $confidence,
@@ -132,6 +148,10 @@ final class CreateAttributedSalesOrder
                 'publication_linked' => $publication !== null,
                 'inbound_event_linked' => $inbound !== null,
                 'campaign_item_linked' => $campaignItem !== null,
+                'paid_growth_execution_linked' => $paidExecution !== null,
+                'paid_growth_ad_id' => $paidExecution?->ad_id,
+                'paid_growth_campaign_id' => $paidExecution?->campaign_id,
+                'paid_growth_plan_item_id' => $paidPlanItem?->id,
                 'created_at' => now()->toIso8601String(),
             ],
             'created_by_user_id' => $createdByUserId,
@@ -167,6 +187,7 @@ final class CreateAttributedSalesOrder
             'attributions.publication',
             'attributions.inboundEvent',
             'attributions.campaignItem',
+            'attributions.paidGrowthExecution.package.draft.item',
         ]);
     }
 
@@ -175,6 +196,7 @@ final class CreateAttributedSalesOrder
     {
         return filled($data['social_publication_id'] ?? null)
             || filled($data['social_inbound_event_id'] ?? null)
+            || filled($data['paid_growth_meta_execution_id'] ?? null)
             || filled($data['revenue_opportunity_id'] ?? null);
     }
 
@@ -199,6 +221,21 @@ final class CreateAttributedSalesOrder
         return SocialInboundEvent::query()
             ->where('tenant_id', $tenant->id)
             ->whereKey((int) $id)
+            ->firstOrFail();
+    }
+
+    private function paidExecution(
+        Tenant $tenant,
+        mixed $id,
+    ): ?PaidGrowthMetaExecution {
+        if (! is_numeric($id)) {
+            return null;
+        }
+
+        return PaidGrowthMetaExecution::query()
+            ->where('tenant_id', $tenant->id)
+            ->whereKey((int) $id)
+            ->with('package.draft.item')
             ->firstOrFail();
     }
 

@@ -11,7 +11,8 @@ final class SocialSalesOrderAttribution extends Model
     protected $fillable = [
         'tenant_id', 'social_sales_order_id', 'social_publication_id',
         'social_inbound_event_id', 'social_campaign_item_id',
-        'revenue_opportunity_id', 'attribution_method', 'confidence',
+        'paid_growth_meta_execution_id', 'revenue_opportunity_id',
+        'attribution_method', 'confidence',
         'weight', 'attributed_revenue', 'evidence', 'created_by_user_id',
     ];
 
@@ -42,6 +43,14 @@ final class SocialSalesOrderAttribution extends Model
     public function campaignItem(): BelongsTo
     {
         return $this->belongsTo(SocialCampaignItem::class, 'social_campaign_item_id');
+    }
+
+    public function paidGrowthExecution(): BelongsTo
+    {
+        return $this->belongsTo(
+            PaidGrowthMetaExecution::class,
+            'paid_growth_meta_execution_id',
+        );
     }
 
     public function createdBy(): BelongsTo
