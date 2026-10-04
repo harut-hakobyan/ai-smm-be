@@ -76,7 +76,7 @@ final class AnalyzeTenantSourceVideoJob implements ShouldQueue
         $assetRequests->evaluateAsset($asset);
     }
 
-    public function failed(?Throwable $exception): void
+    public function failed(?\Throwable $exception): void
     {
         $asset = SocialSourceAsset::query()
             ->where('tenant_id', $this->tenantId)
