@@ -211,6 +211,8 @@ final class RefreshTenantMarketIntelligence
                         'find_market_gaps' => true,
                         'find_buyer_segment_hypotheses' => true,
                         'find_verified_age_segments' => true,
+                        'build_product_audience_occasion_matrix' => true,
+                        'score_product_audience_purchase_intent' => true,
                         'compare_social_platform_age_distribution' => true,
                         'compare_ecommerce_and_gifting_age_distribution' => true,
                         'find_gender_and_language_distribution' => true,
@@ -587,6 +589,114 @@ final class RefreshTenantMarketIntelligence
                 $marketDemographics['recommended_age_range'] = '18–65+';
             }
 
+            $productAudienceMatrix = collect((array) ($data['product_audience_matrix'] ?? []))
+                ->filter(static fn ($row): bool => is_array($row))
+                ->map(function (array $row) use ($sourceMap): ?array {
+                    $evidenceRows = $this->evidenceRows(
+                        (array) ($row['evidence_urls'] ?? []),
+                        $sourceMap,
+                    );
+                    $distinctDomains = $this->distinctDomains($evidenceRows);
+                    if ($distinctDomains < 2) {
+                        return null;
+                    }
+
+                    $confidence = $this->score($row['confidence'] ?? null) ?? 0.0;
+                    $supportLevel = $distinctDomains >= 3
+                        ? 'strong_external'
+                        : 'directional';
+                    $confidence = min(
+                        $confidence,
+                        $supportLevel === 'strong_external' ? 92.0 : 82.0,
+                    );
+
+                    $demand = $this->score($row['demand_score'] ?? null) ?? 0.0;
+                    $productFit = $this->score($row['product_fit_score'] ?? null) ?? 0.0;
+                    $purchaseIntent = $this->score($row['purchase_intent_score'] ?? null) ?? 0.0;
+                    $channelFit = $this->score($row['channel_fit_score'] ?? null) ?? 0.0;
+                    $competition = $this->score($row['competition_score'] ?? null) ?? 50.0;
+                    $evidenceQuality = min(100.0, 35.0 + ($distinctDomains * 18.0));
+                    $baseScore =
+                        ($demand * 0.25)
+                        + ($productFit * 0.25)
+                        + ($purchaseIntent * 0.25)
+                        + ($channelFit * 0.15)
+                        + ((100.0 - $competition) * 0.05)
+                        + ($evidenceQuality * 0.05);
+                    $opportunityScore = round(
+                        $baseScore * (0.70 + (($confidence / 100.0) * 0.30)),
+                        2,
+                    );
+
+                    $ageBands = collect((array) ($row['age_bands'] ?? []))
+                        ->filter(static fn ($band): bool => in_array(
+                            (string) $band,
+                            ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'],
+                            true,
+                        ))
+                        ->unique()
+                        ->values()
+                        ->all();
+                    $matchTerms = collect((array) ($row['match_terms'] ?? []))
+                        ->filter(static fn ($term): bool => is_string($term) && trim($term) !== '')
+                        ->map(static fn (string $term): string => Str::limit(trim($term), 120, ''))
+                        ->unique()
+                        ->take(12)
+                        ->values()
+                        ->all();
+                    if ($ageBands === [] || $matchTerms === []) {
+                        return null;
+                    }
+
+                    return [
+                        'product_theme' => Str::limit(trim((string) ($row['product_theme'] ?? '')), 300, ''),
+                        'match_terms' => $matchTerms,
+                        'occasion' => Str::limit(trim((string) ($row['occasion'] ?? '')), 300, ''),
+                        'buyer_context' => Str::limit(trim((string) ($row['buyer_context'] ?? '')), 1200, ''),
+                        'age_bands' => $ageBands,
+                        'channel' => $this->enum(
+                            $row['channel'] ?? null,
+                            ['instagram', 'facebook', 'meta_cross_platform', 'search', 'ecommerce', 'other'],
+                            'other',
+                        ),
+                        'scores' => [
+                            'demand' => $demand,
+                            'product_fit' => $productFit,
+                            'purchase_intent' => $purchaseIntent,
+                            'channel_fit' => $channelFit,
+                            'competition' => $competition,
+                            'evidence_quality' => round($evidenceQuality, 2),
+                            'opportunity' => $opportunityScore,
+                        ],
+                        'confidence' => round($confidence, 2),
+                        'support_level' => $supportLevel,
+                        'distinct_source_domains' => $distinctDomains,
+                        'evidence_urls' => $evidenceRows
+                            ->pluck('source_url')
+                            ->filter()
+                            ->values()
+                            ->all(),
+                        'evidence' => $evidenceRows
+                            ->map(static fn (MarketSourceEvidence $source): array => [
+                                'source_id' => $source->id,
+                                'url' => $source->source_url,
+                                'title' => $source->title,
+                                'domain' => $source->source_name,
+                            ])
+                            ->values()
+                            ->all(),
+                        'caveat' => Str::limit(trim((string) ($row['caveat'] ?? '')), 2000, ''),
+                    ];
+                })
+                ->filter()
+                ->sortByDesc(static fn (array $row): array => [
+                    $row['scores']['opportunity'] ?? 0,
+                    $row['confidence'] ?? 0,
+                ])
+                ->take(24)
+                ->values()
+                ->all();
+
             $allowedMetaFieldResearchKeys = [
                 'campaign_objective', 'buying_type', 'conversion_location',
                 'performance_goal', 'location', 'gender', 'languages',
@@ -708,6 +818,7 @@ final class RefreshTenantMarketIntelligence
                     ),
                     'market_state' => $data['market_state'] ?? [],
                     'market_demographics' => $marketDemographics,
+                    'product_audience_matrix' => $productAudienceMatrix,
                     'meta_field_research' => $metaFieldResearch,
                     'data_gaps' => array_slice(
                         is_array($data['data_gaps'] ?? null)
@@ -838,6 +949,57 @@ final class RefreshTenantMarketIntelligence
                         'caveat',
                     ],
                     'additionalProperties' => false,
+                ],
+                'product_audience_matrix' => [
+                    'type' => 'array',
+                    'maxItems' => 24,
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'product_theme' => ['type' => 'string'],
+                            'match_terms' => [
+                                'type' => 'array',
+                                'minItems' => 1,
+                                'maxItems' => 12,
+                                'items' => ['type' => 'string'],
+                            ],
+                            'occasion' => ['type' => 'string'],
+                            'buyer_context' => ['type' => 'string'],
+                            'age_bands' => [
+                                'type' => 'array',
+                                'minItems' => 1,
+                                'maxItems' => 6,
+                                'items' => [
+                                    'type' => 'string',
+                                    'enum' => ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'],
+                                ],
+                            ],
+                            'channel' => [
+                                'type' => 'string',
+                                'enum' => ['instagram', 'facebook', 'meta_cross_platform', 'search', 'ecommerce', 'other'],
+                            ],
+                            'demand_score' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'product_fit_score' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'purchase_intent_score' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'channel_fit_score' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'competition_score' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'evidence_urls' => [
+                                'type' => 'array',
+                                'minItems' => 2,
+                                'maxItems' => 10,
+                                'items' => ['type' => 'string'],
+                            ],
+                            'caveat' => ['type' => 'string'],
+                        ],
+                        'required' => [
+                            'product_theme', 'match_terms', 'occasion', 'buyer_context',
+                            'age_bands', 'channel', 'demand_score', 'product_fit_score',
+                            'purchase_intent_score', 'channel_fit_score', 'competition_score',
+                            'confidence', 'evidence_urls', 'caveat',
+                        ],
+                        'additionalProperties' => false,
+                    ],
                 ],
                 'meta_field_research' => [
                     'type' => 'array',
@@ -1027,6 +1189,7 @@ final class RefreshTenantMarketIntelligence
                 'summary',
                 'market_state',
                 'market_demographics',
+                'product_audience_matrix',
                 'meta_field_research',
                 'signals',
                 'opportunities',
@@ -1068,6 +1231,15 @@ Demographic research rules:
 - recommended_age_range must align to the evidence and standard Meta age bands where possible. Do not manufacture custom cutoffs such as 23 or 27 unless a source explicitly supports them.
 - A large platform audience alone does not prove purchase propensity. Combine reach evidence with commerce/gifting/shopping evidence before calling an age range commercially verified.
 - evidence_urls must contain the exact public sources used for the demographic conclusion.
+
+Product × audience × occasion rules:
+- Build product_audience_matrix from external public evidence and the supplied verified products/current media themes.
+- Each row must connect a real product/theme to an occasion or buyer context, one or more standard age bands, and a channel.
+- Score demand, product fit, purchase intent, channel fit and competition separately. Do not collapse them into one vague score.
+- Do not infer age from faces, follower photos, names or comments. Age bands require published demographic/platform/commerce evidence.
+- A row is only commercially useful when evidence supports both the audience/context and the product/occasion relationship. If evidence only supports general Instagram usage, lower purchase_intent_score and confidence.
+- match_terms are neutral product/category words used only to match the market row to the tenant's verified product or analyzed media; never invent tenant inventory.
+- Prefer product-specific rows (e.g. premium rose bouquet, large basket arrangement, affordable teacher gift) over one generic 'flowers' row when public evidence permits.
 
 Field-level market research rules:
 - Research evidence that can improve Meta field decisions beyond age: gender distribution, language/interface behavior, broad-vs-interest audience strategy, commercially relevant interests/themes, platform and placement usage, creative/ad format behavior, messaging-vs-website conversion paths, CTA patterns, seasonal timing/dayparts, and public media-buying benchmarks when credible.
