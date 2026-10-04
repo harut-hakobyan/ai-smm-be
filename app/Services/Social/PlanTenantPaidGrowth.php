@@ -1044,6 +1044,13 @@ PROMPT;
         $marketDemographics = is_array(
             data_get($market, 'summary.market_demographics'),
         ) ? data_get($market, 'summary.market_demographics') : [];
+        $marketFieldResearch = collect(
+            is_array(data_get($market, 'summary.meta_field_research'))
+                ? data_get($market, 'summary.meta_field_research')
+                : [],
+        )
+            ->filter(static fn ($row): bool => is_array($row) && filled($row['field_key'] ?? null))
+            ->keyBy(static fn (array $row): string => (string) $row['field_key']);
 
         $externalResearchFields = [
             'age_range',
@@ -1076,9 +1083,17 @@ PROMPT;
                 continue;
             }
 
-            $urls = collect(is_array($field['evidence_urls'] ?? null)
-                ? $field['evidence_urls']
-                : [])
+            $marketField = $marketFieldResearch->get($fieldKey);
+            $marketFieldUrls = is_array($marketField)
+                && is_array($marketField['evidence_urls'] ?? null)
+                    ? $marketField['evidence_urls']
+                    : [];
+            $urls = collect(array_merge(
+                is_array($field['evidence_urls'] ?? null)
+                    ? $field['evidence_urls']
+                    : [],
+                $marketFieldUrls,
+            ))
                 ->filter(static fn ($url): bool => is_string($url) && trim($url) !== '')
                 ->map(static fn (string $url): string => trim($url))
                 ->unique()
@@ -1108,8 +1123,16 @@ PROMPT;
                 ->unique()
                 ->count();
 
+            $marketSupportLevel = is_array($marketField)
+                ? (string) ($marketField['support_level'] ?? 'insufficient_evidence')
+                : 'insufficient_evidence';
+            $marketSourceTypes = is_array($marketField)
+                && is_array($marketField['source_types'] ?? null)
+                    ? $marketField['source_types']
+                    : [];
+
             $basis = [];
-            if ($distinctDomains > 0) {
+            if ($distinctDomains > 0 || $marketSupportLevel !== 'insufficient_evidence') {
                 $basis[] = 'external_market';
             }
             if ($metaConnectionReady && in_array($fieldKey, $metaDependentFields, true)) {
@@ -1161,22 +1184,38 @@ PROMPT;
                     ? 'verified'
                     : 'blocked';
             } elseif ($fieldKey === 'budget_delivery') {
-                $level = $dailyBudget !== null ? 'verified' : 'directional';
+                $level = $dailyBudget !== null
+                    ? 'verified'
+                    : ($marketSupportLevel !== 'insufficient_evidence' ? 'directional' : 'hypothesis');
+            } elseif ($fieldKey === 'location') {
+                $recommendedValue = mb_strtolower(trim((string) ($field['value'] ?? '')));
+                $verifiedCity = mb_strtolower(trim((string) ($profile?->city ?? '')));
+                $level = $verifiedCity !== '' && str_contains($recommendedValue, $verifiedCity)
+                    ? 'verified'
+                    : ($marketSupportLevel !== 'insufficient_evidence' || $distinctDomains >= 2
+                        ? 'directional'
+                        : 'hypothesis');
             } elseif (in_array($fieldKey, ['placements', 'ad_format'], true)
                 && $assetIds === []) {
                 $level = 'blocked';
             } elseif ($fieldKey === 'detailed_targeting') {
-                $level = $distinctDomains >= 1 ? 'directional' : 'hypothesis';
-            } elseif (in_array($fieldKey, $externalResearchFields, true)) {
-                $level = $distinctDomains >= 2
-                    ? 'directional'
-                    : ($distinctDomains === 1 ? 'directional' : 'hypothesis');
-            } elseif (in_array($fieldKey, $metaDependentFields, true)) {
-                $level = $metaConnectionReady || $distinctDomains > 0
+                $level = $marketSupportLevel !== 'insufficient_evidence' || $distinctDomains >= 2
                     ? 'directional'
                     : 'hypothesis';
+            } elseif (in_array($fieldKey, $externalResearchFields, true)) {
+                $level = $marketSupportLevel !== 'insufficient_evidence' || $distinctDomains >= 2
+                    ? 'directional'
+                    : 'hypothesis';
+            } elseif (in_array($fieldKey, $metaDependentFields, true)) {
+                $level = $metaConnectionReady
+                    || $marketSupportLevel !== 'insufficient_evidence'
+                    || $distinctDomains >= 2
+                        ? 'directional'
+                        : 'hypothesis';
             } else {
-                $level = $distinctDomains >= 2 ? 'directional' : 'hypothesis';
+                $level = $marketSupportLevel !== 'insufficient_evidence' || $distinctDomains >= 2
+                    ? 'directional'
+                    : 'hypothesis';
             }
 
             $confidence = $this->score($field['confidence'] ?? null) ?? 0.0;
@@ -1211,9 +1250,12 @@ PROMPT;
                 'verification_basis' => $basis,
                 'evidence_urls' => $matchedUrls,
                 'source_types' => array_values(array_slice(array_unique(array_filter(
-                    is_array($field['source_types'] ?? null)
-                        ? $field['source_types']
-                        : [],
+                    array_merge(
+                        is_array($field['source_types'] ?? null)
+                            ? $field['source_types']
+                            : [],
+                        $marketSourceTypes,
+                    ),
                     static fn ($value): bool => is_string($value) && $value !== '',
                 )), 0, 8)),
                 'caveat' => Str::limit(
