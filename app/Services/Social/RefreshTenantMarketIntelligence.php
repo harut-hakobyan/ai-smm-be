@@ -587,6 +587,113 @@ final class RefreshTenantMarketIntelligence
                 $marketDemographics['recommended_age_range'] = '18–65+';
             }
 
+            $allowedMetaFieldResearchKeys = [
+                'campaign_objective', 'buying_type', 'conversion_location',
+                'performance_goal', 'location', 'gender', 'languages',
+                'audience_strategy', 'detailed_targeting', 'placements',
+                'ad_format', 'call_to_action', 'budget_delivery', 'schedule',
+                'creative_asset', 'copy_angle',
+            ];
+            $strongMetaFieldSourceTypes = [
+                'platform_official',
+                'social_platform_statistics',
+                'market_research',
+                'ecommerce_research',
+                'gifting_research',
+                'industry_report',
+            ];
+
+            $metaFieldResearch = collect((array) ($data['meta_field_research'] ?? []))
+                ->filter(static fn ($row): bool => is_array($row))
+                ->map(function (array $row) use (
+                    $sourceMap,
+                    $allowedMetaFieldResearchKeys,
+                    $strongMetaFieldSourceTypes,
+                ): ?array {
+                    $fieldKey = trim((string) ($row['field_key'] ?? ''));
+                    if (! in_array($fieldKey, $allowedMetaFieldResearchKeys, true)) {
+                        return null;
+                    }
+
+                    $evidenceRows = $this->evidenceRows(
+                        (array) ($row['evidence_urls'] ?? []),
+                        $sourceMap,
+                    );
+                    $distinctDomains = $this->distinctDomains($evidenceRows);
+                    $sourceTypes = collect((array) ($row['source_types'] ?? []))
+                        ->filter(static fn ($value): bool => is_string($value) && $value !== '')
+                        ->unique()
+                        ->take(8)
+                        ->values()
+                        ->all();
+                    $hasStrongSource = collect($sourceTypes)->contains(
+                        static fn (string $type): bool => in_array(
+                            $type,
+                            $strongMetaFieldSourceTypes,
+                            true,
+                        ),
+                    );
+                    $requestedSupport = (string) ($row['support_level'] ?? 'insufficient_evidence');
+                    $supportLevel = match (true) {
+                        $requestedSupport === 'strong_external'
+                            && $distinctDomains >= 3
+                            && $hasStrongSource => 'strong_external',
+                        $distinctDomains >= 2 => 'directional',
+                        default => 'insufficient_evidence',
+                    };
+                    $confidence = $this->score($row['confidence'] ?? null) ?? 0.0;
+                    $confidence = min(
+                        $confidence,
+                        match ($supportLevel) {
+                            'strong_external' => 92.0,
+                            'directional' => 82.0,
+                            default => 60.0,
+                        },
+                    );
+
+                    return [
+                        'field_key' => $fieldKey,
+                        'recommended_value' => Str::limit(
+                            trim((string) ($row['recommended_value'] ?? '')),
+                            1200,
+                            '',
+                        ),
+                        'support_level' => $supportLevel,
+                        'server_verified_external' => $supportLevel === 'strong_external',
+                        'confidence' => round($confidence, 2),
+                        'rationale' => Str::limit(
+                            trim((string) ($row['rationale'] ?? '')),
+                            3000,
+                            '',
+                        ),
+                        'source_types' => $sourceTypes,
+                        'distinct_source_domains' => $distinctDomains,
+                        'evidence' => $evidenceRows
+                            ->map(static fn (MarketSourceEvidence $source): array => [
+                                'source_id' => $source->id,
+                                'url' => $source->source_url,
+                                'title' => $source->title,
+                                'domain' => $source->source_name,
+                            ])
+                            ->values()
+                            ->all(),
+                        'evidence_urls' => $evidenceRows
+                            ->pluck('source_url')
+                            ->filter()
+                            ->values()
+                            ->all(),
+                        'caveat' => Str::limit(
+                            trim((string) ($row['caveat'] ?? '')),
+                            2000,
+                            '',
+                        ),
+                    ];
+                })
+                ->filter()
+                ->keyBy('field_key')
+                ->values()
+                ->all();
+
             $run->forceFill([
                 'status' => 'completed',
                 'sources_count' => count($sourceMap),
@@ -601,6 +708,7 @@ final class RefreshTenantMarketIntelligence
                     ),
                     'market_state' => $data['market_state'] ?? [],
                     'market_demographics' => $marketDemographics,
+                    'meta_field_research' => $metaFieldResearch,
                     'data_gaps' => array_slice(
                         is_array($data['data_gaps'] ?? null)
                             ? $data['data_gaps']
@@ -731,6 +839,67 @@ final class RefreshTenantMarketIntelligence
                     ],
                     'additionalProperties' => false,
                 ],
+                'meta_field_research' => [
+                    'type' => 'array',
+                    'maxItems' => 17,
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'field_key' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'campaign_objective', 'buying_type', 'conversion_location',
+                                    'performance_goal', 'location', 'gender', 'languages',
+                                    'audience_strategy', 'detailed_targeting', 'placements',
+                                    'ad_format', 'call_to_action', 'budget_delivery', 'schedule',
+                                    'creative_asset', 'copy_angle',
+                                ],
+                            ],
+                            'recommended_value' => ['type' => 'string'],
+                            'support_level' => [
+                                'type' => 'string',
+                                'enum' => ['strong_external', 'directional', 'insufficient_evidence'],
+                            ],
+                            'confidence' => [
+                                'type' => 'number',
+                                'minimum' => 0,
+                                'maximum' => 100,
+                            ],
+                            'rationale' => ['type' => 'string'],
+                            'source_types' => [
+                                'type' => 'array',
+                                'maxItems' => 8,
+                                'items' => [
+                                    'type' => 'string',
+                                    'enum' => [
+                                        'platform_official',
+                                        'social_platform_statistics',
+                                        'market_research',
+                                        'ecommerce_research',
+                                        'gifting_research',
+                                        'competitor_public',
+                                        'industry_report',
+                                        'calendar_event',
+                                        'other',
+                                    ],
+                                ],
+                            ],
+                            'evidence_urls' => [
+                                'type' => 'array',
+                                'minItems' => 2,
+                                'maxItems' => 10,
+                                'items' => ['type' => 'string'],
+                            ],
+                            'caveat' => ['type' => 'string'],
+                        ],
+                        'required' => [
+                            'field_key', 'recommended_value', 'support_level',
+                            'confidence', 'rationale', 'source_types',
+                            'evidence_urls', 'caveat',
+                        ],
+                        'additionalProperties' => false,
+                    ],
+                ],
                 'signals' => [
                     'type' => 'array',
                     'maxItems' => 16,
@@ -858,6 +1027,7 @@ final class RefreshTenantMarketIntelligence
                 'summary',
                 'market_state',
                 'market_demographics',
+                'meta_field_research',
                 'signals',
                 'opportunities',
                 'data_gaps',
@@ -909,6 +1079,10 @@ Field-level market research rules:
 - For schedule recommendations, prefer official event calendars, current seasonality, and multiple public commercial signals over generic posting-time folklore.
 - For ad format and placements, combine public platform/market behavior with the tenant's real media capabilities; market evidence alone cannot justify recommending a creative format the tenant cannot safely produce.
 - For copy angles, extract themes and buyer motivations, never copy competitor wording or protected creative.
+- Return meta_field_research for every field where public evidence is materially useful. Do not fabricate a row merely to fill all fields; unsupported fields should use support_level=insufficient_evidence with a clear caveat.
+- strong_external requires at least 3 independent public source domains with converging evidence and at least one strong source type such as platform_official, social_platform_statistics, market_research, ecommerce_research, gifting_research or industry_report.
+- directional requires at least 2 independent source domains pointing in the same direction.
+- External research can support a recommendation but cannot verify Muse-specific inventory, service area, account eligibility, creative availability or budget. State that limitation in caveat.
 
 Tenant-grounding rules:
 - verified_products_and_services is the only authority for whether this tenant currently offers a product/service.
@@ -1011,5 +1185,3 @@ PROMPT;
         return $scheme.'://'.$host.$path;
     }
 }
-
-[executed on device: ip-172-26-12-213 (81a426aa-9ab9-4729-ada1-4b1f7b2caaa7)]
