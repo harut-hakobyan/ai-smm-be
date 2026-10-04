@@ -253,6 +253,7 @@ final class MarketIntelligenceTest extends TestCase
                 'evidence_urls' => $urls,
                 'caveat' => 'This is external market evidence, not tenant-specific buyer history.',
             ],
+            'meta_field_research' => [],
             'signals' => [[
                 'signal_type' => 'demand',
                 'subject_key' => 'premium_flowers',
