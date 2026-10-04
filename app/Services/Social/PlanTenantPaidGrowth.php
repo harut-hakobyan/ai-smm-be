@@ -26,6 +26,7 @@ final class PlanTenantPaidGrowth
         private readonly BuildTenantMarketIntelligence $market,
         private readonly RefreshTenantMarketIntelligence $marketRefresh,
         private readonly BuildPaidGrowthLearningIntelligence $paidLearning,
+        private readonly SyncPaidGrowthHypothesisMemory $hypotheses,
     ) {}
 
     /**
@@ -109,6 +110,7 @@ final class PlanTenantPaidGrowth
         }
 
         $paidGrowthLearning = $this->paidLearning->build($tenant, 120);
+        $hypothesisMemory = $this->hypotheses->build($tenant);
         $analysisMode = ($paidGrowthLearning['ready'] ?? false) === true
             ? 'market_plus_first_party_learning'
             : 'cold_start_market';
@@ -152,6 +154,7 @@ final class PlanTenantPaidGrowth
                 'market_completed_at' => $market['completed_at'] ?? null,
                 'paid_growth_learning_ready' => $paidGrowthLearning['ready'] ?? false,
                 'paid_growth_learning_measured_executions' => $paidGrowthLearning['measured_executions'] ?? 0,
+                'hypothesis_memory_total' => $hypothesisMemory['total'] ?? 0,
                 'historical_private_data_used' => false,
                 'aggregated_paid_performance_used' => ($paidGrowthLearning['ready'] ?? false) === true,
                 'ignored_for_cold_start' => [
@@ -187,6 +190,7 @@ final class PlanTenantPaidGrowth
                     'analysis_mode' => $analysisMode,
                     'external_market_intelligence' => $market,
                     'paid_growth_learning' => $paidGrowthLearning,
+                    'hypothesis_memory' => $hypothesisMemory,
                     'external_market_sources' => $marketSources->map(
                         static fn ($source): array => [
                             'id' => $source->id,
@@ -671,6 +675,7 @@ final class PlanTenantPaidGrowth
             }
 
             $this->rebalancePaidGrowthPortfolio($plan, $dailyBudget);
+            $hypothesisSync = $this->hypotheses->sync($tenant, $plan, $paidGrowthLearning);
 
             $run->forceFill([
                 'status' => 'completed',
@@ -680,6 +685,7 @@ final class PlanTenantPaidGrowth
                     'summary' => $plan->summary,
                     'confidence' => $plan->confidence,
                     'execution_mode' => 'planning_only',
+                    'hypothesis_memory_sync' => $hypothesisSync,
                 ],
                 'completed_at' => now(),
             ])->save();
@@ -1071,6 +1077,8 @@ Field standards:
 - If paid_growth_learning contains a medium/high-confidence pattern matching a field value, use it as first_party_performance evidence and explain the observed commercial signal. Do not promote observational history above directional unless a controlled experiment separately establishes causality.
 - Evidence hierarchy for paid learning: directly attributed confirmed/completed orders and attributed revenue are stronger commercial evidence than Meta-reported purchase actions; purchase actions are stronger than leads/messages; clicks/CTR are supporting diagnostics only.
 - When profit_readiness is false, never call revenue minus ad spend 'profit'. Use revenue_after_ad_spend_pre_cogs and explicitly state that verified gross margin/COGS is missing. Only use estimated_contribution_after_ad_spend when verified product margin metadata exists.
+- Use hypothesis_memory as durable experiment memory. supported/rejected hypotheses may influence ranking; testing/untested hypotheses are not facts and should preferentially become controlled tests instead of being silently assumed.
+- Bayesian probability is evidence about repeated observed outcomes, not proof of causality unless a controlled experiment established the comparison.
 - Use prediction_calibration to reduce confidence when historically high-confidence recommendations have not produced commercial signals reliably.
 - Do not pretend a field is verified when it is only a hypothesis.
 

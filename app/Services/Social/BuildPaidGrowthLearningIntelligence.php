@@ -104,9 +104,11 @@ final class BuildPaidGrowthLearningIntelligence
                 ->map(static fn (array $row): array => [
                     'execution_id' => $row['execution_id'],
                     'plan_item_id' => $row['plan_item_id'],
+                    'product_key' => $row['product_key'],
                     'product_name' => $row['product_name'],
                     'predicted_priority' => $row['predicted_priority'],
                     'predicted_confidence' => $row['predicted_confidence'],
+                    'meta_fields' => $row['meta_fields'],
                     'impressions' => $row['impressions'],
                     'spend' => $row['spend'],
                     'currency' => $row['currency'],
@@ -191,6 +193,7 @@ final class BuildPaidGrowthLearningIntelligence
         return [
             'execution_id' => $execution->id,
             'plan_item_id' => $item->id,
+            'product_key' => $item->product_key,
             'product_name' => $item->product_name,
             'predicted_priority' => (float) ($item->priority_score ?? 0),
             'predicted_confidence' => (float) ($item->confidence ?? 0),

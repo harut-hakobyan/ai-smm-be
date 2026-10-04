@@ -9,7 +9,9 @@ use App\Models\MetaAdsConnection;
 use App\Models\PaidGrowthPlan;
 use App\Models\PaidGrowthRun;
 use App\Models\Tenant;
+use App\Services\Social\BuildPaidGrowthLearningIntelligence;
 use App\Services\Social\ResolveTenantSmmCapabilities;
+use App\Services\Social\SyncPaidGrowthHypothesisMemory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -18,8 +20,12 @@ final class PaidGrowthController extends Controller
     public function show(
         Tenant $tenant,
         ResolveTenantSmmCapabilities $capabilities,
+        BuildPaidGrowthLearningIntelligence $learning,
+        SyncPaidGrowthHypothesisMemory $hypotheses,
     ): JsonResponse {
         $resolved = $capabilities->resolve($tenant);
+        $paidGrowthLearning = $learning->build($tenant, 120);
+        $hypothesisMemory = $hypotheses->build($tenant);
 
         $latestRun = PaidGrowthRun::query()
             ->where('tenant_id', $tenant->id)
@@ -45,9 +51,13 @@ final class PaidGrowthController extends Controller
             'data' => [
                 'enabled' => ($resolved['stages']['paid_growth'] ?? false) === true,
                 'execution_mode' => 'planning_only',
-                'analysis_mode' => 'cold_start_market',
+                'analysis_mode' => ($paidGrowthLearning['ready'] ?? false) === true
+                    ? 'market_plus_first_party_learning'
+                    : 'cold_start_market',
                 'historical_private_data_used' => false,
                 'real_money_execution_allowed' => false,
+                'learning' => $paidGrowthLearning,
+                'hypothesis_memory' => $hypothesisMemory,
                 'meta_ads_connection' => [
                     'configured' => config('social.meta_ads.enabled') === true
                         && filled(config('social.meta_ads.client_id'))
