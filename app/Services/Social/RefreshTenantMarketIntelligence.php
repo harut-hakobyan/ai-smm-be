@@ -1,3 +1,5 @@
+[Reading 1013 lines from start (total: 1013 lines, 0 remaining)]
+
 <?php
 declare(strict_types=1);
 
@@ -1011,3 +1013,5 @@ PROMPT;
         return $scheme.'://'.$host.$path;
     }
 }
+
+[executed on device: ip-172-26-12-213 (81a426aa-9ab9-4729-ada1-4b1f7b2caaa7)]
