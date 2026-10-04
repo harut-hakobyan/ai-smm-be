@@ -20,6 +20,7 @@ final class TenantSetting extends Model
         'trend_intelligence',
         'market_intelligence',
         'paid_growth',
+        'ad_director',
         'reel_intelligence',
         'experiments',
         'conversation_intelligence',
