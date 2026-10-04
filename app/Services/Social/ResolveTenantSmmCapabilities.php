@@ -18,14 +18,16 @@ final class ResolveTenantSmmCapabilities
 
         $openAiConfigured = filled(config('social.openai.api_key'));
 
-        $usableReelSources = SocialSourceAsset::query()
+        $reelSourceCandidates = SocialSourceAsset::query()
             ->where('tenant_id', $tenant->id)
             ->where('status', 'active')
             ->where('ai_enabled', true)
             ->where('asset_type', 'video')
             ->whereNotNull('duration_ms')
             ->where('duration_ms', '>=', 5000)
-            ->get()
+            ->get();
+
+        $usableReelSources = $reelSourceCandidates
             ->filter(static function (SocialSourceAsset $asset): bool {
                 $metadata = is_array($asset->metadata) ? $asset->metadata : [];
 
@@ -37,6 +39,33 @@ final class ResolveTenantSmmCapabilities
                     && (int) ($profile['profile_version'] ?? 1) >= AnalyzeTenantSourceVideo::PROFILE_VERSION;
             })
             ->count();
+
+        $latestReelAnalysisError = $reelSourceCandidates
+            ->map(static function (SocialSourceAsset $asset): ?array {
+                $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+                $error = $metadata['video_analysis_error'] ?? null;
+
+                return is_array($error) ? $error : null;
+            })
+            ->filter()
+            ->sortByDesc(static fn (array $error): string => (string) ($error['failed_at'] ?? ''))
+            ->first();
+
+        $reelBlockCode = null;
+        $reelBlockReason = null;
+
+        if ($usableReelSources === 0) {
+            if (($latestReelAnalysisError['code'] ?? null) === 'openai_credits_exhausted') {
+                $reelBlockCode = 'openai_credits_exhausted';
+                $reelBlockReason = 'OpenAI API credits are exhausted. Reel source analysis cannot complete.';
+            } elseif ($reelSourceCandidates->isEmpty()) {
+                $reelBlockCode = 'no_eligible_source_video';
+                $reelBlockReason = 'No active AI-enabled source video of at least 5 seconds is available.';
+            } else {
+                $reelBlockCode = 'no_analyzed_source_video';
+                $reelBlockReason = 'Eligible source videos exist, but none has completed the required Reel analysis yet.';
+            }
+        }
 
         $autopilotEnabled = $settings->autopilot_enabled === true;
         $approvalMode = (string) ($settings->approval_mode ?: 'approval_required');
@@ -219,6 +248,8 @@ final class ResolveTenantSmmCapabilities
                 'story_video_generation_available' => $usableReelSources > 0,
                 'reel_generation_available' => $usableReelSources > 0,
                 'usable_reel_sources' => $usableReelSources,
+                'reel_block_code' => $reelBlockCode,
+                'reel_block_reason' => $reelBlockReason,
                 'carousel_generation_available' => true,
                 'generatable_content_types' => $usableReelSources > 0
                     ? ['photo', 'carousel', 'story', 'story_video', 'reel']
