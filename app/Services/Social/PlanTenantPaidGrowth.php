@@ -25,6 +25,7 @@ final class PlanTenantPaidGrowth
         private readonly BuildTenantSmmBriefing $briefing,
         private readonly BuildTenantMarketIntelligence $market,
         private readonly RefreshTenantMarketIntelligence $marketRefresh,
+        private readonly BuildPaidGrowthLearningIntelligence $paidLearning,
     ) {}
 
     /**
@@ -107,6 +108,11 @@ final class PlanTenantPaidGrowth
             );
         }
 
+        $paidGrowthLearning = $this->paidLearning->build($tenant, 120);
+        $analysisMode = ($paidGrowthLearning['ready'] ?? false) === true
+            ? 'market_plus_first_party_learning'
+            : 'cold_start_market';
+
         $marketSources = $marketRun?->sources()
             ->get([
                 'id',
@@ -129,10 +135,10 @@ final class PlanTenantPaidGrowth
                 'currency' => $currency,
                 'max_items' => $maxItems,
                 'execution_mode' => 'planning_only',
-                'analysis_mode' => 'cold_start_market',
+                'analysis_mode' => $analysisMode,
             ],
             'context_snapshot' => [
-                'analysis_mode' => 'cold_start_market',
+                'analysis_mode' => $analysisMode,
                 'market_run_id' => $marketRun?->id,
                 'verified_products' => $verifiedProducts->map(
                     static fn (BusinessKnowledgeItem $item): array => [
@@ -144,7 +150,10 @@ final class PlanTenantPaidGrowth
                 )->values()->all(),
                 'market_ready' => $market['ready'] ?? false,
                 'market_completed_at' => $market['completed_at'] ?? null,
+                'paid_growth_learning_ready' => $paidGrowthLearning['ready'] ?? false,
+                'paid_growth_learning_measured_executions' => $paidGrowthLearning['measured_executions'] ?? 0,
                 'historical_private_data_used' => false,
+                'aggregated_paid_performance_used' => ($paidGrowthLearning['ready'] ?? false) === true,
                 'ignored_for_cold_start' => [
                     'past_orders',
                     'historical_product_sales',
@@ -175,8 +184,9 @@ final class PlanTenantPaidGrowth
                         ],
                     )->values()->all(),
                     'analysis_date' => now($tenant->timezone)->toDateString(),
-                    'analysis_mode' => 'cold_start_market',
+                    'analysis_mode' => $analysisMode,
                     'external_market_intelligence' => $market,
+                    'paid_growth_learning' => $paidGrowthLearning,
                     'external_market_sources' => $marketSources->map(
                         static fn ($source): array => [
                             'id' => $source->id,
@@ -194,11 +204,13 @@ final class PlanTenantPaidGrowth
                         'use_instagram_dms_or_leads' => false,
                         'use_repeat_buyers' => false,
                         'use_historical_audience_performance' => false,
+                        'use_aggregated_paid_growth_performance' => ($paidGrowthLearning['ready'] ?? false) === true,
                         'allowed_evidence' => [
                             'current_external_market_research',
                             'current_verified_business_knowledge',
                             'current_media_library_visual_analysis',
                             'current_date_seasonality_and_occasions',
+                            'aggregated_first_party_paid_performance_when_ready',
                         ],
                     ],
                     'planning_constraints' => [
@@ -258,6 +270,7 @@ final class PlanTenantPaidGrowth
                 $metaConnectionReady,
                 $market,
                 $marketSources,
+                $paidGrowthLearning,
             );
         } catch (Throwable $exception) {
             $run->forceFill([
@@ -287,6 +300,7 @@ final class PlanTenantPaidGrowth
         bool $metaConnectionReady,
         array $market,
         Collection $marketSources,
+        array $paidGrowthLearning,
     ): PaidGrowthPlan {
         $items = is_array($decoded['items'] ?? null)
             ? array_slice($decoded['items'], 0, $maxItems)
@@ -365,6 +379,7 @@ final class PlanTenantPaidGrowth
             $metaConnectionReady,
             $market,
             $marketSources,
+            $paidGrowthLearning,
         ): PaidGrowthPlan {
             PaidGrowthPlan::query()
                 ->where('tenant_id', $tenant->id)
@@ -455,6 +470,7 @@ final class PlanTenantPaidGrowth
                     $assetMap,
                     $dailyBudget,
                     $metaConnectionReady,
+                    $paidGrowthLearning,
                 );
                 $readiness = $assetIds === []
                     ? 'waiting_for_asset'
@@ -693,6 +709,7 @@ final class PlanTenantPaidGrowth
                             'real_asset',
                             'user_constraint',
                             'seasonality',
+                            'first_party_performance',
                         ],
                     ],
                 ],
@@ -719,6 +736,7 @@ final class PlanTenantPaidGrowth
                             'media_analysis',
                             'user_constraint',
                             'calendar_event',
+                            'first_party_performance',
                             'other',
                         ],
                     ],
@@ -941,13 +959,16 @@ final class PlanTenantPaidGrowth
         return <<<'PROMPT'
 Act as a senior performance-marketing strategist and Meta Ads media buyer for one isolated business tenant.
 
-This is COLD-START MARKET MODE. Build a professional ad recommendation from:
+This is EXTERNAL-FIRST PAID GROWTH MODE. On a new tenant, start from current market evidence. When paid_growth_learning.ready=true, add aggregate first-party Meta performance as a secondary learning layer.
+
+Build the recommendation from:
 1) fresh external market intelligence,
 2) current verified business knowledge when present,
 3) current Media Library visual/product analysis,
-4) current date, seasonality and occasion demand.
+4) current date, seasonality and occasion demand,
+5) aggregated paid_growth_learning when it has sufficient measurement readiness.
 
-DO NOT use or infer from past orders, historical bouquet sales, Instagram DMs/leads, repeat buyers, historical audience performance or historical ad performance in this mode.
+Never use customer identities, raw DMs, named buyers, repeat-buyer profiles or sensitive personal traits. Aggregate first-party ad performance may refine field choices only after measurement readiness is satisfied. Observational history is not causal proof.
 
 Primary job:
 - Analyze the current market first.
@@ -985,6 +1006,8 @@ Field standards:
 - creative_asset must name the exact Media Library asset ID(s).
 - budget_delivery may only use a currency amount if planning_constraints.daily_test_budget was supplied. Otherwise recommend percentage allocation and say that no amount was supplied.
 - schedule must reflect current occasion/season evidence when credible.
+- If paid_growth_learning contains a medium/high-confidence pattern matching a field value, use it as first_party_performance evidence and explain the observed commercial signal. Do not promote observational history above directional unless a controlled experiment separately establishes causality.
+- Use prediction_calibration to reduce confidence when historically high-confidence recommendations have not produced commercial signals reliably.
 - Do not pretend a field is verified when it is only a hypothesis.
 
 Product authority:
@@ -1317,6 +1340,7 @@ PROMPT;
         Collection $assetMap,
         ?float $dailyBudget,
         bool $metaConnectionReady,
+        array $paidGrowthLearning,
     ): array {
         $sourceIndex = $marketSources
             ->filter(static fn ($source): bool => filled($source->source_url ?? null))
@@ -1335,6 +1359,16 @@ PROMPT;
         )
             ->filter(static fn ($row): bool => is_array($row) && filled($row['field_key'] ?? null))
             ->keyBy(static fn (array $row): string => (string) $row['field_key']);
+        $learningPatterns = collect(
+            is_array($paidGrowthLearning['reliable_field_patterns'] ?? null)
+                ? $paidGrowthLearning['reliable_field_patterns']
+                : [],
+        )
+            ->filter(static fn ($row): bool =>
+                is_array($row)
+                && filled($row['field_key'] ?? null)
+                && filled($row['value'] ?? null)
+            );
 
         $externalResearchFields = [
             'age_range',
@@ -1414,6 +1448,12 @@ PROMPT;
                 && is_array($marketField['source_types'] ?? null)
                     ? $marketField['source_types']
                     : [];
+            $normalizedFieldValue = mb_strtolower(trim((string) ($field['value'] ?? '')));
+            $learningPattern = $learningPatterns->first(
+                static fn (array $pattern): bool =>
+                    (string) ($pattern['field_key'] ?? '') === $fieldKey
+                    && mb_strtolower(trim((string) ($pattern['value'] ?? ''))) === $normalizedFieldValue,
+            );
 
             $basis = [];
             if ($distinctDomains > 0 || $marketSupportLevel !== 'insufficient_evidence') {
@@ -1442,6 +1482,9 @@ PROMPT;
             }
             if ($fieldKey === 'creative_asset' && $assetIds !== []) {
                 $basis[] = 'real_asset';
+            }
+            if (is_array($learningPattern)) {
+                $basis[] = 'first_party_performance';
             }
 
             $basis = array_values(array_unique($basis));
@@ -1502,6 +1545,12 @@ PROMPT;
                     : 'hypothesis';
             }
 
+            if (is_array($learningPattern)
+                && $level === 'hypothesis'
+                && ($learningPattern['confidence'] ?? 'low') !== 'low') {
+                $level = 'directional';
+            }
+
             $confidence = $this->score($field['confidence'] ?? null) ?? 0.0;
             $confidenceCap = match ($level) {
                 'verified' => 100.0,
@@ -1539,6 +1588,7 @@ PROMPT;
                             ? $field['source_types']
                             : [],
                         $marketSourceTypes,
+                        is_array($learningPattern) ? ['first_party_performance'] : [],
                     ),
                     static fn ($value): bool => is_string($value) && $value !== '',
                 )), 0, 8)),
@@ -1553,6 +1603,7 @@ PROMPT;
                     '',
                 ),
                 'evidence_source_domains' => $distinctDomains,
+                'first_party_learning' => is_array($learningPattern) ? $learningPattern : null,
                 'server_verified' => $level === 'verified',
             ];
         }
