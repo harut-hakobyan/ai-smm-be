@@ -112,6 +112,25 @@ final class BuildPaidGrowthPortfolioIntelligence
                 ),
                 50.0,
             );
+            $criticVerdict = (string) data_get(
+                $item->audience_constraints,
+                'counterfactual_critic.verdict',
+                'unreviewed',
+            );
+            $criticChallengeScore = $this->score(
+                data_get(
+                    $item->audience_constraints,
+                    'counterfactual_critic.challenge_score',
+                ),
+                $criticVerdict === 'unreviewed' ? 65.0 : 50.0,
+            );
+            $criticPenalty = match ($criticVerdict) {
+                'block' => 35.0,
+                'research_first' => 24.0,
+                'approve_with_test' => 8.0,
+                'approve' => 0.0,
+                default => 15.0,
+            };
             $hypothesis = $this->hypothesisAlignment($item, $hypotheses);
             $historicalScore = $this->historicalCommercialScore(
                 $measuredExecutions,
@@ -125,20 +144,25 @@ final class BuildPaidGrowthPortfolioIntelligence
                 + ((float) $item->priority_score * 0.20)
                 + ((float) $item->confidence * 0.10)
                 + ($historicalScore * 0.25)
-                + ($hypothesis['score'] * 0.10),
+                + ($hypothesis['score'] * 0.10)
+                - $criticPenalty,
             )), 2);
 
             $profitEvidenceReady = $profitRows->count() >= 2 && $orders >= 2;
             $commercialEvidenceReady = $measuredExecutions >= 2 && $orders >= 1;
-            $exploitEligible = match ($mode) {
+            $criticAllowsExploit = $criticVerdict === 'approve';
+            $exploitEligible = $criticAllowsExploit && match ($mode) {
                 'profit_optimized' => $profitEvidenceReady,
                 'commercial_exploitation' => $commercialEvidenceReady,
                 default => false,
             };
-            $uncertaintyScore = $this->uncertaintyScore(
-                $measuredExecutions,
-                $orders,
-                $hypothesis,
+            $uncertaintyScore = min(
+                100.0,
+                $this->uncertaintyScore(
+                    $measuredExecutions,
+                    $orders,
+                    $hypothesis,
+                ) + ($criticChallengeScore * 0.20),
             );
             $exploreWeight = max(
                 1.0,
@@ -173,6 +197,9 @@ final class BuildPaidGrowthPortfolioIntelligence
                 'historical_commercial_score' => $historicalScore,
                 'uncertainty_score' => $uncertaintyScore,
                 'hypothesis_alignment' => $hypothesis,
+                'counterfactual_critic_verdict' => $criticVerdict,
+                'counterfactual_critic_challenge_score' => round($criticChallengeScore, 2),
+                'counterfactual_critic_allows_exploit' => $criticAllowsExploit,
                 'exploit_eligible' => $exploitEligible,
                 'exploit_weight' => $exploitWeight,
                 'explore_weight' => $exploreWeight,
@@ -319,6 +346,8 @@ final class BuildPaidGrowthPortfolioIntelligence
                 'profit_exploitation_requires_direct_attribution' => true,
                 'exploration_reserved_when_multiple_candidates_exist' => true,
                 'expected_contribution_is_historical_extrapolation_not_guarantee' => true,
+                'counterfactual_critic_required_for_exploitation' => true,
+                'approve_with_test_is_not_exploit_ready' => true,
             ],
         ];
 
@@ -527,6 +556,17 @@ final class BuildPaidGrowthPortfolioIntelligence
     /** @param array<string,mixed> $insight */
     private function allocationReason(string $role, array $insight, string $mode): string
     {
+        $criticVerdict = (string) ($insight['counterfactual_critic_verdict'] ?? 'unreviewed');
+        if (in_array($criticVerdict, ['block', 'research_first'], true)) {
+            return 'Counterfactual Critic prevents exploitation until the identified contradictions/blockers are resolved; allocation remains learning/validation only.';
+        }
+        if ($criticVerdict === 'approve_with_test') {
+            return 'Counterfactual Critic allows only a controlled test; this item is not eligible for exploitation until the challenged assumption is validated.';
+        }
+        if ($criticVerdict === 'unreviewed') {
+            return 'No Counterfactual Critic review exists for this legacy item, so it is kept out of exploitation until reviewed.';
+        }
+
         if ($role === 'exploit') {
             return $mode === 'profit_optimized'
                 ? 'Allocated from the exploitation pool because this product has directly attributed orders plus verified margin-based contribution evidence.'

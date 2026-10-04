@@ -113,6 +113,58 @@ final class PaidGrowthPortfolioIntelligenceTest extends TestCase
         ));
     }
 
+    public function test_counterfactual_research_first_prevents_exploitation_even_with_profit_evidence(): void
+    {
+        $tenant = $this->tenant('portfolio-critic');
+        $plan = $this->plan($tenant);
+        $rose = $this->item($tenant, $plan, 1, 'rose_bouquet', 'Rose Bouquet', 94, 92);
+        $basket = $this->item($tenant, $plan, 2, 'flower_basket', 'Flower Basket', 72, 70);
+
+        $constraints = $rose->audience_constraints;
+        $constraints['counterfactual_critic'] = [
+            'verdict' => 'research_first',
+            'challenge_score' => 82,
+        ];
+        $rose->forceFill(['audience_constraints' => $constraints])->save();
+
+        $rows = [
+            $this->profitRow('rose_bouquet', 1, 1000, 5000, 2000),
+            $this->profitRow('rose_bouquet', 1, 1000, 5000, 2000),
+            $this->profitRow('rose_bouquet', 1, 1000, 5000, 2000),
+        ];
+
+        $result = app(BuildPaidGrowthPortfolioIntelligence::class)->apply(
+            $tenant,
+            $plan,
+            [
+                'attributed_orders' => 3,
+                'attributed_order_executions' => 3,
+                'profit_readiness' => ['ready_executions' => 3],
+                'prediction_vs_actual' => $rows,
+            ],
+            10000,
+            'AMD',
+        );
+
+        $rose->refresh();
+        $basket->refresh();
+
+        $this->assertNotSame('exploit', data_get(
+            $rose->audience_constraints,
+            'portfolio_intelligence.role',
+        ));
+        $this->assertFalse((bool) data_get(
+            $rose->audience_constraints,
+            'portfolio_intelligence.counterfactual_critic_allows_exploit',
+        ));
+        $this->assertSame('research_first', data_get(
+            $rose->audience_constraints,
+            'portfolio_intelligence.counterfactual_critic_verdict',
+        ));
+        $this->assertSame(0.0, $result['actual_exploitation_share_percent']);
+        $this->assertSame(100.0, $result['actual_exploration_share_percent']);
+    }
+
     private function tenant(string $slug): Tenant
     {
         return Tenant::query()->create([
@@ -181,6 +233,10 @@ final class PaidGrowthPortfolioIntelligenceTest extends TestCase
                         'verification_level' => 'directional',
                         'alternative_test' => '18–65+',
                     ],
+                ],
+                'counterfactual_critic' => [
+                    'verdict' => 'approve',
+                    'challenge_score' => 12,
                 ],
             ],
             'creative_asset_ids' => [],

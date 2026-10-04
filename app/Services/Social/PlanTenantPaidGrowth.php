@@ -28,6 +28,7 @@ final class PlanTenantPaidGrowth
         private readonly BuildPaidGrowthLearningIntelligence $paidLearning,
         private readonly SyncPaidGrowthHypothesisMemory $hypotheses,
         private readonly BuildConversationCommerceIntelligence $conversationCommerce,
+        private readonly BuildPaidGrowthCounterfactualCritic $counterfactualCritic,
         private readonly BuildPaidGrowthPortfolioIntelligence $portfolio,
     ) {}
 
@@ -436,6 +437,7 @@ final class PlanTenantPaidGrowth
                     'historical_private_data_ignored' => true,
                     'portfolio_budget_rebalanced_by_expected_value_and_exploration' => true,
                     'prelaunch_decision_quality_enabled' => true,
+                    'counterfactual_critic_enabled' => true,
                     'media_observed_products_allowed_for_planning' => true,
                     'product_availability_must_be_confirmed_before_activation' => true,
                     'market_evidence_required' => true,
@@ -548,6 +550,23 @@ final class PlanTenantPaidGrowth
                     $dailyBudget,
                     $metaConnectionReady,
                 );
+                $productKey = Str::limit(Str::slug($productName, '_'), 191, '') ?: null;
+                $counterfactualCritic = $this->counterfactualCritic->review([
+                    'product_key' => $productKey,
+                    'meta_fields' => $normalizedMetaFields,
+                    'decision_quality' => $decisionQuality,
+                    'specialist_council' => $specialistCouncil,
+                    'product_audience' => $productAudienceIntelligence,
+                    'competitor_intelligence' => $competitorIntelligence,
+                    'occasion_intelligence' => $occasionIntelligence,
+                    'creative_audience_intelligence' => $creativeAudienceIntelligence,
+                    'paid_growth_learning' => $paidGrowthLearning,
+                    'hypothesis_memory' => $hypothesisMemory,
+                    'conversation_commerce' => $conversationCommerce,
+                    'readiness' => $readiness,
+                    'daily_budget' => $dailyBudget,
+                    'meta_connection_ready' => $metaConnectionReady,
+                ]);
 
                 PaidGrowthPlanItem::query()->create([
                     'tenant_id' => $tenant->id,
@@ -563,7 +582,7 @@ final class PlanTenantPaidGrowth
                         191,
                         '',
                     ) ?: null,
-                    'product_key' => Str::limit(Str::slug($productName, '_'), 191, '') ?: null,
+                    'product_key' => $productKey,
                     'product_name' => Str::limit($productName, 300, ''),
                     'commercial_goal' => $this->enum(
                         $candidate['commercial_goal'] ?? null,
@@ -621,6 +640,7 @@ final class PlanTenantPaidGrowth
                         'creative_audience_intelligence' => $creativeAudienceIntelligence,
                         'specialist_council' => $specialistCouncil,
                         'decision_quality' => $decisionQuality,
+                        'counterfactual_critic' => $counterfactualCritic,
                         'ai_proposed_budget_share_percent' => $share,
                         'meta_field_recommendations' => $normalizedMetaFields,
                         'experiment_design' => is_array(
@@ -683,6 +703,12 @@ final class PlanTenantPaidGrowth
                         'no_sensitive_targeting' => true,
                         'no_cross_tenant_private_data' => true,
                         'no_invented_price_offer_stock_or_delivery' => true,
+                        'counterfactual_critic_reviewed' => true,
+                        'counterfactual_critic_requires_resolution' => in_array(
+                            $counterfactualCritic['verdict'] ?? 'approve_with_test',
+                            ['research_first', 'block'],
+                            true,
+                        ),
                     ],
                 ]);
 
