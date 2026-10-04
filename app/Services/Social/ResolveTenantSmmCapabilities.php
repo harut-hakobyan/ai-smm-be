@@ -195,6 +195,10 @@ final class ResolveTenantSmmCapabilities
             ),
             'publisher' => false,
         ];
+        $stages['ad_director'] = $agentEnabled(
+            'ad_director',
+            ($stages['paid_growth'] ?? false) === true,
+        );
 
         $publisherAvailable = $globalPublishing
             && $tenantPublishing
