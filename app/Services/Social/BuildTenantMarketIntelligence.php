@@ -70,17 +70,6 @@ final class BuildTenantMarketIntelligence
             ];
         }
 
-        $ageHours = $run->completed_at
-            ? (int) floor($run->completed_at->diffInHours(now(), true))
-            : 9999;
-        $freshnessScore = round(max(
-            0.0,
-            100.0 - (min(72, $ageHours) / 72.0 * 100.0),
-        ), 2);
-        $freshnessStatus = $ageHours <= 24
-            ? 'fresh'
-            : ($ageHours <= 72 ? 'aging' : 'stale');
-
         $signals = $run->signals
             ->filter(static fn ($signal): bool =>
                 (float) ($signal->confidence ?? 0) >= 60
@@ -112,12 +101,6 @@ final class BuildTenantMarketIntelligence
             'run_uuid' => $run->uuid,
             'completed_at' => $run->completed_at?->toIso8601String(),
             'confidence' => $run->confidence,
-            'evidence_freshness' => [
-                'age_hours' => $ageHours,
-                'score' => $freshnessScore,
-                'status' => $freshnessStatus,
-                'stale_after_hours' => 72,
-            ],
             'market' => [
                 'country' => $run->market_country,
                 'region' => $run->market_region,
@@ -148,8 +131,6 @@ final class BuildTenantMarketIntelligence
                 'never_invent_price_offer_stock_or_delivery' => true,
                 'no_cross_tenant_private_data' => true,
                 'orders_and_revenue_first' => true,
-                'source_quality_weighted' => true,
-                'market_evidence_stale_after_hours' => 72,
             ],
         ];
     }
