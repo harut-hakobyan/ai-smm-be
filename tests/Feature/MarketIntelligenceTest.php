@@ -238,6 +238,21 @@ final class MarketIntelligenceTest extends TestCase
                 'competition_level' => 'medium',
                 'commercial_note' => 'Demand is promising but must be validated against tenant conversions.',
             ],
+            'market_demographics' => [
+                'verification_level' => 'verified_segment',
+                'recommended_age_range' => '25–44',
+                'primary_age_bands' => ['25-34', '35-44'],
+                'secondary_age_bands' => ['18-24', '45-54'],
+                'confidence' => 86,
+                'rationale' => 'Three independent public sources converge on ages 25–44 for digital gifting reach and shopping propensity.',
+                'source_types' => [
+                    'platform_ad_api',
+                    'ecommerce_research',
+                    'gifting_survey',
+                ],
+                'evidence_urls' => $urls,
+                'caveat' => 'This is external market evidence, not tenant-specific buyer history.',
+            ],
             'signals' => [[
                 'signal_type' => 'demand',
                 'subject_key' => 'premium_flowers',
