@@ -67,6 +67,44 @@ final class AnalyzeTenantSourceVideoJob implements ShouldQueue
         }
 
         $analyzer->analyze($asset);
-        $assetRequests->evaluateAsset($asset->refresh());
+
+        $asset->refresh();
+        $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+        unset($metadata['video_analysis_error']);
+        $asset->forceFill(['metadata' => $metadata])->save();
+
+        $assetRequests->evaluateAsset($asset);
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        $asset = SocialSourceAsset::query()
+            ->where('tenant_id', $this->tenantId)
+            ->whereKey($this->assetId)
+            ->first();
+
+        if (! $asset) {
+            return;
+        }
+
+        $message = mb_substr(
+            $exception?->getMessage() ?? 'Source-video analysis failed.',
+            0,
+            1200,
+        );
+        $creditExhausted = str_contains($message, 'credit_balance_exhausted')
+            || str_contains($message, 'insufficient_quota')
+            || str_contains($message, 'no credits remaining');
+
+        $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+        $metadata['video_analysis_error'] = [
+            'code' => $creditExhausted ? 'openai_credits_exhausted' : 'analysis_failed',
+            'message' => $creditExhausted
+                ? 'OpenAI API credits are exhausted. Add API credits so Reel source analysis can complete.'
+                : $message,
+            'failed_at' => now()->toIso8601String(),
+        ];
+
+        $asset->forceFill(['metadata' => $metadata])->save();
     }
 }
