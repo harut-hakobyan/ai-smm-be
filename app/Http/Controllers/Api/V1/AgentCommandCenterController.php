@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SocialAgentEvent;
 use App\Models\SocialAssetRequest;
 use App\Models\SocialAutopilotRun;
+use App\Models\PaidGrowthPlan;
 use App\Models\SocialRevenueIntelligenceRun;
 use App\Models\SocialAutopilotStep;
 use App\Models\Tenant;
@@ -60,6 +61,13 @@ final class AgentCommandCenterController extends Controller
                 ->first()
             : null;
 
+        $paidGrowthPlan = PaidGrowthPlan::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'active')
+            ->with('items')
+            ->latest('id')
+            ->first();
+
         $assetRequests = SocialAssetRequest::query()
             ->where('tenant_id', $tenant->id)
             ->when(
@@ -87,6 +95,9 @@ final class AgentCommandCenterController extends Controller
                 'handoffs' => $run ? $this->handoffs($run) : [],
                 'revenue_intelligence' => $revenueIntelligence
                     ? $this->revenueIntelligenceRow($revenueIntelligence)
+                    : null,
+                'ad_director' => $paidGrowthPlan
+                    ? $this->adDirectorRow($paidGrowthPlan)
                     : null,
                 'asset_requests' => $assetRequests
                     ->map(fn (SocialAssetRequest $row): array => $this->assetRequestRow($row))
@@ -123,6 +134,69 @@ final class AgentCommandCenterController extends Controller
             'data_gaps' => $result['data_gaps'] ?? [],
             'started_at' => $run->started_at?->toIso8601String(),
             'completed_at' => $run->completed_at?->toIso8601String(),
+        ];
+    }
+
+    /** @return array<string,mixed>|null */
+    private function adDirectorRow(PaidGrowthPlan $plan): ?array
+    {
+        $director = data_get($plan->rules, 'ad_director');
+
+        if (! is_array($director)) {
+            return null;
+        }
+
+        $plan->loadMissing('items');
+
+        return [
+            'plan_id' => $plan->id,
+            'plan_uuid' => $plan->uuid,
+            'agent' => (string) ($director['agent'] ?? 'ad_director'),
+            'decision' => (string) ($director['decision'] ?? 'research'),
+            'director_score' => is_numeric($director['director_score'] ?? null)
+                ? round((float) $director['director_score'], 2)
+                : null,
+            'decision_counts' => is_array($director['decision_counts'] ?? null)
+                ? $director['decision_counts']
+                : [],
+            'priority_order' => is_array($director['priority_order'] ?? null)
+                ? array_slice($director['priority_order'], 0, 8)
+                : [],
+            'execution_policy' => is_array($director['execution_policy'] ?? null)
+                ? $director['execution_policy']
+                : [],
+            'rules' => is_array($director['rules'] ?? null)
+                ? $director['rules']
+                : [],
+            'items' => $plan->items->map(static fn ($item): array => [
+                'plan_item_id' => $item->id,
+                'product_name' => $item->product_name,
+                'decision' => (string) data_get(
+                    $item->audience_constraints,
+                    'ad_director.decision',
+                    'research',
+                ),
+                'director_score' => data_get(
+                    $item->audience_constraints,
+                    'ad_director.director_score',
+                ),
+                'reason' => data_get(
+                    $item->audience_constraints,
+                    'ad_director.reason',
+                ),
+                'draft_allowed' => (bool) data_get(
+                    $item->audience_constraints,
+                    'ad_director.gate.ad_draft_allowed',
+                    false,
+                ),
+                'exploit_allowed' => (bool) data_get(
+                    $item->audience_constraints,
+                    'ad_director.gate.exploit_allowed',
+                    false,
+                ),
+                'budget_share_percent' => $item->budget_share_percent,
+            ])->values()->all(),
+            'planned_at' => $plan->planned_at?->toIso8601String(),
         ];
     }
 
