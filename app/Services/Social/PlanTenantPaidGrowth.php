@@ -506,6 +506,16 @@ final class PlanTenantPaidGrowth
                         : ($requirements['external_capability_required']
                             ? 'needs_meta_capability'
                             : 'planning_only'));
+                $specialistCouncil = $this->specialistCouncil(
+                    $normalizedMetaFields,
+                    $productAudienceIntelligence,
+                    $competitorIntelligence,
+                    $occasionIntelligence,
+                    $creativeAudienceIntelligence,
+                    $paidGrowthLearning,
+                    $dailyBudget,
+                    $metaConnectionReady,
+                );
                 $decisionQuality = $this->decisionQuality(
                     $normalizedMetaFields,
                     $productAudienceIntelligence,
@@ -513,6 +523,7 @@ final class PlanTenantPaidGrowth
                     $occasionIntelligence,
                     $creativeAudienceIntelligence,
                     $paidGrowthLearning,
+                    $specialistCouncil,
                     $market,
                     $readiness,
                     $dailyBudget,
@@ -589,6 +600,7 @@ final class PlanTenantPaidGrowth
                         'competitor_intelligence' => $competitorIntelligence,
                         'occasion_intelligence' => $occasionIntelligence,
                         'creative_audience_intelligence' => $creativeAudienceIntelligence,
+                        'specialist_council' => $specialistCouncil,
                         'decision_quality' => $decisionQuality,
                         'ai_proposed_budget_share_percent' => $share,
                         'meta_field_recommendations' => $normalizedMetaFields,
@@ -1096,6 +1108,216 @@ PROMPT;
     }
 
     /** @return array<string,mixed> */
+    private function specialistCouncil(
+        array $metaFields,
+        array $productAudience,
+        array $competitorIntelligence,
+        array $occasionIntelligence,
+        array $creativeAudienceIntelligence,
+        array $paidGrowthLearning,
+        ?float $dailyBudget,
+        bool $metaConnectionReady,
+    ): array {
+        $levelWeights = [
+            'verified' => 1.0,
+            'directional' => 0.82,
+            'hypothesis' => 0.52,
+            'blocked' => 0.20,
+        ];
+        $fieldScore = function (array $keys) use ($metaFields, $levelWeights): float {
+            $rows = collect($keys)
+                ->map(fn (string $key) => $metaFields[$key] ?? null)
+                ->filter(static fn ($field): bool => is_array($field));
+            if ($rows->isEmpty()) {
+                return 40.0;
+            }
+
+            return round((float) $rows->avg(static function (array $field) use ($levelWeights): float {
+                $confidence = is_numeric($field['confidence'] ?? null)
+                    ? (float) $field['confidence']
+                    : 0.0;
+                $level = (string) ($field['verification_level'] ?? 'hypothesis');
+                return $confidence * ($levelWeights[$level] ?? 0.52);
+            }), 2);
+        };
+        $fieldValue = fn (string $key, string $fallback = 'not resolved'): string =>
+            filled($metaFields[$key]['value'] ?? null)
+                ? trim((string) $metaFields[$key]['value'])
+                : $fallback;
+        $status = static fn (float $score, bool $blocked = false, bool $needsInput = false): string =>
+            $blocked
+                ? 'blocked'
+                : ($needsInput
+                    ? 'needs_input'
+                    : ($score >= 75 ? 'ready' : ($score >= 55 ? 'directional' : 'hypothesis')));
+
+        $audienceFieldScore = $fieldScore([
+            'location', 'age_range', 'gender', 'languages',
+            'audience_strategy', 'detailed_targeting',
+        ]);
+        $productAudienceScore = is_numeric($productAudience['best_opportunity_score'] ?? null)
+            ? (float) $productAudience['best_opportunity_score']
+            : 45.0;
+        $audienceScore = round(($audienceFieldScore * 0.55) + ($productAudienceScore * 0.45), 2);
+
+        $creativeFieldScore = $fieldScore([
+            'ad_format', 'creative_asset', 'copy_angle', 'call_to_action',
+        ]);
+        $creativeMatchScore = is_numeric($creativeAudienceIntelligence['best_match_score'] ?? null)
+            ? (float) $creativeAudienceIntelligence['best_match_score']
+            : 35.0;
+        $creativeScore = round(($creativeFieldScore * 0.50) + ($creativeMatchScore * 0.50), 2);
+
+        $timingFieldScore = $fieldScore(['schedule']);
+        $occasionScore = is_numeric($occasionIntelligence['best_urgency_score'] ?? null)
+            ? (float) $occasionIntelligence['best_urgency_score']
+            : 45.0;
+        $timingScore = round(($timingFieldScore * 0.45) + ($occasionScore * 0.55), 2);
+
+        $competitorScore = ($competitorIntelligence['ready'] ?? false) === true
+            ? min(90.0, max(55.0, (float) collect(
+                (array) ($competitorIntelligence['patterns'] ?? []),
+            )->max('weighted_pattern_score')))
+            : 40.0;
+        if (($competitorIntelligence['saturation_signal'] ?? null) === 'high_pattern_repetition') {
+            $competitorScore = max(35.0, $competitorScore - 12.0);
+        }
+
+        $placementScore = $fieldScore(['placements', 'ad_format']);
+        if (! $metaConnectionReady) {
+            $placementScore = min($placementScore, 58.0);
+        }
+
+        $offerScore = $fieldScore([
+            'campaign_objective', 'conversion_location', 'performance_goal',
+            'call_to_action', 'copy_angle',
+        ]);
+
+        $budgetScore = $fieldScore(['budget_delivery']);
+        if ($dailyBudget === null) {
+            $budgetScore = min($budgetScore, 48.0);
+        }
+        if (($paidGrowthLearning['ready'] ?? false) === true) {
+            $budgetScore = min(100.0, $budgetScore + 8.0);
+        }
+
+        $specialists = [
+            'audience' => [
+                'status' => $status($audienceScore),
+                'score' => $audienceScore,
+                'recommendation' => 'Use '.$fieldValue('age_range').' · '.$fieldValue('audience_strategy').' · '.$fieldValue('location').'.',
+                'evidence_basis' => ['field_verification', 'product_audience_matrix'],
+            ],
+            'creative' => [
+                'status' => $status(
+                    $creativeScore,
+                    ($creativeAudienceIntelligence['ready'] ?? false) !== true,
+                ),
+                'score' => $creativeScore,
+                'recommendation' => 'Use '.$fieldValue('ad_format').' with '.$fieldValue('creative_asset').'.',
+                'evidence_basis' => ['real_media_analysis', 'field_verification'],
+            ],
+            'timing' => [
+                'status' => $status($timingScore),
+                'score' => $timingScore,
+                'recommendation' => ($occasionIntelligence['ready'] ?? false) === true
+                    ? 'Align with '.(string) ($occasionIntelligence['best_occasion'] ?? 'the matched occasion')
+                        .' · '.(string) ($occasionIntelligence['best_phase'] ?? 'timing window')
+                        .' · schedule '.$fieldValue('schedule').'.'
+                    : 'Use '.$fieldValue('schedule').' while collecting stronger occasion evidence.',
+                'evidence_basis' => ['occasion_forecast', 'schedule_verification'],
+            ],
+            'competitor' => [
+                'status' => $status($competitorScore),
+                'score' => round($competitorScore, 2),
+                'recommendation' => ($competitorIntelligence['ready'] ?? false) === true
+                    ? 'Use competitor patterns as directional context; saturation is '
+                        .str_replace('_', ' ', (string) ($competitorIntelligence['saturation_signal'] ?? 'unknown')).'.'
+                    : 'Do not optimize from competitor assumptions until public evidence is stronger.',
+                'evidence_basis' => ['competitor_ad_observatory'],
+            ],
+            'placement' => [
+                'status' => $status($placementScore, false, ! $metaConnectionReady),
+                'score' => round($placementScore, 2),
+                'recommendation' => 'Use '.$fieldValue('placements').' with '.$fieldValue('ad_format').'; validate executable Meta capabilities before activation.',
+                'evidence_basis' => ['placement_research', 'asset_compatibility', 'meta_capability'],
+            ],
+            'offer' => [
+                'status' => $status($offerScore),
+                'score' => round($offerScore, 2),
+                'recommendation' => 'Optimize toward '.$fieldValue('performance_goal').' via '.$fieldValue('conversion_location').' with CTA '.$fieldValue('call_to_action').'.',
+                'evidence_basis' => ['commercial_path', 'field_verification'],
+            ],
+            'budget' => [
+                'status' => $status($budgetScore, false, $dailyBudget === null),
+                'score' => round($budgetScore, 2),
+                'recommendation' => $dailyBudget !== null
+                    ? 'Allocate only within the owner-approved budget guardrail and rebalance by evidence quality.'
+                    : 'No numeric spend recommendation until the owner supplies a budget guardrail.',
+                'evidence_basis' => ['user_constraint', 'portfolio_scoring', 'paid_learning'],
+            ],
+        ];
+
+        $scores = collect($specialists)->pluck('score')->filter(static fn ($v): bool => is_numeric($v));
+        $consensus = $scores->isNotEmpty() ? round((float) $scores->avg(), 2) : 0.0;
+        $spread = $scores->isNotEmpty()
+            ? round((float) $scores->max() - (float) $scores->min(), 2)
+            : 0.0;
+
+        $testCandidate = collect($metaFields)
+            ->filter(static fn ($field): bool => is_array($field))
+            ->filter(static fn (array $field): bool => in_array(
+                (string) ($field['verification_level'] ?? 'hypothesis'),
+                ['directional', 'hypothesis'],
+                true,
+            ))
+            ->filter(static fn (array $field): bool => filled($field['alternative_test'] ?? null))
+            ->sortBy(static fn (array $field): float =>
+                is_numeric($field['confidence'] ?? null) ? (float) $field['confidence'] : 0.0
+            )
+            ->map(static fn (array $field, $key): array => [
+                'field_key' => (string) $key,
+                'control_value' => (string) ($field['value'] ?? ''),
+                'challenger' => (string) ($field['alternative_test'] ?? ''),
+                'current_confidence' => is_numeric($field['confidence'] ?? null)
+                    ? (float) $field['confidence']
+                    : 0.0,
+            ])
+            ->first();
+
+        $experiment = is_array($testCandidate) ? [
+            ...$testCandidate,
+            'causal_status' => 'not_established',
+            'primary_metric' => ((int) ($paidGrowthLearning['attributed_orders'] ?? 0)) > 0
+                ? 'attributed_orders_and_revenue'
+                : 'qualified_commercial_results',
+            'secondary_metrics' => ['cost_per_result', 'messages_or_leads', 'ctr_diagnostic_only'],
+            'test_rule' => 'Change only this field between control and challenger. Keep product, creative, budget logic, timing and other Meta fields as stable as practical.',
+            'decision_rule' => 'Do not declare a winner from CTR alone. Prefer directly attributed orders/revenue; otherwise keep the result provisional until both variants have meaningful delivery and commercial events.',
+        ] : null;
+
+        return [
+            'specialists' => $specialists,
+            'consensus_score' => $consensus,
+            'consensus_status' => match (true) {
+                $consensus >= 78 && $spread <= 25 => 'aligned',
+                $consensus >= 60 => 'mixed_but_testable',
+                default => 'research_first',
+            },
+            'score_spread' => $spread,
+            'disagreement_detected' => $spread > 30,
+            'recommended_next_experiment' => $experiment,
+            'rules' => [
+                'no_extra_llm_calls' => true,
+                'specialists_use_domain_specific_evidence' => true,
+                'one_variable_experiment' => true,
+                'direct_attributed_orders_outweigh_ctr' => true,
+                'human_approval_required' => true,
+            ],
+        ];
+    }
+
+    /** @return array<string,mixed> */
     private function decisionQuality(
         array $metaFields,
         array $productAudience,
@@ -1103,6 +1325,7 @@ PROMPT;
         array $occasionIntelligence,
         array $creativeAudienceIntelligence,
         array $paidGrowthLearning,
+        array $specialistCouncil,
         array $market,
         string $readiness,
         ?float $dailyBudget,
@@ -1161,7 +1384,7 @@ PROMPT;
             'some_pattern_repetition' => 3.0,
             default => 0.0,
         };
-        $overall = round(max(0.0, min(
+        $baseOverall = max(0.0, min(
             100.0,
             ($fieldEvidenceScore * 0.24)
             + ($productScore * 0.22)
@@ -1171,7 +1394,11 @@ PROMPT;
             + ($averageFieldConfidence * 0.10)
             + ($learningScore * 0.04)
             - $saturationPenalty,
-        )), 2);
+        ));
+        $councilScore = is_numeric($specialistCouncil['consensus_score'] ?? null)
+            ? (float) $specialistCouncil['consensus_score']
+            : $baseOverall;
+        $overall = round(($baseOverall * 0.85) + ($councilScore * 0.15), 2);
 
         $researchGaps = [];
         foreach ($fields as $key => $field) {
@@ -1312,6 +1539,8 @@ PROMPT;
             'field_status_counts' => $statusCounts,
             'research_gaps' => array_slice($researchGaps, 0, 12),
             'evidence_contradictions' => array_slice($contradictions, 0, 10),
+            'specialist_consensus_score' => $councilScore,
+            'recommended_next_experiment' => $specialistCouncil['recommended_next_experiment'] ?? null,
             'prelaunch_simulation' => [
                 'overall_score' => $overall,
                 'classification' => match (true) {
