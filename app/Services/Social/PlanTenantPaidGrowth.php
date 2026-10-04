@@ -107,6 +107,16 @@ final class PlanTenantPaidGrowth
             );
         }
 
+        $marketSources = $marketRun?->sources()
+            ->get([
+                'id',
+                'source_type',
+                'source_name',
+                'source_url',
+                'title',
+                'credibility_score',
+            ]) ?? collect();
+
         $run = $existingRun ?? new PaidGrowthRun();
         $run->forceFill([
             'tenant_id' => $tenant->id,
@@ -167,6 +177,16 @@ final class PlanTenantPaidGrowth
                     'analysis_date' => now($tenant->timezone)->toDateString(),
                     'analysis_mode' => 'cold_start_market',
                     'external_market_intelligence' => $market,
+                    'external_market_sources' => $marketSources->map(
+                        static fn ($source): array => [
+                            'id' => $source->id,
+                            'source_type' => $source->source_type,
+                            'domain' => $source->source_name,
+                            'url' => $source->source_url,
+                            'title' => $source->title,
+                            'credibility_score' => $source->credibility_score,
+                        ],
+                    )->values()->all(),
                     'available_paid_creative_assets' => $this->assetRows($assets),
                     'cold_start_policy' => [
                         'use_past_orders' => false,
@@ -236,6 +256,8 @@ final class PlanTenantPaidGrowth
                 $currency,
                 $maxItems,
                 $metaConnectionReady,
+                $market,
+                $marketSources,
             );
         } catch (Throwable $exception) {
             $run->forceFill([
@@ -251,6 +273,7 @@ final class PlanTenantPaidGrowth
     /**
      * @param Collection<int,BusinessKnowledgeItem> $verifiedProducts
      * @param Collection<int,SocialSourceAsset> $assets
+     * @param Collection<int,mixed> $marketSources
      */
     private function persist(
         Tenant $tenant,
@@ -262,6 +285,8 @@ final class PlanTenantPaidGrowth
         ?string $currency,
         int $maxItems,
         bool $metaConnectionReady,
+        array $market,
+        Collection $marketSources,
     ): PaidGrowthPlan {
         $items = is_array($decoded['items'] ?? null)
             ? array_slice($decoded['items'], 0, $maxItems)
@@ -338,6 +363,8 @@ final class PlanTenantPaidGrowth
             $dailyBudget,
             $currency,
             $metaConnectionReady,
+            $market,
+            $marketSources,
         ): PaidGrowthPlan {
             PaidGrowthPlan::query()
                 ->where('tenant_id', $tenant->id)
@@ -407,6 +434,18 @@ final class PlanTenantPaidGrowth
                 $audienceType = 'broad_acquisition';
 
                 $requirements = $this->audienceRequirements($audienceType);
+                $normalizedMetaFields = $this->normalizeMetaFieldRecommendations(
+                    $tenant,
+                    is_array($candidate['meta_field_recommendations'] ?? null)
+                        ? $candidate['meta_field_recommendations']
+                        : [],
+                    $market,
+                    $marketSources,
+                    $assetIds,
+                    $assetMap,
+                    $dailyBudget,
+                    $metaConnectionReady,
+                );
                 $readiness = $assetIds === []
                     ? 'waiting_for_asset'
                     : (! $metaConnectionReady
@@ -478,9 +517,7 @@ final class PlanTenantPaidGrowth
                         'exclusions' => is_array($candidate['exclusions'] ?? null)
                             ? array_slice($candidate['exclusions'], 0, 10)
                             : [],
-                        'meta_field_recommendations' => is_array(
-                            $candidate['meta_field_recommendations'] ?? null,
-                        ) ? $candidate['meta_field_recommendations'] : [],
+                        'meta_field_recommendations' => $normalizedMetaFields,
                         'experiment_design' => is_array(
                             $candidate['experiment_design'] ?? null,
                         ) ? $candidate['experiment_design'] : [],
@@ -627,6 +664,53 @@ final class PlanTenantPaidGrowth
                     'minimum' => 0,
                     'maximum' => 100,
                 ],
+                'verification_level' => [
+                    'type' => 'string',
+                    'enum' => ['verified', 'directional', 'hypothesis', 'blocked'],
+                ],
+                'verification_basis' => [
+                    'type' => 'array',
+                    'maxItems' => 6,
+                    'items' => [
+                        'type' => 'string',
+                        'enum' => [
+                            'external_market',
+                            'tenant_verified',
+                            'meta_capability',
+                            'real_asset',
+                            'user_constraint',
+                            'seasonality',
+                        ],
+                    ],
+                ],
+                'evidence_urls' => [
+                    'type' => 'array',
+                    'maxItems' => 8,
+                    'items' => ['type' => 'string'],
+                ],
+                'source_types' => [
+                    'type' => 'array',
+                    'maxItems' => 8,
+                    'items' => [
+                        'type' => 'string',
+                        'enum' => [
+                            'platform_official',
+                            'social_platform_statistics',
+                            'market_research',
+                            'ecommerce_research',
+                            'gifting_research',
+                            'competitor_public',
+                            'industry_report',
+                            'tenant_fact',
+                            'meta_capability',
+                            'media_analysis',
+                            'user_constraint',
+                            'calendar_event',
+                            'other',
+                        ],
+                    ],
+                ],
+                'caveat' => ['type' => 'string'],
                 'alternative_test' => ['type' => 'string'],
             ],
             'required' => [
@@ -634,6 +718,11 @@ final class PlanTenantPaidGrowth
                 'reason',
                 'evidence',
                 'confidence',
+                'verification_level',
+                'verification_basis',
+                'evidence_urls',
+                'source_types',
+                'caveat',
                 'alternative_test',
             ],
             'additionalProperties' => false,
@@ -852,13 +941,20 @@ Primary job:
 - Inspect what products/arrangements are visibly present in current tenant-owned media.
 - Recommend which current Muse product/arrangement should be advertised now.
 - Translate that decision into exact Meta Ads Manager fields the owner can fill.
-- For EVERY Meta field provide the recommended value, why it was chosen, concrete supplied evidence, confidence 0-100, and a practical alternative test.
+- For EVERY Meta field provide the recommended value, why it was chosen, concrete supplied evidence, confidence 0-100, verification_level, verification_basis, evidence_urls, source_types, caveat, and a practical alternative test.
+- evidence_urls may ONLY cite URLs present in external_market_sources. Do not invent or cite a URL that is not supplied.
+- verification_level is provisional AI reasoning only; the server will independently downgrade it when evidence requirements are not satisfied.
 
 Required Meta fields:
 campaign_objective, buying_type, conversion_location, performance_goal, location, age_range, gender, languages, audience_strategy, detailed_targeting, placements, ad_format, call_to_action, budget_delivery, schedule, creative_asset, copy_angle.
 
 Field standards:
 - Use Meta-style values, not vague marketing prose.
+- Treat verification as field-specific: external market evidence can support audience, format, placement, timing and copy hypotheses; tenant facts verify business capabilities; real Media Library assets verify creative availability; owner-supplied constraints verify budget limits; Meta connection/capabilities verify account-specific availability.
+- Do not call a field verified just because several websites repeat the same idea. Prefer independent domains and exact supplied URLs.
+- When a recommendation depends on public market behavior but cannot prove Muse-specific performance, use verification_level=directional rather than verified.
+- When evidence is weak or absent, use verification_level=hypothesis.
+- When execution depends on a missing asset, owner fact, or Meta capability, use verification_level=blocked.
 - detailed_targeting must contain specific candidate interests/themes only when supported by market/product evidence. If Meta availability is not verified, explicitly say candidates must be checked in Ads Manager and give broad/Advantage+ as the alternative test.
 - age_range MUST use external_market_intelligence.summary.market_demographics as its primary age evidence.
 - If market_demographics.verification_level=verified_segment, use its recommended_age_range as the primary age setting unless a product/occasion-specific external source supplied in the same market intelligence materially contradicts it. Do not default to 18–65+ merely because tenant history is unavailable.
@@ -919,6 +1015,237 @@ PROMPT;
         } catch (\Throwable) {
             return true;
         }
+    }
+
+    /**
+     * @param array<string,array<string,mixed>> $fields
+     * @param Collection<int,mixed> $marketSources
+     * @param list<int> $assetIds
+     * @param Collection<int,SocialSourceAsset> $assetMap
+     * @return array<string,array<string,mixed>>
+     */
+    private function normalizeMetaFieldRecommendations(
+        Tenant $tenant,
+        array $fields,
+        array $market,
+        Collection $marketSources,
+        array $assetIds,
+        Collection $assetMap,
+        ?float $dailyBudget,
+        bool $metaConnectionReady,
+    ): array {
+        $sourceIndex = $marketSources
+            ->filter(static fn ($source): bool => filled($source->source_url ?? null))
+            ->keyBy(fn ($source): string => $this->fieldEvidenceUrlKey(
+                (string) $source->source_url,
+            ));
+
+        $profile = $tenant->businessProfile()->first();
+        $marketDemographics = is_array(
+            data_get($market, 'summary.market_demographics'),
+        ) ? data_get($market, 'summary.market_demographics') : [];
+
+        $externalResearchFields = [
+            'age_range',
+            'gender',
+            'languages',
+            'audience_strategy',
+            'detailed_targeting',
+            'placements',
+            'ad_format',
+            'schedule',
+            'copy_angle',
+            'location',
+        ];
+        $metaDependentFields = [
+            'campaign_objective',
+            'buying_type',
+            'conversion_location',
+            'performance_goal',
+            'audience_strategy',
+            'detailed_targeting',
+            'placements',
+            'call_to_action',
+        ];
+        $assetDependentFields = ['placements', 'ad_format', 'creative_asset', 'copy_angle'];
+
+        $normalized = [];
+
+        foreach ($fields as $fieldKey => $field) {
+            if (! is_string($fieldKey) || ! is_array($field)) {
+                continue;
+            }
+
+            $urls = collect(is_array($field['evidence_urls'] ?? null)
+                ? $field['evidence_urls']
+                : [])
+                ->filter(static fn ($url): bool => is_string($url) && trim($url) !== '')
+                ->map(static fn (string $url): string => trim($url))
+                ->unique()
+                ->take(8)
+                ->values();
+
+            $matchedSources = $urls
+                ->map(fn (string $url) => $sourceIndex->get(
+                    $this->fieldEvidenceUrlKey($url),
+                ))
+                ->filter()
+                ->unique('id')
+                ->values();
+
+            $matchedUrls = $matchedSources
+                ->pluck('source_url')
+                ->filter()
+                ->map(static fn ($url): string => (string) $url)
+                ->values()
+                ->all();
+
+            $distinctDomains = $matchedSources
+                ->map(static fn ($source): string => strtolower((string) (
+                    parse_url((string) $source->source_url, PHP_URL_HOST) ?? ''
+                )))
+                ->filter()
+                ->unique()
+                ->count();
+
+            $basis = [];
+            if ($distinctDomains > 0) {
+                $basis[] = 'external_market';
+            }
+            if ($metaConnectionReady && in_array($fieldKey, $metaDependentFields, true)) {
+                $basis[] = 'meta_capability';
+            }
+            if ($assetIds !== [] && in_array($fieldKey, $assetDependentFields, true)) {
+                $basis[] = 'real_asset';
+            }
+            if ($fieldKey === 'budget_delivery' && $dailyBudget !== null) {
+                $basis[] = 'user_constraint';
+            }
+            if ($fieldKey === 'location' && filled($profile?->city)) {
+                $basis[] = 'tenant_verified';
+            }
+            if ($fieldKey === 'languages'
+                && is_array($profile?->languages)
+                && $profile->languages !== []) {
+                $basis[] = 'tenant_verified';
+            }
+            if (in_array($fieldKey, ['schedule', 'copy_angle'], true)
+                && $distinctDomains > 0) {
+                $basis[] = 'seasonality';
+            }
+            if ($fieldKey === 'creative_asset' && $assetIds !== []) {
+                $basis[] = 'real_asset';
+            }
+
+            $basis = array_values(array_unique($basis));
+            $level = 'hypothesis';
+
+            if ($fieldKey === 'age_range') {
+                $demographicLevel = (string) (
+                    $marketDemographics['verification_level'] ?? 'insufficient_evidence'
+                );
+                $serverVerified = (bool) (
+                    $marketDemographics['server_verified'] ?? false
+                );
+
+                $level = match (true) {
+                    $demographicLevel === 'verified_segment' && $serverVerified => 'verified',
+                    $demographicLevel === 'directional_segment' => 'directional',
+                    default => 'hypothesis',
+                };
+            } elseif ($fieldKey === 'creative_asset') {
+                $existingAssetCount = collect($assetIds)
+                    ->filter(fn (int $id): bool => $assetMap->has($id))
+                    ->count();
+                $level = $existingAssetCount === count($assetIds) && $existingAssetCount > 0
+                    ? 'verified'
+                    : 'blocked';
+            } elseif ($fieldKey === 'budget_delivery') {
+                $level = $dailyBudget !== null ? 'verified' : 'directional';
+            } elseif (in_array($fieldKey, ['placements', 'ad_format'], true)
+                && $assetIds === []) {
+                $level = 'blocked';
+            } elseif ($fieldKey === 'detailed_targeting') {
+                $level = $distinctDomains >= 1 ? 'directional' : 'hypothesis';
+            } elseif (in_array($fieldKey, $externalResearchFields, true)) {
+                $level = $distinctDomains >= 2
+                    ? 'directional'
+                    : ($distinctDomains === 1 ? 'directional' : 'hypothesis');
+            } elseif (in_array($fieldKey, $metaDependentFields, true)) {
+                $level = $metaConnectionReady || $distinctDomains > 0
+                    ? 'directional'
+                    : 'hypothesis';
+            } else {
+                $level = $distinctDomains >= 2 ? 'directional' : 'hypothesis';
+            }
+
+            $confidence = $this->score($field['confidence'] ?? null) ?? 0.0;
+            $confidenceCap = match ($level) {
+                'verified' => 100.0,
+                'directional' => 85.0,
+                'hypothesis' => 65.0,
+                'blocked' => 25.0,
+                default => 65.0,
+            };
+            $confidence = min($confidence, $confidenceCap);
+
+            $caveat = trim((string) ($field['caveat'] ?? ''));
+            $serverCaveat = match ($level) {
+                'verified' => 'Server verification requirements are satisfied for this field.',
+                'directional' => 'Supported for testing, but not proven to be the best-performing setting for Muse.',
+                'hypothesis' => 'Evidence is not strong enough to call this field verified; treat it as a controlled test.',
+                'blocked' => 'A required tenant asset, owner constraint or Meta capability is missing; do not execute this field as written.',
+                default => '',
+            };
+
+            $normalized[$fieldKey] = [
+                'value' => Str::limit(trim((string) ($field['value'] ?? '')), 1200, ''),
+                'reason' => Str::limit(trim((string) ($field['reason'] ?? '')), 3000, ''),
+                'evidence' => array_slice(
+                    is_array($field['evidence'] ?? null) ? $field['evidence'] : [],
+                    0,
+                    5,
+                ),
+                'confidence' => round($confidence, 2),
+                'verification_level' => $level,
+                'verification_basis' => $basis,
+                'evidence_urls' => $matchedUrls,
+                'source_types' => array_values(array_slice(array_unique(array_filter(
+                    is_array($field['source_types'] ?? null)
+                        ? $field['source_types']
+                        : [],
+                    static fn ($value): bool => is_string($value) && $value !== '',
+                )), 0, 8)),
+                'caveat' => Str::limit(
+                    trim($caveat.' '. $serverCaveat),
+                    2000,
+                    '',
+                ),
+                'alternative_test' => Str::limit(
+                    trim((string) ($field['alternative_test'] ?? '')),
+                    2500,
+                    '',
+                ),
+                'evidence_source_domains' => $distinctDomains,
+                'server_verified' => $level === 'verified',
+            ];
+        }
+
+        return $normalized;
+    }
+
+    private function fieldEvidenceUrlKey(string $url): string
+    {
+        $parts = parse_url(trim($url));
+        if (! is_array($parts) || ! isset($parts['host'])) {
+            return '';
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? 'https'));
+        $host = strtolower((string) $parts['host']);
+        $path = rtrim((string) ($parts['path'] ?? ''), '/');
+
+        return $scheme.'://'.$host.$path;
     }
 
     /** @return array{external_capability_required:bool,capability:string|null} */
