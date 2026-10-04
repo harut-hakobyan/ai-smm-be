@@ -462,6 +462,30 @@ final class PlanTenantPaidGrowth
                     $candidate,
                     $market,
                 );
+                $occasionIntelligence = $this->productOccasionIntelligence(
+                    $productName,
+                    $candidate,
+                    $market,
+                );
+                $creativeAudienceIntelligence = $this->creativeAudienceIntelligence(
+                    $assetIds,
+                    $assetMap,
+                    $productName,
+                    $candidate,
+                    $productAudienceIntelligence,
+                    $occasionIntelligence,
+                );
+                if (($creativeAudienceIntelligence['ready'] ?? false) === true
+                    && (float) ($creativeAudienceIntelligence['best_match_score'] ?? 0) >= 60
+                    && ! empty($creativeAudienceIntelligence['recommended_asset_ids'])) {
+                    $assetIds = collect($creativeAudienceIntelligence['recommended_asset_ids'])
+                        ->filter(static fn ($id): bool => is_numeric($id))
+                        ->map(static fn ($id): int => (int) $id)
+                        ->filter(fn (int $id): bool => $assetMap->has($id))
+                        ->take(4)
+                        ->values()
+                        ->all();
+                }
                 $normalizedMetaFields = $this->normalizeMetaFieldRecommendations(
                     $tenant,
                     is_array($candidate['meta_field_recommendations'] ?? null)
@@ -486,6 +510,8 @@ final class PlanTenantPaidGrowth
                     $normalizedMetaFields,
                     $productAudienceIntelligence,
                     $competitorIntelligence,
+                    $occasionIntelligence,
+                    $creativeAudienceIntelligence,
                     $paidGrowthLearning,
                     $market,
                     $readiness,
@@ -561,6 +587,8 @@ final class PlanTenantPaidGrowth
                             : [],
                         'product_audience_intelligence' => $productAudienceIntelligence,
                         'competitor_intelligence' => $competitorIntelligence,
+                        'occasion_intelligence' => $occasionIntelligence,
+                        'creative_audience_intelligence' => $creativeAudienceIntelligence,
                         'decision_quality' => $decisionQuality,
                         'ai_proposed_budget_share_percent' => $share,
                         'meta_field_recommendations' => $normalizedMetaFields,
@@ -995,7 +1023,9 @@ Primary job:
 - Inspect what products/arrangements are visibly present in current tenant-owned media.
 - Recommend which current Muse product/arrangement should be advertised now.
 - Use external_market_intelligence.summary.product_audience_matrix to match that exact product/arrangement to age bands, occasion, buyer context and channel. A generic market-wide demographic profile must not override stronger product-specific evidence.
+- Use external_market_intelligence.summary.occasion_forecast to decide whether the product should be tested now, before a demand peak, or later. Treat forecast windows as evidence-backed timing hypotheses, never guaranteed sales.
 - Use external_market_intelligence.summary.competitor_ad_observatory to understand public competitor product/format/hook/CTA/offer patterns. Repeated competitor activity is a saturation/test signal only, never proof of profitability or conversion performance.
+- Select real Media Library assets that semantically match the verified product, the occasion and the recommended ad format. Never infer target age or other demographics from faces or people shown in creative.
 - Translate that decision into exact Meta Ads Manager fields the owner can fill.
 - For EVERY Meta field provide the recommended value, why it was chosen, concrete supplied evidence, confidence 0-100, verification_level, verification_basis, evidence_urls, source_types, caveat, and a practical alternative test.
 - evidence_urls may ONLY cite URLs present in external_market_sources. Do not invent or cite a URL that is not supplied.
@@ -1023,9 +1053,9 @@ Field standards:
 - location must stay inside supplied market/service-area evidence.
 - placements must match the selected real asset's format and the commercial hypothesis. Competitor patterns may support a placement hypothesis but cannot override asset compatibility.
 - ad_format and copy_angle should consider current competitor saturation: avoid mechanically copying the most common pattern, and explicitly test differentiated creative when the observatory shows heavy repetition.
-- creative_asset must name the exact Media Library asset ID(s).
+- creative_asset must name the exact Media Library asset ID(s). The server independently re-ranks real assets by product/occasion/format fit and may replace a weaker selection.
 - budget_delivery may only use a currency amount if planning_constraints.daily_test_budget was supplied. Otherwise recommend percentage allocation and say that no amount was supplied.
-- schedule must reflect current occasion/season evidence when credible.
+- schedule must reflect current occasion/season evidence when credible, including whether the commercial window is upcoming, pre-peak or active.
 - If paid_growth_learning contains a medium/high-confidence pattern matching a field value, use it as first_party_performance evidence and explain the observed commercial signal. Do not promote observational history above directional unless a controlled experiment separately establishes causality.
 - Use prediction_calibration to reduce confidence when historically high-confidence recommendations have not produced commercial signals reliably.
 - Do not pretend a field is verified when it is only a hypothesis.
@@ -1068,6 +1098,8 @@ PROMPT;
         array $metaFields,
         array $productAudience,
         array $competitorIntelligence,
+        array $occasionIntelligence,
+        array $creativeAudienceIntelligence,
         array $paidGrowthLearning,
         array $market,
         string $readiness,
@@ -1109,6 +1141,12 @@ PROMPT;
             'waiting_for_asset' => 32.0,
             default => 50.0,
         };
+        $occasionScore = is_numeric($occasionIntelligence['best_urgency_score'] ?? null)
+            ? (float) $occasionIntelligence['best_urgency_score']
+            : 45.0;
+        $creativeMatchScore = is_numeric($creativeAudienceIntelligence['best_match_score'] ?? null)
+            ? (float) $creativeAudienceIntelligence['best_match_score']
+            : ($readiness === 'waiting_for_asset' ? 20.0 : 45.0);
         $learningReady = ($paidGrowthLearning['ready'] ?? false) === true;
         $learningExecutions = (int) ($paidGrowthLearning['measured_executions'] ?? 0);
         $learningEvents = (float) ($paidGrowthLearning['commercial_events'] ?? 0);
@@ -1123,11 +1161,13 @@ PROMPT;
         };
         $overall = round(max(0.0, min(
             100.0,
-            ($fieldEvidenceScore * 0.30)
-            + ($productScore * 0.30)
-            + ($readinessScore * 0.20)
-            + ($averageFieldConfidence * 0.15)
-            + ($learningScore * 0.05)
+            ($fieldEvidenceScore * 0.24)
+            + ($productScore * 0.22)
+            + ($occasionScore * 0.14)
+            + ($creativeMatchScore * 0.14)
+            + ($readinessScore * 0.12)
+            + ($averageFieldConfidence * 0.10)
+            + ($learningScore * 0.04)
             - $saturationPenalty,
         )), 2);
 
@@ -1154,6 +1194,20 @@ PROMPT;
                 'field_key' => 'competitor_ad_observatory',
                 'level' => 'hypothesis',
                 'reason' => (string) ($competitorIntelligence['reason'] ?? 'No relevant competitor pattern evidence.'),
+            ];
+        }
+        if (($occasionIntelligence['ready'] ?? false) !== true) {
+            $researchGaps[] = [
+                'field_key' => 'occasion_forecast',
+                'level' => 'hypothesis',
+                'reason' => (string) ($occasionIntelligence['reason'] ?? 'No relevant upcoming occasion window matched this product.'),
+            ];
+        }
+        if (($creativeAudienceIntelligence['ready'] ?? false) !== true) {
+            $researchGaps[] = [
+                'field_key' => 'creative_audience_match',
+                'level' => 'hypothesis',
+                'reason' => (string) ($creativeAudienceIntelligence['reason'] ?? 'No selected real creative has a strong product/occasion semantic match.'),
             ];
         }
         if (! $learningReady) {
@@ -1267,6 +1321,8 @@ PROMPT;
                 'score_components' => [
                     'field_evidence' => $fieldEvidenceScore,
                     'product_audience_fit' => round($productScore, 2),
+                    'occasion_timing' => round($occasionScore, 2),
+                    'creative_audience_match' => round($creativeMatchScore, 2),
                     'execution_readiness' => $readinessScore,
                     'average_field_confidence' => $averageFieldConfidence,
                     'learning_readiness' => round($learningScore, 2),
@@ -1353,6 +1409,300 @@ PROMPT;
         }
 
         $plan->unsetRelation('items');
+    }
+
+    /** @return array<string,mixed> */
+    private function productOccasionIntelligence(
+        string $productName,
+        array $candidate,
+        array $market,
+    ): array {
+        $rows = is_array(data_get($market, 'summary.occasion_forecast'))
+            ? data_get($market, 'summary.occasion_forecast')
+            : [];
+
+        if ($rows === []) {
+            return [
+                'ready' => false,
+                'reason' => 'No source-validated upcoming occasion forecast is available yet.',
+                'matches' => [],
+                'best_urgency_score' => null,
+            ];
+        }
+
+        $haystack = mb_strtolower(implode(' ', array_filter([
+            $productName,
+            (string) ($candidate['audience_hypothesis'] ?? ''),
+            (string) ($candidate['creative_direction'] ?? ''),
+        ])));
+        $generic = [
+            'flower', 'flowers', 'floral', 'bouquet', 'bouquets',
+            'arrangement', 'arrangements', 'gift', 'gifts', 'gifting',
+        ];
+
+        $matches = collect($rows)
+            ->filter(static fn ($row): bool => is_array($row))
+            ->map(function (array $row) use ($haystack, $generic): ?array {
+                $themes = collect((array) ($row['product_themes'] ?? []))
+                    ->filter(static fn ($theme): bool => is_string($theme) && trim($theme) !== '')
+                    ->values();
+                $tokens = $themes
+                    ->flatMap(static fn (string $theme): array =>
+                        preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($theme)) ?: []
+                    )
+                    ->map(static fn ($token): string => trim((string) $token))
+                    ->filter(static fn (string $token): bool => mb_strlen($token) >= 3)
+                    ->unique()
+                    ->values();
+
+                $specific = $tokens->filter(
+                    fn (string $token): bool => ! in_array($token, $generic, true)
+                        && str_contains($haystack, $token),
+                );
+                $genericMatches = $tokens->filter(
+                    fn (string $token): bool => in_array($token, $generic, true)
+                        && str_contains($haystack, $token),
+                );
+                $occasionName = mb_strtolower(trim((string) ($row['occasion_name'] ?? '')));
+                $occasionMatched = $occasionName !== '' && str_contains($haystack, $occasionName);
+
+                if ($specific->isEmpty() && $genericMatches->isEmpty() && ! $occasionMatched) {
+                    return null;
+                }
+
+                $themeMatch = min(
+                    100.0,
+                    30.0
+                    + ($specific->count() * 18.0)
+                    + ($genericMatches->count() * 5.0)
+                    + ($occasionMatched ? 20.0 : 0.0),
+                );
+                $urgency = is_numeric($row['urgency_score'] ?? null)
+                    ? (float) $row['urgency_score']
+                    : 0.0;
+                $confidence = is_numeric($row['confidence'] ?? null)
+                    ? (float) $row['confidence']
+                    : 0.0;
+                $weighted = round(min(
+                    100.0,
+                    ($urgency * 0.55) + ($confidence * 0.25) + ($themeMatch * 0.20),
+                ), 2);
+
+                return [
+                    ...$row,
+                    'product_theme_match_score' => round($themeMatch, 2),
+                    'weighted_timing_score' => $weighted,
+                ];
+            })
+            ->filter()
+            ->sortByDesc(static fn (array $row): array => [
+                $row['weighted_timing_score'] ?? 0,
+                $row['urgency_score'] ?? 0,
+                $row['confidence'] ?? 0,
+            ])
+            ->take(5)
+            ->values();
+
+        if ($matches->isEmpty()) {
+            return [
+                'ready' => false,
+                'reason' => 'Upcoming occasion forecasts exist, but none safely matches this product/theme.',
+                'matches' => [],
+                'best_urgency_score' => null,
+            ];
+        }
+
+        $best = $matches->first();
+
+        return [
+            'ready' => true,
+            'matches' => $matches->all(),
+            'best_occasion' => $best['occasion_name'] ?? null,
+            'best_phase' => $best['phase'] ?? null,
+            'best_peak_date' => $best['peak_date'] ?? null,
+            'days_until_peak' => $best['days_until_peak'] ?? null,
+            'best_urgency_score' => $best['weighted_timing_score'] ?? null,
+            'rule' => 'Forecast timing is evidence-backed planning guidance, not a guarantee of demand or sales.',
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function creativeAudienceIntelligence(
+        array $selectedAssetIds,
+        Collection $assetMap,
+        string $productName,
+        array $candidate,
+        array $productAudience,
+        array $occasionIntelligence,
+    ): array {
+        if ($assetMap->isEmpty()) {
+            return [
+                'ready' => false,
+                'reason' => 'No active AI-enabled real Media Library assets are available.',
+                'ranked_assets' => [],
+                'recommended_asset_ids' => [],
+                'best_match_score' => null,
+            ];
+        }
+
+        $productTerms = collect([$productName])
+            ->merge(collect((array) ($productAudience['matched_rows'] ?? []))
+                ->flatMap(static function ($row): array {
+                    if (! is_array($row)) {
+                        return [];
+                    }
+                    return array_merge(
+                        [(string) ($row['product_theme'] ?? '')],
+                        (array) ($row['match_terms'] ?? []),
+                    );
+                }))
+            ->filter(static fn ($term): bool => is_string($term) && trim($term) !== '')
+            ->map(static fn (string $term): string => mb_strtolower(trim($term)))
+            ->unique()
+            ->values();
+
+        $occasionTerms = collect((array) ($occasionIntelligence['matches'] ?? []))
+            ->flatMap(static function ($row): array {
+                if (! is_array($row)) {
+                    return [];
+                }
+                return array_merge(
+                    [(string) ($row['occasion_name'] ?? '')],
+                    (array) ($row['product_themes'] ?? []),
+                );
+            })
+            ->filter(static fn ($term): bool => is_string($term) && trim($term) !== '')
+            ->map(static fn (string $term): string => mb_strtolower(trim($term)))
+            ->unique()
+            ->values();
+
+        $desiredFormat = mb_strtolower(trim((string) data_get(
+            $candidate,
+            'meta_field_recommendations.ad_format.value',
+            '',
+        )));
+
+        $ranked = $assetMap
+            ->map(function (SocialSourceAsset $asset) use (
+                $selectedAssetIds,
+                $productTerms,
+                $occasionTerms,
+                $desiredFormat,
+            ): array {
+                $metadata = is_array($asset->metadata) ? $asset->metadata : [];
+                $profile = is_array($metadata['image_profile'] ?? null)
+                    ? $metadata['image_profile']
+                    : (is_array($metadata['video_profile'] ?? null)
+                        ? $metadata['video_profile']
+                        : []);
+                $assetOccasions = collect((array) ($profile['occasion_fit'] ?? []))
+                    ->filter(static fn ($value): bool => is_string($value))
+                    ->values();
+                $assetText = mb_strtolower(implode(' ', array_filter([
+                    (string) $asset->title,
+                    (string) $asset->alt_text,
+                    implode(' ', is_array($asset->tags) ? $asset->tags : []),
+                    (string) ($profile['summary'] ?? ''),
+                    (string) ($profile['domain_summary'] ?? ''),
+                    implode(' ', (array) ($profile['business_entities'] ?? [])),
+                    implode(' ', (array) ($profile['business_attributes'] ?? [])),
+                    $assetOccasions->implode(' '),
+                    (string) ($profile['seasonal_fit'] ?? ''),
+                ])));
+
+                $productHits = $productTerms->filter(
+                    static fn (string $term): bool => mb_strlen($term) >= 3
+                        && str_contains($assetText, $term),
+                )->count();
+                $occasionHits = $occasionTerms->filter(
+                    static fn (string $term): bool => mb_strlen($term) >= 3
+                        && str_contains($assetText, $term),
+                )->count();
+                $productFit = min(100.0, 30.0 + ($productHits * 16.0));
+                $occasionFit = $occasionTerms->isEmpty()
+                    ? 50.0
+                    : min(100.0, 25.0 + ($occasionHits * 18.0));
+                $profileConfidence = is_numeric($profile['confidence'] ?? null)
+                    ? (float) $profile['confidence']
+                    : 55.0;
+                $type = mb_strtolower((string) $asset->asset_type);
+                $formatFit = 70.0;
+                if ($desiredFormat !== '') {
+                    $wantsVideo = str_contains($desiredFormat, 'reel')
+                        || str_contains($desiredFormat, 'video')
+                        || str_contains($desiredFormat, 'story');
+                    $wantsImage = str_contains($desiredFormat, 'image')
+                        || str_contains($desiredFormat, 'carousel')
+                        || str_contains($desiredFormat, 'photo');
+                    if ($wantsVideo) {
+                        $formatFit = str_contains($type, 'video') ? 100.0 : 35.0;
+                    } elseif ($wantsImage) {
+                        $formatFit = str_contains($type, 'image') ? 100.0 : 45.0;
+                    }
+                }
+                $selectedBonus = in_array($asset->id, $selectedAssetIds, true) ? 4.0 : 0.0;
+                $score = round(min(
+                    100.0,
+                    ($productFit * 0.42)
+                    + ($occasionFit * 0.26)
+                    + ($profileConfidence * 0.17)
+                    + ($formatFit * 0.15)
+                    + $selectedBonus,
+                ), 2);
+
+                return [
+                    'asset_id' => $asset->id,
+                    'asset_type' => $asset->asset_type,
+                    'selected_by_ai' => in_array($asset->id, $selectedAssetIds, true),
+                    'match_score' => $score,
+                    'product_fit_score' => round($productFit, 2),
+                    'occasion_fit_score' => round($occasionFit, 2),
+                    'format_fit_score' => round($formatFit, 2),
+                    'profile_confidence' => round($profileConfidence, 2),
+                    'matched_product_terms' => $productTerms
+                        ->filter(static fn (string $term): bool => mb_strlen($term) >= 3
+                            && str_contains($assetText, $term))
+                        ->take(8)
+                        ->values()
+                        ->all(),
+                    'matched_occasion_terms' => $occasionTerms
+                        ->filter(static fn (string $term): bool => mb_strlen($term) >= 3
+                            && str_contains($assetText, $term))
+                        ->take(8)
+                        ->values()
+                        ->all(),
+                ];
+            })
+            ->sortByDesc('match_score')
+            ->take(12)
+            ->values();
+
+        $best = $ranked->first();
+        if (! is_array($best) || (float) ($best['match_score'] ?? 0) < 45.0) {
+            return [
+                'ready' => false,
+                'reason' => 'Real media exists, but no asset has enough product/occasion/format evidence for a confident match.',
+                'ranked_assets' => $ranked->all(),
+                'recommended_asset_ids' => [],
+                'best_match_score' => $best['match_score'] ?? null,
+            ];
+        }
+
+        $recommended = $ranked
+            ->filter(static fn (array $row): bool => (float) ($row['match_score'] ?? 0) >= 55.0)
+            ->take(4)
+            ->pluck('asset_id')
+            ->values()
+            ->all();
+
+        return [
+            'ready' => true,
+            'best_asset_id' => $best['asset_id'],
+            'best_match_score' => $best['match_score'],
+            'recommended_asset_ids' => $recommended,
+            'ranked_assets' => $ranked->all(),
+            'rule' => 'Assets are matched by product, occasion, analyzed media semantics and format compatibility; never by inferred age or sensitive traits from people shown in media.',
+        ];
     }
 
     /** @return array<string,mixed> */

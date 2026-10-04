@@ -11,6 +11,7 @@ use App\Models\MarketSourceEvidence;
 use App\Models\SocialSourceAsset;
 use App\Models\Tenant;
 use App\Services\OpenAI\OpenAiWebSearchStructuredResponsesClient;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -208,6 +209,7 @@ final class RefreshTenantMarketIntelligence
                         'find_competitor_patterns' => true,
                         'find_visible_price_and_offer_patterns' => true,
                         'find_seasonal_and_occasion_demand' => true,
+                        'forecast_occasion_demand_windows' => true,
                         'find_market_gaps' => true,
                         'find_buyer_segment_hypotheses' => true,
                         'find_verified_age_segments' => true,
@@ -599,6 +601,116 @@ final class RefreshTenantMarketIntelligence
                 $marketDemographics['recommended_age_range'] = '18–65+';
             }
 
+            $occasionForecast = collect((array) ($data['occasion_forecast'] ?? []))
+                ->filter(static fn ($row): bool => is_array($row))
+                ->map(function (array $row) use ($sourceMap, $tenant): ?array {
+                    $evidenceRows = $this->evidenceRows(
+                        (array) ($row['evidence_urls'] ?? []),
+                        $sourceMap,
+                    );
+                    $distinctDomains = $this->distinctDomains($evidenceRows);
+                    if ($distinctDomains < 2) {
+                        return null;
+                    }
+                    $averageCredibility = $this->averageCredibility($evidenceRows);
+
+                    $start = $this->marketDate($row['demand_start_date'] ?? null, $tenant->timezone);
+                    $peak = $this->marketDate($row['peak_date'] ?? null, $tenant->timezone);
+                    $end = $this->marketDate($row['demand_end_date'] ?? null, $tenant->timezone);
+                    if (! $start || ! $peak || ! $end || $start->gt($peak) || $peak->gt($end)) {
+                        return null;
+                    }
+
+                    $today = CarbonImmutable::now($tenant->timezone)->startOfDay();
+                    if ($end->lt($today) || $start->gt($today->addDays(180))) {
+                        return null;
+                    }
+
+                    $confidence = $this->score($row['confidence'] ?? null) ?? 0.0;
+                    $supportLevel = $distinctDomains >= 3 && $averageCredibility >= 65
+                        ? 'strong_external'
+                        : 'directional';
+                    $confidence = min(
+                        $confidence,
+                        $supportLevel === 'strong_external' ? 92.0 : 82.0,
+                    );
+                    $reportedUrgency = $this->score($row['urgency_score'] ?? null) ?? 0.0;
+                    $daysUntilStart = $today->diffInDays($start, false);
+                    $daysUntilPeak = $today->diffInDays($peak, false);
+                    $phase = match (true) {
+                        $today->lt($start) => 'upcoming',
+                        $today->equalTo($peak) => 'peak',
+                        $today->lte($peak) => 'active_pre_peak',
+                        default => 'active_post_peak',
+                    };
+                    $timingBoost = match (true) {
+                        $daysUntilPeak >= 0 && $daysUntilPeak <= 3 => 14.0,
+                        $daysUntilPeak > 3 && $daysUntilPeak <= 10 => 9.0,
+                        $daysUntilStart >= 0 && $daysUntilStart <= 14 => 6.0,
+                        $today->gte($start) && $today->lte($end) => 5.0,
+                        default => 0.0,
+                    };
+                    $urgency = round(min(
+                        100.0,
+                        ($reportedUrgency * 0.70)
+                        + ($confidence * 0.15)
+                        + ($averageCredibility * 0.10)
+                        + $timingBoost,
+                    ), 2);
+
+                    $productThemes = collect((array) ($row['product_themes'] ?? []))
+                        ->filter(static fn ($theme): bool => is_string($theme) && trim($theme) !== '')
+                        ->map(static fn (string $theme): string => Str::limit(trim($theme), 160, ''))
+                        ->unique()
+                        ->take(10)
+                        ->values()
+                        ->all();
+                    if ($productThemes === []) {
+                        return null;
+                    }
+
+                    return [
+                        'occasion_name' => Str::limit(trim((string) ($row['occasion_name'] ?? '')), 300, ''),
+                        'market_scope' => Str::limit(trim((string) ($row['market_scope'] ?? '')), 500, ''),
+                        'demand_start_date' => $start->toDateString(),
+                        'peak_date' => $peak->toDateString(),
+                        'demand_end_date' => $end->toDateString(),
+                        'days_until_start' => $daysUntilStart,
+                        'days_until_peak' => $daysUntilPeak,
+                        'phase' => $phase,
+                        'product_themes' => $productThemes,
+                        'buyer_context' => Str::limit(trim((string) ($row['buyer_context'] ?? '')), 1600, ''),
+                        'urgency_score' => $urgency,
+                        'confidence' => round($confidence, 2),
+                        'support_level' => $supportLevel,
+                        'distinct_source_domains' => $distinctDomains,
+                        'source_quality_score' => $averageCredibility,
+                        'evidence_urls' => $evidenceRows
+                            ->pluck('source_url')
+                            ->filter()
+                            ->values()
+                            ->all(),
+                        'evidence' => $evidenceRows
+                            ->map(static fn (MarketSourceEvidence $source): array => [
+                                'source_id' => $source->id,
+                                'url' => $source->source_url,
+                                'title' => $source->title,
+                                'domain' => $source->source_name,
+                            ])
+                            ->values()
+                            ->all(),
+                        'caveat' => Str::limit(trim((string) ($row['caveat'] ?? '')), 2000, ''),
+                    ];
+                })
+                ->filter()
+                ->sortByDesc(static fn (array $row): array => [
+                    $row['urgency_score'] ?? 0,
+                    $row['confidence'] ?? 0,
+                ])
+                ->take(16)
+                ->values()
+                ->all();
+
             $competitorAdObservatory = collect((array) ($data['competitor_ad_observatory'] ?? []))
                 ->filter(static fn ($row): bool => is_array($row))
                 ->map(function (array $row) use ($sourceMap): ?array {
@@ -924,6 +1036,7 @@ final class RefreshTenantMarketIntelligence
                     ),
                     'market_state' => $data['market_state'] ?? [],
                     'market_demographics' => $marketDemographics,
+                    'occasion_forecast' => $occasionForecast,
                     'competitor_ad_observatory' => $competitorAdObservatory,
                     'product_audience_matrix' => $productAudienceMatrix,
                     'meta_field_research' => $metaFieldResearch,
@@ -1056,6 +1169,43 @@ final class RefreshTenantMarketIntelligence
                         'caveat',
                     ],
                     'additionalProperties' => false,
+                ],
+                'occasion_forecast' => [
+                    'type' => 'array',
+                    'maxItems' => 16,
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'occasion_name' => ['type' => 'string'],
+                            'market_scope' => ['type' => 'string'],
+                            'demand_start_date' => ['type' => 'string'],
+                            'peak_date' => ['type' => 'string'],
+                            'demand_end_date' => ['type' => 'string'],
+                            'product_themes' => [
+                                'type' => 'array',
+                                'minItems' => 1,
+                                'maxItems' => 10,
+                                'items' => ['type' => 'string'],
+                            ],
+                            'buyer_context' => ['type' => 'string'],
+                            'urgency_score' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'evidence_urls' => [
+                                'type' => 'array',
+                                'minItems' => 2,
+                                'maxItems' => 10,
+                                'items' => ['type' => 'string'],
+                            ],
+                            'caveat' => ['type' => 'string'],
+                        ],
+                        'required' => [
+                            'occasion_name', 'market_scope', 'demand_start_date',
+                            'peak_date', 'demand_end_date', 'product_themes',
+                            'buyer_context', 'urgency_score', 'confidence',
+                            'evidence_urls', 'caveat',
+                        ],
+                        'additionalProperties' => false,
+                    ],
                 ],
                 'competitor_ad_observatory' => [
                     'type' => 'array',
@@ -1339,6 +1489,7 @@ final class RefreshTenantMarketIntelligence
                 'summary',
                 'market_state',
                 'market_demographics',
+                'occasion_forecast',
                 'competitor_ad_observatory',
                 'product_audience_matrix',
                 'meta_field_research',
@@ -1382,6 +1533,14 @@ Demographic research rules:
 - recommended_age_range must align to the evidence and standard Meta age bands where possible. Do not manufacture custom cutoffs such as 23 or 27 unless a source explicitly supports them.
 - A large platform audience alone does not prove purchase propensity. Combine reach evidence with commerce/gifting/shopping evidence before calling an age range commercially verified.
 - evidence_urls must contain the exact public sources used for the demographic conclusion.
+
+Occasion Forecast rules:
+- Build occasion_forecast only from public market evidence and concrete calendar/event dates relevant to the configured market.
+- Forecast the practical commercial window: demand_start_date, peak_date and demand_end_date. These are test-planning windows, not guaranteed sales forecasts.
+- Prefer official calendars/event sources plus independent commerce/gifting evidence. Do not create a commercial event only because a generic social post mentions it.
+- product_themes are category/theme matches only and must not imply Muse inventory.
+- If exact demand timing is not supported, widen the window and lower confidence rather than inventing precision.
+- Ignore already-ended windows unless needed as historical context. Prefer the next 90 days for actionable forecasts.
 
 Competitor Ad Observatory rules:
 - Build competitor_ad_observatory from current public competitor activity where accessible: Meta Ad Library/public ad pages, Instagram/Facebook public posts, competitor websites and landing pages, and reputable third-party market observations.
@@ -1486,6 +1645,24 @@ PROMPT;
             ->filter()
             ->unique()
             ->count();
+    }
+
+    private function marketDate(mixed $value, string $timezone): ?CarbonImmutable
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            $date = CarbonImmutable::createFromFormat('Y-m-d', trim($value), $timezone);
+            if (! $date || $date->format('Y-m-d') !== trim($value)) {
+                return null;
+            }
+
+            return $date->startOfDay();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private function averageCredibility($rows): float
