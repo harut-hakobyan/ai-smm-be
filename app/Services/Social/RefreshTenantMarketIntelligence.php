@@ -210,6 +210,10 @@ final class RefreshTenantMarketIntelligence
                         'find_seasonal_and_occasion_demand' => true,
                         'find_market_gaps' => true,
                         'find_buyer_segment_hypotheses' => true,
+                        'find_verified_age_segments' => true,
+                        'compare_social_platform_age_distribution' => true,
+                        'compare_ecommerce_and_gifting_age_distribution' => true,
+                        'inspect_public_competitor_and_category_social_signals' => true,
                         'prioritize_orders_and_revenue' => true,
                     ],
                 ],
@@ -516,6 +520,65 @@ final class RefreshTenantMarketIntelligence
                 ? round(array_sum($opportunityConfidences) / count($opportunityConfidences), 2)
                 : null;
 
+            $marketDemographics = is_array($data['market_demographics'] ?? null)
+                ? $data['market_demographics']
+                : [];
+            $demographicEvidenceRows = $this->evidenceRows(
+                is_array($marketDemographics['evidence_urls'] ?? null)
+                    ? $marketDemographics['evidence_urls']
+                    : [],
+                $sourceMap,
+            );
+            $demographicDistinctDomains = $this->distinctDomains($demographicEvidenceRows);
+            $demographicSourceTypes = collect(
+                is_array($marketDemographics['source_types'] ?? null)
+                    ? $marketDemographics['source_types']
+                    : [],
+            )
+                ->filter(static fn ($value): bool => is_string($value))
+                ->values()
+                ->all();
+            $hasStrongDemographicSource = collect($demographicSourceTypes)->contains(
+                static fn (string $type): bool => in_array(
+                    $type,
+                    [
+                        'platform_ad_api',
+                        'social_platform_statistics',
+                        'ecommerce_research',
+                        'gifting_survey',
+                        'industry_report',
+                    ],
+                    true,
+                ),
+            );
+            $requestedVerificationLevel = (string) (
+                $marketDemographics['verification_level'] ?? 'insufficient_evidence'
+            );
+
+            $marketDemographics['verification_level'] = match (true) {
+                $requestedVerificationLevel === 'verified_segment'
+                    && $demographicDistinctDomains >= 3
+                    && $hasStrongDemographicSource => 'verified_segment',
+                $demographicDistinctDomains >= 2 => 'directional_segment',
+                default => 'insufficient_evidence',
+            };
+            $marketDemographics['server_verified'] =
+                $marketDemographics['verification_level'] === 'verified_segment';
+            $marketDemographics['distinct_source_domains'] = $demographicDistinctDomains;
+            $marketDemographics['evidence'] = $demographicEvidenceRows
+                ->map(static fn (MarketSourceEvidence $row): array => [
+                    'source_id' => $row->id,
+                    'url' => $row->source_url,
+                    'title' => $row->title,
+                    'domain' => $row->source_name,
+                ])
+                ->values()
+                ->all();
+
+            if ($marketDemographics['verification_level'] === 'insufficient_evidence') {
+                $marketDemographics['recommended_age_range'] = '18–65+';
+            }
+
             $run->forceFill([
                 'status' => 'completed',
                 'sources_count' => count($sourceMap),
@@ -529,6 +592,7 @@ final class RefreshTenantMarketIntelligence
                         '',
                     ),
                     'market_state' => $data['market_state'] ?? [],
+                    'market_demographics' => $marketDemographics,
                     'data_gaps' => array_slice(
                         is_array($data['data_gaps'] ?? null)
                             ? $data['data_gaps']
@@ -588,6 +652,74 @@ final class RefreshTenantMarketIntelligence
                         'demand_direction',
                         'competition_level',
                         'commercial_note',
+                    ],
+                    'additionalProperties' => false,
+                ],
+                'market_demographics' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'verification_level' => [
+                            'type' => 'string',
+                            'enum' => ['verified_segment', 'directional_segment', 'insufficient_evidence'],
+                        ],
+                        'recommended_age_range' => ['type' => 'string'],
+                        'primary_age_bands' => [
+                            'type' => 'array',
+                            'maxItems' => 6,
+                            'items' => [
+                                'type' => 'string',
+                                'enum' => ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'],
+                            ],
+                        ],
+                        'secondary_age_bands' => [
+                            'type' => 'array',
+                            'maxItems' => 6,
+                            'items' => [
+                                'type' => 'string',
+                                'enum' => ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'],
+                            ],
+                        ],
+                        'confidence' => [
+                            'type' => 'number',
+                            'minimum' => 0,
+                            'maximum' => 100,
+                        ],
+                        'rationale' => ['type' => 'string'],
+                        'source_types' => [
+                            'type' => 'array',
+                            'maxItems' => 8,
+                            'items' => [
+                                'type' => 'string',
+                                'enum' => [
+                                    'platform_ad_api',
+                                    'social_platform_statistics',
+                                    'ecommerce_research',
+                                    'gifting_survey',
+                                    'competitor_audience',
+                                    'hashtag_demographics',
+                                    'industry_report',
+                                    'other',
+                                ],
+                            ],
+                        ],
+                        'evidence_urls' => [
+                            'type' => 'array',
+                            'minItems' => 2,
+                            'maxItems' => 12,
+                            'items' => ['type' => 'string'],
+                        ],
+                        'caveat' => ['type' => 'string'],
+                    ],
+                    'required' => [
+                        'verification_level',
+                        'recommended_age_range',
+                        'primary_age_bands',
+                        'secondary_age_bands',
+                        'confidence',
+                        'rationale',
+                        'source_types',
+                        'evidence_urls',
+                        'caveat',
                     ],
                     'additionalProperties' => false,
                 ],
@@ -717,6 +849,7 @@ final class RefreshTenantMarketIntelligence
             'required' => [
                 'summary',
                 'market_state',
+                'market_demographics',
                 'signals',
                 'opportunities',
                 'data_gaps',
@@ -744,6 +877,19 @@ Hard evidence rules:
 - Do not use private data from any other tenant.
 - Do not recommend targeting based on sensitive traits such as race, ethnicity, religion, health, disability, sexual orientation, political beliefs, or similarly sensitive personal characteristics.
 - Public competitor activity is inspiration/evidence, never permission to copy protected creative or branding.
+
+Demographic research rules:
+- Build market_demographics from external public evidence, not tenant history.
+- Search specifically for age distribution in the configured market across Meta/Facebook/Instagram advertising or platform statistics, ecommerce/shopping research, gifting research, industry reports, and public social/category signals such as local hashtags or competitor/category audience data when available.
+- Prefer current market-specific sources. Country-level Armenia data may support a Yerevan hypothesis only when city-specific evidence is unavailable; state that limitation.
+- Do not treat follower appearance, profile photos, names, comments, or individual social accounts as age evidence.
+- Do not infer age from faces or private individuals.
+- verification_level=verified_segment requires converging evidence from at least 3 independent source domains, including at least one platform/API-derived or established market-research source, and the evidence must support the same age band direction.
+- verification_level=directional_segment is appropriate when multiple sources point the same way but are not buyer-specific enough to prove a commercial segment.
+- verification_level=insufficient_evidence when sources conflict, are stale, are not market-specific, or do not support narrowing age.
+- recommended_age_range must align to the evidence and standard Meta age bands where possible. Do not manufacture custom cutoffs such as 23 or 27 unless a source explicitly supports them.
+- A large platform audience alone does not prove purchase propensity. Combine reach evidence with commerce/gifting/shopping evidence before calling an age range commercially verified.
+- evidence_urls must contain the exact public sources used for the demographic conclusion.
 
 Tenant-grounding rules:
 - verified_products_and_services is the only authority for whether this tenant currently offers a product/service.
