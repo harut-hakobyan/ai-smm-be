@@ -223,6 +223,8 @@ final class RefreshTenantMarketIntelligence
                         'find_schedule_and_daypart_signals' => true,
                         'find_public_media_buying_and_budget_benchmarks' => true,
                         'find_copy_and_offer_angle_patterns' => true,
+                        'build_competitor_ad_observatory' => true,
+                        'inspect_public_meta_ad_library_when_available' => true,
                         'inspect_public_competitor_and_category_social_signals' => true,
                         'prioritize_orders_and_revenue' => true,
                     ],
@@ -589,6 +591,92 @@ final class RefreshTenantMarketIntelligence
                 $marketDemographics['recommended_age_range'] = '18–65+';
             }
 
+            $competitorAdObservatory = collect((array) ($data['competitor_ad_observatory'] ?? []))
+                ->filter(static fn ($row): bool => is_array($row))
+                ->map(function (array $row) use ($sourceMap): ?array {
+                    $evidenceRows = $this->evidenceRows(
+                        (array) ($row['evidence_urls'] ?? []),
+                        $sourceMap,
+                    );
+                    $distinctDomains = $this->distinctDomains($evidenceRows);
+                    if ($distinctDomains < 2) {
+                        return null;
+                    }
+
+                    $confidence = $this->score($row['confidence'] ?? null) ?? 0.0;
+                    $supportLevel = $distinctDomains >= 3
+                        ? 'strong_external'
+                        : 'directional';
+                    $confidence = min(
+                        $confidence,
+                        $supportLevel === 'strong_external' ? 90.0 : 80.0,
+                    );
+                    $repetition = $this->enum(
+                        $row['repetition_signal'] ?? null,
+                        ['repeated', 'single', 'unknown'],
+                        'unknown',
+                    );
+                    $patternScore = round(min(
+                        100.0,
+                        ($confidence * 0.75)
+                        + (min(4, $distinctDomains) * 5.0)
+                        + ($repetition === 'repeated' ? 8.0 : 0.0),
+                    ), 2);
+
+                    return [
+                        'competitor_name' => Str::limit(trim((string) ($row['competitor_name'] ?? '')), 300, ''),
+                        'platform' => $this->enum(
+                            $row['platform'] ?? null,
+                            ['instagram', 'facebook', 'meta_ads', 'website', 'other'],
+                            'other',
+                        ),
+                        'product_theme' => Str::limit(trim((string) ($row['product_theme'] ?? '')), 500, ''),
+                        'format' => $this->enum(
+                            $row['format'] ?? null,
+                            ['single_image', 'carousel', 'video', 'reel', 'story', 'unknown'],
+                            'unknown',
+                        ),
+                        'hook_theme' => Str::limit(trim((string) ($row['hook_theme'] ?? '')), 1200, ''),
+                        'cta' => Str::limit(trim((string) ($row['cta'] ?? '')), 500, ''),
+                        'offer_pattern' => Str::limit(trim((string) ($row['offer_pattern'] ?? '')), 1200, ''),
+                        'price_signal' => Str::limit(trim((string) ($row['price_signal'] ?? '')), 800, ''),
+                        'repetition_signal' => $repetition,
+                        'observed_window' => Str::limit(trim((string) ($row['observed_window'] ?? '')), 500, ''),
+                        'support_level' => $supportLevel,
+                        'confidence' => round($confidence, 2),
+                        'pattern_score' => $patternScore,
+                        'distinct_source_domains' => $distinctDomains,
+                        'evidence_urls' => $evidenceRows
+                            ->pluck('source_url')
+                            ->filter()
+                            ->values()
+                            ->all(),
+                        'evidence' => $evidenceRows
+                            ->map(static fn (MarketSourceEvidence $source): array => [
+                                'source_id' => $source->id,
+                                'url' => $source->source_url,
+                                'title' => $source->title,
+                                'domain' => $source->source_name,
+                            ])
+                            ->values()
+                            ->all(),
+                        'caveat' => Str::limit(
+                            trim((string) ($row['caveat'] ?? '')),
+                            2000,
+                            '',
+                        ),
+                        'performance_claim_allowed' => false,
+                    ];
+                })
+                ->filter()
+                ->sortByDesc(static fn (array $row): array => [
+                    $row['pattern_score'] ?? 0,
+                    $row['confidence'] ?? 0,
+                ])
+                ->take(24)
+                ->values()
+                ->all();
+
             $productAudienceMatrix = collect((array) ($data['product_audience_matrix'] ?? []))
                 ->filter(static fn ($row): bool => is_array($row))
                 ->map(function (array $row) use ($sourceMap): ?array {
@@ -818,6 +906,7 @@ final class RefreshTenantMarketIntelligence
                     ),
                     'market_state' => $data['market_state'] ?? [],
                     'market_demographics' => $marketDemographics,
+                    'competitor_ad_observatory' => $competitorAdObservatory,
                     'product_audience_matrix' => $productAudienceMatrix,
                     'meta_field_research' => $metaFieldResearch,
                     'data_gaps' => array_slice(
@@ -949,6 +1038,49 @@ final class RefreshTenantMarketIntelligence
                         'caveat',
                     ],
                     'additionalProperties' => false,
+                ],
+                'competitor_ad_observatory' => [
+                    'type' => 'array',
+                    'maxItems' => 24,
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'competitor_name' => ['type' => 'string'],
+                            'platform' => [
+                                'type' => 'string',
+                                'enum' => ['instagram', 'facebook', 'meta_ads', 'website', 'other'],
+                            ],
+                            'product_theme' => ['type' => 'string'],
+                            'format' => [
+                                'type' => 'string',
+                                'enum' => ['single_image', 'carousel', 'video', 'reel', 'story', 'unknown'],
+                            ],
+                            'hook_theme' => ['type' => 'string'],
+                            'cta' => ['type' => 'string'],
+                            'offer_pattern' => ['type' => 'string'],
+                            'price_signal' => ['type' => 'string'],
+                            'repetition_signal' => [
+                                'type' => 'string',
+                                'enum' => ['repeated', 'single', 'unknown'],
+                            ],
+                            'observed_window' => ['type' => 'string'],
+                            'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100],
+                            'evidence_urls' => [
+                                'type' => 'array',
+                                'minItems' => 2,
+                                'maxItems' => 10,
+                                'items' => ['type' => 'string'],
+                            ],
+                            'caveat' => ['type' => 'string'],
+                        ],
+                        'required' => [
+                            'competitor_name', 'platform', 'product_theme', 'format',
+                            'hook_theme', 'cta', 'offer_pattern', 'price_signal',
+                            'repetition_signal', 'observed_window', 'confidence',
+                            'evidence_urls', 'caveat',
+                        ],
+                        'additionalProperties' => false,
+                    ],
                 ],
                 'product_audience_matrix' => [
                     'type' => 'array',
@@ -1189,6 +1321,7 @@ final class RefreshTenantMarketIntelligence
                 'summary',
                 'market_state',
                 'market_demographics',
+                'competitor_ad_observatory',
                 'product_audience_matrix',
                 'meta_field_research',
                 'signals',
@@ -1231,6 +1364,15 @@ Demographic research rules:
 - recommended_age_range must align to the evidence and standard Meta age bands where possible. Do not manufacture custom cutoffs such as 23 or 27 unless a source explicitly supports them.
 - A large platform audience alone does not prove purchase propensity. Combine reach evidence with commerce/gifting/shopping evidence before calling an age range commercially verified.
 - evidence_urls must contain the exact public sources used for the demographic conclusion.
+
+Competitor Ad Observatory rules:
+- Build competitor_ad_observatory from current public competitor activity where accessible: Meta Ad Library/public ad pages, Instagram/Facebook public posts, competitor websites and landing pages, and reputable third-party market observations.
+- Track product theme, creative format, hook theme, CTA, offer/price pattern and whether the same campaign/creative theme appears repeatedly across time or sources.
+- repetition_signal=repeated means only that the pattern was observed repeatedly; it MUST NOT be described as profitable, winning, high-ROAS or successful unless a credible public source explicitly publishes that performance.
+- Never copy competitor wording, images, trademarks or protected creative. Extract only abstract patterns for testing.
+- Do not infer private targeting, spend, conversion rate, audience demographics or profitability from a public ad.
+- Prefer recent observations from the configured market. If an observation is Armenia-wide rather than Yerevan-specific, state that limitation.
+- Each observatory row needs at least two evidence URLs. Use lower confidence when only indirect evidence is available.
 
 Product × audience × occasion rules:
 - Build product_audience_matrix from external public evidence and the supplied verified products/current media themes.
