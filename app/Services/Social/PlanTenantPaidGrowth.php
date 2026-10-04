@@ -413,8 +413,11 @@ final class PlanTenantPaidGrowth
                     'sensitive_targeting_forbidden' => true,
                     'cross_tenant_private_data_forbidden' => true,
                     'budget_amount_only_from_user_guardrail' => true,
-                    'analysis_mode_cold_start_market' => true,
+                    'analysis_mode_external_first' => true,
+                    'aggregated_paid_learning_ready' => ($paidGrowthLearning['ready'] ?? false) === true,
                     'historical_private_data_ignored' => true,
+                    'portfolio_budget_rebalanced_by_evidence' => true,
+                    'prelaunch_decision_quality_enabled' => true,
                     'media_observed_products_allowed_for_planning' => true,
                     'product_availability_must_be_confirmed_before_activation' => true,
                     'market_evidence_required' => true,
@@ -479,6 +482,16 @@ final class PlanTenantPaidGrowth
                         : ($requirements['external_capability_required']
                             ? 'needs_meta_capability'
                             : 'planning_only'));
+                $decisionQuality = $this->decisionQuality(
+                    $normalizedMetaFields,
+                    $productAudienceIntelligence,
+                    $competitorIntelligence,
+                    $paidGrowthLearning,
+                    $market,
+                    $readiness,
+                    $dailyBudget,
+                    $metaConnectionReady,
+                );
 
                 PaidGrowthPlanItem::query()->create([
                     'tenant_id' => $tenant->id,
@@ -527,8 +540,11 @@ final class PlanTenantPaidGrowth
                         '',
                     ),
                     'audience_constraints' => [
-                        'analysis_mode' => 'cold_start_market',
+                        'analysis_mode' => ($paidGrowthLearning['ready'] ?? false) === true
+                            ? 'market_plus_first_party_learning'
+                            : 'cold_start_market',
                         'historical_private_data_used' => false,
+                        'aggregated_paid_performance_used' => ($paidGrowthLearning['ready'] ?? false) === true,
                         'product_source' => $this->verifiedProductMatch(
                             $productName,
                             $verifiedTitles,
@@ -545,6 +561,8 @@ final class PlanTenantPaidGrowth
                             : [],
                         'product_audience_intelligence' => $productAudienceIntelligence,
                         'competitor_intelligence' => $competitorIntelligence,
+                        'decision_quality' => $decisionQuality,
+                        'ai_proposed_budget_share_percent' => $share,
                         'meta_field_recommendations' => $normalizedMetaFields,
                         'experiment_design' => is_array(
                             $candidate['experiment_design'] ?? null,
@@ -611,6 +629,8 @@ final class PlanTenantPaidGrowth
 
                 $saved++;
             }
+
+            $this->rebalancePaidGrowthPortfolio($plan, $dailyBudget);
 
             $run->forceFill([
                 'status' => 'completed',
@@ -1041,6 +1061,298 @@ Execution boundary:
 - Human review is required.
 - Real-money activation stays disabled unless a separate approved execution flow explicitly enables it.
 PROMPT;
+    }
+
+    /** @return array<string,mixed> */
+    private function decisionQuality(
+        array $metaFields,
+        array $productAudience,
+        array $competitorIntelligence,
+        array $paidGrowthLearning,
+        array $market,
+        string $readiness,
+        ?float $dailyBudget,
+        bool $metaConnectionReady,
+    ): array {
+        $fields = collect($metaFields)->filter(static fn ($field): bool => is_array($field));
+        $levelWeights = [
+            'verified' => 1.0,
+            'directional' => 0.82,
+            'hypothesis' => 0.52,
+            'blocked' => 0.20,
+        ];
+        $statusCounts = $fields
+            ->map(static fn (array $field): string => (string) ($field['verification_level'] ?? 'hypothesis'))
+            ->countBy()
+            ->all();
+        $fieldEvidenceScore = $fields->isNotEmpty()
+            ? round((float) $fields->avg(static function (array $field) use ($levelWeights): float {
+                $level = (string) ($field['verification_level'] ?? 'hypothesis');
+                $confidence = is_numeric($field['confidence'] ?? null)
+                    ? (float) $field['confidence']
+                    : 0.0;
+                return $confidence * ($levelWeights[$level] ?? 0.52);
+            }), 2)
+            : 0.0;
+        $averageFieldConfidence = $fields->isNotEmpty()
+            ? round((float) $fields->avg(static fn (array $field): float =>
+                is_numeric($field['confidence'] ?? null) ? (float) $field['confidence'] : 0.0
+            ), 2)
+            : 0.0;
+
+        $productScore = is_numeric($productAudience['best_opportunity_score'] ?? null)
+            ? (float) $productAudience['best_opportunity_score']
+            : 45.0;
+        $readinessScore = match ($readiness) {
+            'planning_only' => 100.0,
+            'needs_meta_capability' => 68.0,
+            'waiting_for_asset' => 32.0,
+            default => 50.0,
+        };
+        $learningReady = ($paidGrowthLearning['ready'] ?? false) === true;
+        $learningExecutions = (int) ($paidGrowthLearning['measured_executions'] ?? 0);
+        $learningEvents = (float) ($paidGrowthLearning['commercial_events'] ?? 0);
+        $learningScore = $learningReady
+            ? min(90.0, 55.0 + (min(10, $learningExecutions) * 2.5) + (min(20.0, $learningEvents) * 0.5))
+            : 40.0;
+        $saturationSignal = (string) ($competitorIntelligence['saturation_signal'] ?? 'no_repetition_proven');
+        $saturationPenalty = match ($saturationSignal) {
+            'high_pattern_repetition' => 8.0,
+            'some_pattern_repetition' => 3.0,
+            default => 0.0,
+        };
+        $overall = round(max(0.0, min(
+            100.0,
+            ($fieldEvidenceScore * 0.30)
+            + ($productScore * 0.30)
+            + ($readinessScore * 0.20)
+            + ($averageFieldConfidence * 0.15)
+            + ($learningScore * 0.05)
+            - $saturationPenalty,
+        )), 2);
+
+        $researchGaps = [];
+        foreach ($fields as $key => $field) {
+            $level = (string) ($field['verification_level'] ?? 'hypothesis');
+            if (in_array($level, ['hypothesis', 'blocked'], true)) {
+                $researchGaps[] = [
+                    'field_key' => (string) $key,
+                    'level' => $level,
+                    'reason' => trim((string) ($field['caveat'] ?? 'Evidence is incomplete.')),
+                ];
+            }
+        }
+        if (($productAudience['ready'] ?? false) !== true) {
+            $researchGaps[] = [
+                'field_key' => 'product_audience_matrix',
+                'level' => 'hypothesis',
+                'reason' => (string) ($productAudience['reason'] ?? 'No product-specific audience evidence.'),
+            ];
+        }
+        if (($competitorIntelligence['ready'] ?? false) !== true) {
+            $researchGaps[] = [
+                'field_key' => 'competitor_ad_observatory',
+                'level' => 'hypothesis',
+                'reason' => (string) ($competitorIntelligence['reason'] ?? 'No relevant competitor pattern evidence.'),
+            ];
+        }
+        if (! $learningReady) {
+            $researchGaps[] = [
+                'field_key' => 'first_party_performance',
+                'level' => 'hypothesis',
+                'reason' => 'Not enough measured Meta executions/impressions for reliable first-party learning yet.',
+            ];
+        }
+        if (! $metaConnectionReady) {
+            $researchGaps[] = [
+                'field_key' => 'meta_capability',
+                'level' => 'blocked',
+                'reason' => 'Meta Ads account capabilities are not fully verified for execution.',
+            ];
+        }
+        if ($dailyBudget === null) {
+            $researchGaps[] = [
+                'field_key' => 'budget',
+                'level' => 'hypothesis',
+                'reason' => 'No owner-approved numeric daily test budget was supplied.',
+            ];
+        }
+
+        $marketFieldResearch = collect(
+            is_array(data_get($market, 'summary.meta_field_research'))
+                ? data_get($market, 'summary.meta_field_research')
+                : [],
+        )
+            ->filter(static fn ($row): bool => is_array($row) && filled($row['field_key'] ?? null))
+            ->keyBy(static fn (array $row): string => (string) $row['field_key']);
+        $learningPatterns = collect(
+            is_array($paidGrowthLearning['reliable_field_patterns'] ?? null)
+                ? $paidGrowthLearning['reliable_field_patterns']
+                : [],
+        );
+        $contradictions = [];
+
+        foreach ($fields as $key => $field) {
+            $selected = trim((string) ($field['value'] ?? ''));
+            if ($selected === '') {
+                continue;
+            }
+
+            $external = $marketFieldResearch->get((string) $key);
+            if (is_array($external)
+                && ($external['support_level'] ?? '') === 'strong_external') {
+                $recommended = trim((string) ($external['recommended_value'] ?? ''));
+                if ($recommended !== '' && $this->textSimilarity($selected, $recommended) < 68.0) {
+                    $contradictions[] = [
+                        'field_key' => (string) $key,
+                        'type' => 'selected_vs_external_market',
+                        'selected_value' => $selected,
+                        'other_value' => $recommended,
+                        'strength' => 'strong_external',
+                        'resolution' => 'Keep as an explicit challenger or collect more evidence before treating either value as superior.',
+                    ];
+                }
+            }
+
+            $learned = $learningPatterns
+                ->where('field_key', (string) $key)
+                ->first();
+            if (is_array($learned)) {
+                $learnedValue = trim((string) ($learned['value'] ?? ''));
+                if ($learnedValue !== '' && $this->textSimilarity($selected, $learnedValue) < 68.0) {
+                    $contradictions[] = [
+                        'field_key' => (string) $key,
+                        'type' => 'selected_vs_observed_first_party',
+                        'selected_value' => $selected,
+                        'other_value' => $learnedValue,
+                        'strength' => (string) ($learned['confidence'] ?? 'medium'),
+                        'resolution' => 'Resolve with a single-variable controlled test; observational history is not causal proof.',
+                    ];
+                }
+            }
+        }
+
+        $challengers = $fields
+            ->filter(static fn (array $field): bool => in_array(
+                (string) ($field['verification_level'] ?? 'hypothesis'),
+                ['directional', 'hypothesis'],
+                true,
+            ))
+            ->filter(static fn (array $field): bool => filled($field['alternative_test'] ?? null))
+            ->sortBy(static fn (array $field): float =>
+                is_numeric($field['confidence'] ?? null) ? (float) $field['confidence'] : 0.0
+            )
+            ->take(3)
+            ->map(static fn (array $field, $key): array => [
+                'field_key' => (string) $key,
+                'current_value' => (string) ($field['value'] ?? ''),
+                'challenger' => (string) ($field['alternative_test'] ?? ''),
+                'test_rule' => 'Change only this field while holding the other campaign settings constant where Meta allows it.',
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'field_status_counts' => $statusCounts,
+            'research_gaps' => array_slice($researchGaps, 0, 12),
+            'evidence_contradictions' => array_slice($contradictions, 0, 10),
+            'prelaunch_simulation' => [
+                'overall_score' => $overall,
+                'classification' => match (true) {
+                    $overall >= 80 => 'strong_test_candidate',
+                    $overall >= 65 => 'test_candidate',
+                    $overall >= 50 => 'exploratory_candidate',
+                    default => 'research_first',
+                },
+                'score_components' => [
+                    'field_evidence' => $fieldEvidenceScore,
+                    'product_audience_fit' => round($productScore, 2),
+                    'execution_readiness' => $readinessScore,
+                    'average_field_confidence' => $averageFieldConfidence,
+                    'learning_readiness' => round($learningScore, 2),
+                    'competitor_saturation_penalty' => $saturationPenalty,
+                ],
+                'challenger_tests' => $challengers,
+                'note' => 'This is an evidence/readiness score, not a prediction of CPA, ROAS or revenue.',
+            ],
+        ];
+    }
+
+    private function textSimilarity(string $left, string $right): float
+    {
+        $normalize = static fn (string $value): string => trim((string) preg_replace(
+            '/[^\p{L}\p{N}]+/u',
+            ' ',
+            mb_strtolower($value),
+        ));
+        $a = $normalize($left);
+        $b = $normalize($right);
+        if ($a === '' || $b === '') {
+            return 0.0;
+        }
+        if ($a === $b || str_contains($a, $b) || str_contains($b, $a)) {
+            return 100.0;
+        }
+        similar_text($a, $b, $percent);
+        return round((float) $percent, 2);
+    }
+
+    private function rebalancePaidGrowthPortfolio(PaidGrowthPlan $plan, ?float $dailyBudget): void
+    {
+        $items = $plan->items()->get();
+        if ($items->isEmpty()) {
+            return;
+        }
+
+        $weights = $items->mapWithKeys(static function (PaidGrowthPlanItem $item): array {
+            $decision = data_get(
+                $item->audience_constraints,
+                'decision_quality.prelaunch_simulation.overall_score',
+            );
+            $decisionScore = is_numeric($decision) ? (float) $decision : 50.0;
+            $weight = max(
+                1.0,
+                ((float) $item->priority_score * 0.50)
+                + ((float) $item->confidence * 0.20)
+                + ($decisionScore * 0.30),
+            );
+            return [$item->id => $weight];
+        });
+        $totalWeight = (float) $weights->sum();
+        if ($totalWeight <= 0) {
+            return;
+        }
+
+        $shares = $weights->map(static fn (float $weight): float =>
+            round(($weight / $totalWeight) * 100.0, 2)
+        );
+        $shareDelta = round(100.0 - (float) $shares->sum(), 2);
+        $topId = $weights->sortDesc()->keys()->first();
+        if ($topId !== null && abs($shareDelta) > 0) {
+            $shares[$topId] = round((float) $shares[$topId] + $shareDelta, 2);
+        }
+
+        $budgets = collect();
+        if ($dailyBudget !== null) {
+            $budgets = $shares->map(static fn (float $share): float =>
+                round($dailyBudget * ($share / 100.0), 2)
+            );
+            $budgetDelta = round($dailyBudget - (float) $budgets->sum(), 2);
+            if ($topId !== null && abs($budgetDelta) > 0) {
+                $budgets[$topId] = round((float) $budgets[$topId] + $budgetDelta, 2);
+            }
+        }
+
+        foreach ($items as $item) {
+            $item->forceFill([
+                'budget_share_percent' => (float) ($shares[$item->id] ?? 0.0),
+                'suggested_daily_budget' => $dailyBudget !== null
+                    ? (float) ($budgets[$item->id] ?? 0.0)
+                    : null,
+            ])->save();
+        }
+
+        $plan->unsetRelation('items');
     }
 
     /** @return array<string,mixed> */
