@@ -376,6 +376,7 @@ final class PlanTenantPaidGrowth
                     'media_observed_products_allowed_for_planning' => true,
                     'product_availability_must_be_confirmed_before_activation' => true,
                     'market_evidence_required' => true,
+                    'external_age_research_required_for_age_narrowing' => true,
                 ],
                 'planned_at' => now(),
             ]);
@@ -859,7 +860,13 @@ campaign_objective, buying_type, conversion_location, performance_goal, location
 Field standards:
 - Use Meta-style values, not vague marketing prose.
 - detailed_targeting must contain specific candidate interests/themes only when supported by market/product evidence. If Meta availability is not verified, explicitly say candidates must be checked in Ads Manager and give broad/Advantage+ as the alternative test.
-- age_range and gender are hypotheses, not facts. Prefer broad targeting when evidence is weak.
+- age_range MUST use external_market_intelligence.summary.market_demographics as its primary age evidence.
+- If market_demographics.verification_level=verified_segment, use its recommended_age_range as the primary age setting unless a product/occasion-specific external source supplied in the same market intelligence materially contradicts it. Do not default to 18–65+ merely because tenant history is unavailable.
+- If market_demographics.verification_level=directional_segment, use the supported range as the primary controlled test and put broad 18–65+ in alternative_test, clearly labeling the narrower range as directional rather than proven buyer truth.
+- If market_demographics.verification_level=insufficient_evidence, keep age broad and explicitly say external research was insufficient to justify narrowing.
+- For age_range evidence, name the external source types and include the supplied demographic evidence URLs when available. A large Instagram audience alone is not enough; prefer convergence between platform reach and commerce/gifting/shopping evidence.
+- Never invent non-standard age cutoffs. Prefer evidence-aligned Meta bands such as 18–24, 25–34, 35–44, 45–54, 55–64, 65+, or contiguous combinations such as 25–44.
+- gender is a hypothesis, not a fact. Prefer broad targeting when evidence is weak.
 - location must stay inside supplied market/service-area evidence.
 - placements must match the selected real asset's format and the commercial hypothesis.
 - creative_asset must name the exact Media Library asset ID(s).
