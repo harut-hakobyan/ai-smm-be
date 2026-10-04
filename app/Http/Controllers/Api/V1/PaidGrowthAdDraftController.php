@@ -219,6 +219,7 @@ final class PaidGrowthAdDraftController extends Controller
             'audience_capability_ready',
             'creative_actor_ready',
             'destination_capability_ready',
+            'ad_director_allows_ad_draft',
             'human_approval',
         ] as $key) {
             if (($readiness[$key] ?? false) !== true) {

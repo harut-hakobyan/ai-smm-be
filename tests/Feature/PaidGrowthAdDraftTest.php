@@ -137,6 +137,37 @@ final class PaidGrowthAdDraftTest extends TestCase
             ->build($tenant, $item, $user);
     }
 
+    public function test_ad_director_research_decision_blocks_new_ad_draft(): void
+    {
+        [$user, $tenant, $item] = $this->fixture('Director Block Shop', 'director-block-shop');
+
+        $constraints = is_array($item->audience_constraints)
+            ? $item->audience_constraints
+            : [];
+        $constraints['ad_director'] = [
+            'agent' => 'ad_director',
+            'decision' => 'research',
+            'director_score' => 48,
+            'reason' => 'Resolve contradictory evidence before paid testing.',
+            'required_actions' => ['Resolve contradictory evidence.'],
+            'gate' => [
+                'ad_draft_allowed' => false,
+                'exploit_allowed' => false,
+                'execution_package_allowed' => false,
+                'real_money_activation_allowed' => false,
+            ],
+        ];
+        $item->forceFill(['audience_constraints' => $constraints])->save();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage(
+            'Ad Director does not allow a new ad draft for this plan item.',
+        );
+
+        app(BuildPaidGrowthAdDraft::class)
+            ->build($tenant, $item, $user);
+    }
+
     public function test_ad_draft_creation_is_tenant_isolated(): void
     {
         [, $firstTenant, $firstItem] = $this->fixture('First Draft', 'first-draft');
@@ -323,6 +354,19 @@ final class PaidGrowthAdDraftTest extends TestCase
                     'city' => 'Yerevan',
                 ],
                 'exclusions' => [],
+                'ad_director' => [
+                    'agent' => 'ad_director',
+                    'decision' => 'test',
+                    'director_score' => 82,
+                    'reason' => 'Controlled test is approved by Ad Director.',
+                    'required_actions' => [],
+                    'gate' => [
+                        'ad_draft_allowed' => true,
+                        'exploit_allowed' => false,
+                        'execution_package_allowed' => true,
+                        'real_money_activation_allowed' => false,
+                    ],
+                ],
             ],
             'creative_asset_ids' => [$asset->id],
             'creative_direction' => 'Use the real 51 Red Roses image.',

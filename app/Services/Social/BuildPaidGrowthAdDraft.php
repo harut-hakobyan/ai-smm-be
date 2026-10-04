@@ -35,6 +35,20 @@ final class BuildPaidGrowthAdDraft
             );
         }
 
+        $adDirector = data_get($item->audience_constraints, 'ad_director');
+        $adDirectorDecision = is_array($adDirector)
+            ? (string) ($adDirector['decision'] ?? '')
+            : '';
+        $adDirectorAllowsDraft = is_array($adDirector)
+            && ($adDirector['gate']['ad_draft_allowed'] ?? false) === true
+            && in_array($adDirectorDecision, ['run', 'test'], true);
+
+        if (! $adDirectorAllowsDraft) {
+            throw new RuntimeException(
+                'Ad Director does not allow a new ad draft for this plan item. Resolve the Director decision first.',
+            );
+        }
+
         $verifiedProduct = $this->verifiedProduct(
             $tenant,
             (string) $item->product_name,
@@ -140,6 +154,9 @@ final class BuildPaidGrowthAdDraft
             'creative_actor_required' => $creativeActorRequirement,
             'destination_capability_ready' => $destinationCapabilityReady,
             'destination_capability_required' => $destinationRequirement,
+            'ad_director_reviewed' => true,
+            'ad_director_decision' => $adDirectorDecision,
+            'ad_director_allows_ad_draft' => true,
             'human_approval' => false,
             'approval_locked' => false,
             'execution_build_ready' => false,
@@ -180,6 +197,12 @@ final class BuildPaidGrowthAdDraft
                 'confidence' => $item->confidence,
                 'plan_uuid' => $plan->uuid,
                 'plan_item_id' => $item->id,
+                'ad_director' => [
+                    'decision' => $adDirectorDecision,
+                    'director_score' => $adDirector['director_score'] ?? null,
+                    'reason' => $adDirector['reason'] ?? null,
+                    'gate' => $adDirector['gate'] ?? [],
+                ],
             ],
             'targeting_snapshot' => [
                 'audience_type' => $audienceType,
@@ -252,6 +275,10 @@ final class BuildPaidGrowthAdDraft
                 'sensitive_targeting_forbidden' => true,
                 'named_person_targeting_forbidden' => true,
                 'cross_tenant_private_data_forbidden' => true,
+                'ad_director_review_required' => true,
+                'ad_director_decision' => $adDirectorDecision,
+                'ad_director_allows_ad_draft' => true,
+                'ad_director_real_money_activation_allowed' => false,
             ],
             'expires_at' => now()->addDays(14),
         ]);

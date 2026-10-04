@@ -30,6 +30,7 @@ final class PlanTenantPaidGrowth
         private readonly BuildConversationCommerceIntelligence $conversationCommerce,
         private readonly BuildPaidGrowthCounterfactualCritic $counterfactualCritic,
         private readonly BuildPaidGrowthPortfolioIntelligence $portfolio,
+        private readonly BuildPaidGrowthAdDirector $adDirector,
     ) {}
 
     /**
@@ -723,6 +724,15 @@ final class PlanTenantPaidGrowth
                 $dailyBudget,
                 $currency,
             );
+            $adDirector = $this->adDirector->apply(
+                $tenant,
+                $plan,
+                $paidGrowthLearning,
+                $hypothesisMemory,
+                $conversationCommerce,
+                $dailyBudget,
+                $metaConnectionReady,
+            );
 
             $run->forceFill([
                 'status' => 'completed',
@@ -734,6 +744,7 @@ final class PlanTenantPaidGrowth
                     'execution_mode' => 'planning_only',
                     'hypothesis_memory_sync' => $hypothesisSync,
                     'portfolio_intelligence' => $portfolioIntelligence,
+                    'ad_director' => $adDirector,
                 ],
                 'completed_at' => now(),
             ])->save();
