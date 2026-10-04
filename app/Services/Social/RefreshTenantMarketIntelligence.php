@@ -297,6 +297,7 @@ final class RefreshTenantMarketIntelligence
                 }
 
                 $host = parse_url($url, PHP_URL_HOST);
+                $credibilityScore = $this->sourceCredibility($url, $source);
                 $row = MarketSourceEvidence::query()->create([
                     'tenant_id' => $tenant->id,
                     'market_intelligence_run_id' => $run->id,
@@ -306,7 +307,11 @@ final class RefreshTenantMarketIntelligence
                     'source_hash' => hash('sha256', $key),
                     'title' => Str::limit(trim((string) ($source['title'] ?? '')), 500, '') ?: null,
                     'observed_at' => now(),
+                    'credibility_score' => $credibilityScore,
                     'metadata' => [
+                        'credibility_band' => $credibilityScore >= 85
+                            ? 'high_authority'
+                            : ($credibilityScore >= 65 ? 'established_or_primary' : 'supporting'),
                         'provider' => 'openai_web_search',
                         'source_type' => $source['type'] ?? 'web',
                     ],
@@ -542,6 +547,7 @@ final class RefreshTenantMarketIntelligence
                 $sourceMap,
             );
             $demographicDistinctDomains = $this->distinctDomains($demographicEvidenceRows);
+            $demographicAverageCredibility = $this->averageCredibility($demographicEvidenceRows);
             $demographicSourceTypes = collect(
                 is_array($marketDemographics['source_types'] ?? null)
                     ? $marketDemographics['source_types']
@@ -570,6 +576,7 @@ final class RefreshTenantMarketIntelligence
             $marketDemographics['verification_level'] = match (true) {
                 $requestedVerificationLevel === 'verified_segment'
                     && $demographicDistinctDomains >= 3
+                    && $demographicAverageCredibility >= 65
                     && $hasStrongDemographicSource => 'verified_segment',
                 $demographicDistinctDomains >= 2 => 'directional_segment',
                 default => 'insufficient_evidence',
@@ -577,6 +584,7 @@ final class RefreshTenantMarketIntelligence
             $marketDemographics['server_verified'] =
                 $marketDemographics['verification_level'] === 'verified_segment';
             $marketDemographics['distinct_source_domains'] = $demographicDistinctDomains;
+            $marketDemographics['source_quality_score'] = $demographicAverageCredibility;
             $marketDemographics['evidence'] = $demographicEvidenceRows
                 ->map(static fn (MarketSourceEvidence $row): array => [
                     'source_id' => $row->id,
@@ -602,9 +610,10 @@ final class RefreshTenantMarketIntelligence
                     if ($distinctDomains < 2) {
                         return null;
                     }
+                    $averageCredibility = $this->averageCredibility($evidenceRows);
 
                     $confidence = $this->score($row['confidence'] ?? null) ?? 0.0;
-                    $supportLevel = $distinctDomains >= 3
+                    $supportLevel = $distinctDomains >= 3 && $averageCredibility >= 65
                         ? 'strong_external'
                         : 'directional';
                     $confidence = min(
@@ -646,6 +655,7 @@ final class RefreshTenantMarketIntelligence
                         'confidence' => round($confidence, 2),
                         'pattern_score' => $patternScore,
                         'distinct_source_domains' => $distinctDomains,
+                        'source_quality_score' => $averageCredibility,
                         'evidence_urls' => $evidenceRows
                             ->pluck('source_url')
                             ->filter()
@@ -688,9 +698,10 @@ final class RefreshTenantMarketIntelligence
                     if ($distinctDomains < 2) {
                         return null;
                     }
+                    $averageCredibility = $this->averageCredibility($evidenceRows);
 
                     $confidence = $this->score($row['confidence'] ?? null) ?? 0.0;
-                    $supportLevel = $distinctDomains >= 3
+                    $supportLevel = $distinctDomains >= 3 && $averageCredibility >= 65
                         ? 'strong_external'
                         : 'directional';
                     $confidence = min(
@@ -703,7 +714,10 @@ final class RefreshTenantMarketIntelligence
                     $purchaseIntent = $this->score($row['purchase_intent_score'] ?? null) ?? 0.0;
                     $channelFit = $this->score($row['channel_fit_score'] ?? null) ?? 0.0;
                     $competition = $this->score($row['competition_score'] ?? null) ?? 50.0;
-                    $evidenceQuality = min(100.0, 35.0 + ($distinctDomains * 18.0));
+                    $evidenceQuality = min(
+                        100.0,
+                        20.0 + ($distinctDomains * 12.0) + ($averageCredibility * 0.45),
+                    );
                     $baseScore =
                         ($demand * 0.25)
                         + ($productFit * 0.25)
@@ -759,6 +773,7 @@ final class RefreshTenantMarketIntelligence
                         'confidence' => round($confidence, 2),
                         'support_level' => $supportLevel,
                         'distinct_source_domains' => $distinctDomains,
+                        'source_quality_score' => $averageCredibility,
                         'evidence_urls' => $evidenceRows
                             ->pluck('source_url')
                             ->filter()
@@ -818,6 +833,7 @@ final class RefreshTenantMarketIntelligence
                         $sourceMap,
                     );
                     $distinctDomains = $this->distinctDomains($evidenceRows);
+                    $averageCredibility = $this->averageCredibility($evidenceRows);
                     $sourceTypes = collect((array) ($row['source_types'] ?? []))
                         ->filter(static fn ($value): bool => is_string($value) && $value !== '')
                         ->unique()
@@ -835,6 +851,7 @@ final class RefreshTenantMarketIntelligence
                     $supportLevel = match (true) {
                         $requestedSupport === 'strong_external'
                             && $distinctDomains >= 3
+                            && $averageCredibility >= 65
                             && $hasStrongSource => 'strong_external',
                         $distinctDomains >= 2 => 'directional',
                         default => 'insufficient_evidence',
@@ -866,6 +883,7 @@ final class RefreshTenantMarketIntelligence
                         ),
                         'source_types' => $sourceTypes,
                         'distinct_source_domains' => $distinctDomains,
+                        'source_quality_score' => $averageCredibility,
                         'evidence' => $evidenceRows
                             ->map(static fn (MarketSourceEvidence $source): array => [
                                 'source_id' => $source->id,
@@ -1468,6 +1486,76 @@ PROMPT;
             ->filter()
             ->unique()
             ->count();
+    }
+
+    private function averageCredibility($rows): float
+    {
+        if (! $rows || $rows->isEmpty()) {
+            return 0.0;
+        }
+
+        return round((float) $rows->avg(static fn ($row): float =>
+            is_numeric($row->credibility_score ?? null)
+                ? (float) $row->credibility_score
+                : 55.0
+        ), 2);
+    }
+
+    /** @param array<string,mixed> $source */
+    private function sourceCredibility(string $url, array $source): float
+    {
+        $host = strtolower((string) (parse_url($url, PHP_URL_HOST) ?? ''));
+        $host = preg_replace('/^www\./', '', $host) ?: $host;
+
+        if ($host === 'gov.am'
+            || str_ends_with($host, '.gov.am')
+            || $host === 'armstat.am'
+            || str_ends_with($host, '.armstat.am')) {
+            return 96.0;
+        }
+
+        if (in_array($host, [
+            'meta.com',
+            'facebook.com',
+            'developers.facebook.com',
+            'business.facebook.com',
+            'transparency.fb.com',
+        ], true)) {
+            return 94.0;
+        }
+
+        if (in_array($host, [
+            'instagram.com',
+            'tiktok.com',
+            'youtube.com',
+        ], true)) {
+            return 78.0;
+        }
+
+        if (in_array($host, [
+            'datareportal.com',
+            'semrush.com',
+            'similarweb.com',
+            'statista.com',
+            'napoleoncat.com',
+        ], true)) {
+            return 82.0;
+        }
+
+        if ($host === 'armenpress.am') {
+            return 80.0;
+        }
+
+        if ($host === 'reddit.com' || str_ends_with($host, '.reddit.com')) {
+            return 48.0;
+        }
+
+        $type = strtolower(trim((string) ($source['type'] ?? '')));
+        if (str_contains($type, 'official') || str_contains($type, 'government')) {
+            return 88.0;
+        }
+
+        return 62.0;
     }
 
     private function verifiedProductMatch(string $productName, $verifiedTitles): bool
