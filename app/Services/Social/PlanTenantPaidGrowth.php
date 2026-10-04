@@ -434,6 +434,11 @@ final class PlanTenantPaidGrowth
                 $audienceType = 'broad_acquisition';
 
                 $requirements = $this->audienceRequirements($audienceType);
+                $productAudienceIntelligence = $this->productAudienceIntelligence(
+                    $productName,
+                    $candidate,
+                    $market,
+                );
                 $normalizedMetaFields = $this->normalizeMetaFieldRecommendations(
                     $tenant,
                     is_array($candidate['meta_field_recommendations'] ?? null)
@@ -517,6 +522,7 @@ final class PlanTenantPaidGrowth
                         'exclusions' => is_array($candidate['exclusions'] ?? null)
                             ? array_slice($candidate['exclusions'], 0, 10)
                             : [],
+                        'product_audience_intelligence' => $productAudienceIntelligence,
                         'meta_field_recommendations' => $normalizedMetaFields,
                         'experiment_design' => is_array(
                             $candidate['experiment_design'] ?? null,
@@ -545,9 +551,10 @@ final class PlanTenantPaidGrowth
                     ),
                     'suggested_daily_budget' => $itemBudget,
                     'budget_share_percent' => $share,
-                    'priority_score' => $this->score(
-                        $candidate['priority_score'] ?? null,
-                    ) ?? 0.0,
+                    'priority_score' => $this->blendedPriorityScore(
+                        $this->score($candidate['priority_score'] ?? null) ?? 0.0,
+                        $productAudienceIntelligence['best_opportunity_score'] ?? null,
+                    ),
                     'confidence' => $this->score(
                         $candidate['confidence'] ?? null,
                     ) ?? 0.0,
@@ -940,6 +947,7 @@ Primary job:
 - Analyze the current market first.
 - Inspect what products/arrangements are visibly present in current tenant-owned media.
 - Recommend which current Muse product/arrangement should be advertised now.
+- Use external_market_intelligence.summary.product_audience_matrix to match that exact product/arrangement to age bands, occasion, buyer context and channel. A generic market-wide demographic profile must not override stronger product-specific evidence.
 - Translate that decision into exact Meta Ads Manager fields the owner can fill.
 - For EVERY Meta field provide the recommended value, why it was chosen, concrete supplied evidence, confidence 0-100, verification_level, verification_basis, evidence_urls, source_types, caveat, and a practical alternative test.
 - evidence_urls may ONLY cite URLs present in external_market_sources. Do not invent or cite a URL that is not supplied.
@@ -960,7 +968,8 @@ Field standards:
 - If market_demographics.verification_level=verified_segment, use its recommended_age_range as the primary age setting unless a product/occasion-specific external source supplied in the same market intelligence materially contradicts it. Do not default to 18–65+ merely because tenant history is unavailable.
 - If market_demographics.verification_level=directional_segment, use the supported range as the primary controlled test and put broad 18–65+ in alternative_test, clearly labeling the narrower range as directional rather than proven buyer truth.
 - If market_demographics.verification_level=insufficient_evidence, keep age broad and explicitly say external research was insufficient to justify narrowing.
-- For age_range evidence, name the external source types and include the supplied demographic evidence URLs when available. A large Instagram audience alone is not enough; prefer convergence between platform reach and commerce/gifting/shopping evidence.
+- For age_range evidence, combine market_demographics with product_audience_matrix when a matrix row clearly matches the selected real product/asset. Prefer the product-specific age bands when they have strong/direct evidence; otherwise treat them as a directional challenger rather than overriding the broader demographic profile.
+- Name the external source types and include the supplied demographic/product-audience evidence URLs when available. A large Instagram audience alone is not enough; prefer convergence between platform reach and commerce/gifting/shopping evidence.
 - Never invent non-standard age cutoffs. Prefer evidence-aligned Meta bands such as 18–24, 25–34, 35–44, 45–54, 55–64, 65+, or contiguous combinations such as 25–44.
 - gender is a hypothesis, not a fact. Prefer broad targeting when evidence is weak.
 - location must stay inside supplied market/service-area evidence.
@@ -1001,6 +1010,164 @@ Execution boundary:
 - Human review is required.
 - Real-money activation stays disabled unless a separate approved execution flow explicitly enables it.
 PROMPT;
+    }
+
+    /** @return array<string,mixed> */
+    private function productAudienceIntelligence(
+        string $productName,
+        array $candidate,
+        array $market,
+    ): array {
+        $rows = is_array(data_get($market, 'summary.product_audience_matrix'))
+            ? data_get($market, 'summary.product_audience_matrix')
+            : [];
+
+        if ($rows === []) {
+            return [
+                'ready' => false,
+                'reason' => 'No source-validated product × audience matrix is available yet.',
+                'matched_rows' => [],
+                'age_band_scores' => [],
+                'best_age_bands' => [],
+                'best_opportunity_score' => null,
+            ];
+        }
+
+        $haystack = mb_strtolower(implode(' ', array_filter([
+            $productName,
+            (string) ($candidate['audience_hypothesis'] ?? ''),
+            (string) ($candidate['creative_direction'] ?? ''),
+        ])));
+        $generic = [
+            'flower', 'flowers', 'floral', 'bouquet', 'bouquets',
+            'arrangement', 'arrangements', 'gift', 'gifts', 'gifting',
+            'present', 'presents', 'product', 'products',
+        ];
+
+        $matched = collect($rows)
+            ->filter(static fn ($row): bool => is_array($row))
+            ->map(function (array $row) use ($haystack, $generic): ?array {
+                $terms = collect((array) ($row['match_terms'] ?? []))
+                    ->filter(static fn ($term): bool => is_string($term) && trim($term) !== '')
+                    ->map(static fn (string $term): string => mb_strtolower(trim($term)))
+                    ->unique()
+                    ->values();
+
+                $matchedSpecific = $terms->filter(
+                    fn (string $term): bool => ! in_array($term, $generic, true)
+                        && mb_strlen($term) >= 3
+                        && str_contains($haystack, $term),
+                );
+                $matchedGeneric = $terms->filter(
+                    fn (string $term): bool => in_array($term, $generic, true)
+                        && str_contains($haystack, $term),
+                );
+                $theme = mb_strtolower(trim((string) ($row['product_theme'] ?? '')));
+                $themeMatched = $theme !== '' && str_contains($haystack, $theme);
+
+                if ($matchedSpecific->isEmpty() && $matchedGeneric->isEmpty() && ! $themeMatched) {
+                    return null;
+                }
+
+                $matchScore = min(
+                    100.0,
+                    30.0
+                    + ($matchedSpecific->count() * 20.0)
+                    + ($matchedGeneric->count() * 6.0)
+                    + ($themeMatched ? 18.0 : 0.0),
+                );
+                $opportunity = is_numeric(data_get($row, 'scores.opportunity'))
+                    ? (float) data_get($row, 'scores.opportunity')
+                    : 0.0;
+                $weightedOpportunity = round(
+                    $opportunity * (0.65 + (($matchScore / 100.0) * 0.35)),
+                    2,
+                );
+
+                return [
+                    ...$row,
+                    'product_match_score' => round($matchScore, 2),
+                    'matched_terms' => $matchedSpecific
+                        ->merge($matchedGeneric)
+                        ->unique()
+                        ->values()
+                        ->all(),
+                    'weighted_opportunity_score' => $weightedOpportunity,
+                ];
+            })
+            ->filter()
+            ->sortByDesc(static fn (array $row): array => [
+                $row['weighted_opportunity_score'] ?? 0,
+                $row['product_match_score'] ?? 0,
+                $row['confidence'] ?? 0,
+            ])
+            ->take(6)
+            ->values();
+
+        if ($matched->isEmpty()) {
+            return [
+                'ready' => false,
+                'reason' => 'The market matrix exists, but no row safely matches this selected product/creative.',
+                'matched_rows' => [],
+                'age_band_scores' => [],
+                'best_age_bands' => [],
+                'best_opportunity_score' => null,
+            ];
+        }
+
+        $ageRows = $matched->flatMap(static function (array $row): array {
+            return collect((array) ($row['age_bands'] ?? []))
+                ->map(static fn ($band): array => [
+                    'age_band' => (string) $band,
+                    'score' => (float) ($row['weighted_opportunity_score'] ?? 0),
+                    'confidence' => (float) ($row['confidence'] ?? 0),
+                    'support_level' => (string) ($row['support_level'] ?? 'directional'),
+                    'occasion' => (string) ($row['occasion'] ?? ''),
+                    'buyer_context' => (string) ($row['buyer_context'] ?? ''),
+                ])
+                ->all();
+        });
+
+        $ageBandScores = $ageRows
+            ->groupBy('age_band')
+            ->map(function (Collection $group): array {
+                $best = $group->sortByDesc('score')->first();
+
+                return [
+                    'age_band' => $best['age_band'],
+                    'opportunity_score' => round((float) $best['score'], 2),
+                    'confidence' => round((float) $group->max('confidence'), 2),
+                    'support_level' => $group->contains(
+                        static fn (array $row): bool => $row['support_level'] === 'strong_external',
+                    ) ? 'strong_external' : 'directional',
+                    'occasions' => $group->pluck('occasion')->filter()->unique()->take(4)->values()->all(),
+                    'buyer_contexts' => $group->pluck('buyer_context')->filter()->unique()->take(3)->values()->all(),
+                ];
+            })
+            ->sortByDesc('opportunity_score')
+            ->values();
+
+        return [
+            'ready' => true,
+            'matched_rows' => $matched->all(),
+            'age_band_scores' => $ageBandScores->all(),
+            'best_age_bands' => $ageBandScores->take(2)->pluck('age_band')->values()->all(),
+            'best_opportunity_score' => $matched->max('weighted_opportunity_score'),
+            'confidence' => round((float) $matched->max('confidence'), 2),
+            'rule' => 'Scores are external product × audience hypotheses. They may rank tests but do not override verified tenant capabilities or sensitive-targeting rules.',
+        ];
+    }
+
+    private function blendedPriorityScore(float $basePriority, mixed $audienceOpportunity): float
+    {
+        if (! is_numeric($audienceOpportunity)) {
+            return round(max(0.0, min(100.0, $basePriority)), 2);
+        }
+
+        return round(max(0.0, min(
+            100.0,
+            ($basePriority * 0.65) + ((float) $audienceOpportunity * 0.35),
+        )), 2);
     }
 
     private function marketIsStale(array $market): bool
