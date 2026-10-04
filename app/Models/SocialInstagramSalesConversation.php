@@ -25,6 +25,12 @@ final class SocialInstagramSalesConversation extends Model
         'detected_order_amount',
         'detected_order_currency',
         'evidence_summary',
+        'quality_score',
+        'quality_band',
+        'last_lost_sale_reason',
+        'lost_sale_confidence',
+        'lost_sale_evidence_summary',
+        'lost_sale_at',
         'event_count',
         'lead_at',
         'high_intent_at',
@@ -38,7 +44,9 @@ final class SocialInstagramSalesConversation extends Model
     {
         return [
             'detected_order_amount' => 'decimal:2',
+            'quality_score' => 'integer',
             'event_count' => 'integer',
+            'lost_sale_at' => 'immutable_datetime',
             'lead_at' => 'immutable_datetime',
             'high_intent_at' => 'immutable_datetime',
             'order_candidate_at' => 'immutable_datetime',

@@ -118,6 +118,16 @@ final class ProcessConversationIntelligence
             $reply = is_array($result['reply'] ?? null)
                 ? $result['reply']
                 : [];
+            $salesStage = $this->salesStage($classification['sales_stage'] ?? null);
+            $qualityScore = $this->commercialQualityScore($classification, $salesStage);
+            $lostReason = $salesStage === 'order_placed'
+                ? null
+                : $this->lostSaleReason($classification['lost_sale_reason'] ?? null);
+            $lostConfidence = $lostReason !== null && in_array(
+                $classification['lost_sale_confidence'] ?? null,
+                ['low', 'medium', 'high'],
+                true,
+            ) ? (string) $classification['lost_sale_confidence'] : null;
 
             $signal = SocialConversationSignal::query()->updateOrCreate(
                 ['social_inbound_event_id' => $event->id],
@@ -141,9 +151,7 @@ final class ProcessConversationIntelligence
                         ['low', 'medium', 'high'],
                         true,
                     ) ? (string) $classification['confidence'] : 'low',
-                    'sales_stage' => $this->salesStage(
-                        $classification['sales_stage'] ?? null,
-                    ),
+                    'sales_stage' => $salesStage,
                     'sales_confidence' => in_array(
                         $classification['sales_confidence'] ?? null,
                         ['low', 'medium', 'high'],
@@ -165,6 +173,16 @@ final class ProcessConversationIntelligence
                         $classification['sales_evidence_summary'] ?? null,
                         900,
                     ),
+                    'commercial_quality_score' => $qualityScore,
+                    'commercial_quality_band' => $this->qualityBand($qualityScore),
+                    'lost_sale_reason' => $lostReason,
+                    'lost_sale_confidence' => $lostConfidence,
+                    'lost_sale_evidence_summary' => $lostReason !== null
+                        ? $this->nullableText(
+                            $classification['lost_sale_evidence_summary'] ?? null,
+                            700,
+                        )
+                        : null,
                     'classified_at' => now(),
                 ],
             );
@@ -286,6 +304,29 @@ final class ProcessConversationIntelligence
                         'sales_evidence_summary' => [
                             'type' => ['string', 'null'],
                         ],
+                        'lost_sale_reason' => [
+                            'type' => 'string',
+                            'enum' => [
+                                'unknown',
+                                'price_too_high',
+                                'product_unavailable',
+                                'delivery_problem',
+                                'response_delay',
+                                'wrong_product_or_style',
+                                'timing_not_ready',
+                                'payment_problem',
+                                'competitor_chosen',
+                                'explicit_cancellation',
+                                'other_explicit',
+                            ],
+                        ],
+                        'lost_sale_confidence' => [
+                            'type' => 'string',
+                            'enum' => ['low', 'medium', 'high'],
+                        ],
+                        'lost_sale_evidence_summary' => [
+                            'type' => ['string', 'null'],
+                        ],
                     ],
                     'required' => [
                         'locale',
@@ -302,6 +343,9 @@ final class ProcessConversationIntelligence
                         'detected_order_amount',
                         'detected_order_currency',
                         'sales_evidence_summary',
+                        'lost_sale_reason',
+                        'lost_sale_confidence',
+                        'lost_sale_evidence_summary',
                     ],
                     'additionalProperties' => false,
                 ],
@@ -362,6 +406,9 @@ CLASSIFICATION:
 - detected_order_amount must be null unless a monetary amount is explicit in the inbound text. Never calculate or guess it from business facts.
 - detected_order_currency must be null unless explicit or unambiguous in the inbound text/context. Use a 3-letter code when known.
 - sales_evidence_summary must be short and privacy-safe. Never repeat names, usernames, phone numbers, addresses, or other identifying data.
+- lost_sale_reason identifies an EXPLICIT commercial objection/loss reason in the current message. Use unknown unless the message directly supports the reason. Never infer price sensitivity, delivery problems, competitor choice, response delay, payment problems or product unavailability from silence or demographics.
+- Use price_too_high only for an explicit price objection; product_unavailable only when the desired product/flower is explicitly unavailable; delivery_problem only for an explicit delivery barrier; response_delay only when the sender explicitly complains about slow response; wrong_product_or_style only when the offered product/style is explicitly rejected; timing_not_ready when the sender explicitly postpones/not ready; payment_problem for an explicit payment barrier; competitor_chosen only when explicitly stated; explicit_cancellation for direct cancellation/rejection of the active purchase; other_explicit only for another clearly stated commercial blocker.
+- lost_sale_evidence_summary must be privacy-safe and describe the blocker without copying identifying details. If lost_sale_reason=unknown, set lost_sale_evidence_summary=null and lost_sale_confidence=low.
 
 REPLY DRAFT:
 - This is a HUMAN-REVIEW DRAFT only. Never claim it was sent.
@@ -430,6 +477,64 @@ PROMPT;
         ];
 
         return in_array($value, $allowed, true) ? (string) $value : 'none';
+    }
+
+    /** @param array<string,mixed> $classification */
+    private function commercialQualityScore(array $classification, string $salesStage): int
+    {
+        $base = match ($salesStage) {
+            'order_placed' => 100,
+            'order_candidate' => 86,
+            'high_intent' => 72,
+            'lead' => 48,
+            'cancelled' => 22,
+            default => 12,
+        };
+
+        $salesConfidence = (string) ($classification['sales_confidence'] ?? 'low');
+        $planningStage = (string) ($classification['planning_stage'] ?? 'discovery');
+        $adjustment = match ($salesConfidence) {
+            'high' => 5,
+            'medium' => 2,
+            default => 0,
+        };
+        if ($planningStage === 'ready_to_contact' && $salesStage !== 'order_placed') {
+            $adjustment += 5;
+        }
+        if (($classification['explicit_order'] ?? false) === true) {
+            return 100;
+        }
+
+        return max(0, min(100, $base + $adjustment));
+    }
+
+    private function qualityBand(int $score): string
+    {
+        return match (true) {
+            $score >= 90 => 'order',
+            $score >= 70 => 'high_intent',
+            $score >= 50 => 'qualified',
+            $score >= 30 => 'engaged',
+            default => 'low',
+        };
+    }
+
+    private function lostSaleReason(mixed $value): ?string
+    {
+        $allowed = [
+            'price_too_high',
+            'product_unavailable',
+            'delivery_problem',
+            'response_delay',
+            'wrong_product_or_style',
+            'timing_not_ready',
+            'payment_problem',
+            'competitor_chosen',
+            'explicit_cancellation',
+            'other_explicit',
+        ];
+
+        return in_array($value, $allowed, true) ? (string) $value : null;
     }
 
     private function orderAmount(mixed $value): ?float

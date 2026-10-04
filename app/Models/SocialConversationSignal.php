@@ -26,6 +26,11 @@ final class SocialConversationSignal extends Model
         'detected_order_amount',
         'detected_order_currency',
         'sales_evidence_summary',
+        'commercial_quality_score',
+        'commercial_quality_band',
+        'lost_sale_reason',
+        'lost_sale_confidence',
+        'lost_sale_evidence_summary',
         'classified_at',
     ];
 
@@ -36,6 +41,7 @@ final class SocialConversationSignal extends Model
             'explicit_order' => 'boolean',
             'explicit_cancellation' => 'boolean',
             'detected_order_amount' => 'decimal:2',
+            'commercial_quality_score' => 'integer',
             'classified_at' => 'immutable_datetime',
         ];
     }

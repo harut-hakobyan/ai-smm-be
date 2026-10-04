@@ -27,6 +27,7 @@ final class PlanTenantPaidGrowth
         private readonly RefreshTenantMarketIntelligence $marketRefresh,
         private readonly BuildPaidGrowthLearningIntelligence $paidLearning,
         private readonly SyncPaidGrowthHypothesisMemory $hypotheses,
+        private readonly BuildConversationCommerceIntelligence $conversationCommerce,
     ) {}
 
     /**
@@ -111,6 +112,7 @@ final class PlanTenantPaidGrowth
 
         $paidGrowthLearning = $this->paidLearning->build($tenant, 120);
         $hypothesisMemory = $this->hypotheses->build($tenant);
+        $conversationCommerce = $this->conversationCommerce->build($tenant, 90);
         $analysisMode = ($paidGrowthLearning['ready'] ?? false) === true
             ? 'market_plus_first_party_learning'
             : 'cold_start_market';
@@ -155,6 +157,8 @@ final class PlanTenantPaidGrowth
                 'paid_growth_learning_ready' => $paidGrowthLearning['ready'] ?? false,
                 'paid_growth_learning_measured_executions' => $paidGrowthLearning['measured_executions'] ?? 0,
                 'hypothesis_memory_total' => $hypothesisMemory['total'] ?? 0,
+                'conversation_commerce_ready' => $conversationCommerce['ready'] ?? false,
+                'conversation_commerce_conversations' => $conversationCommerce['conversations'] ?? 0,
                 'historical_private_data_used' => false,
                 'aggregated_paid_performance_used' => ($paidGrowthLearning['ready'] ?? false) === true,
                 'ignored_for_cold_start' => [
@@ -191,6 +195,7 @@ final class PlanTenantPaidGrowth
                     'external_market_intelligence' => $market,
                     'paid_growth_learning' => $paidGrowthLearning,
                     'hypothesis_memory' => $hypothesisMemory,
+                    'conversation_commerce_intelligence' => $conversationCommerce,
                     'external_market_sources' => $marketSources->map(
                         static fn ($source): array => [
                             'id' => $source->id,
@@ -205,7 +210,8 @@ final class PlanTenantPaidGrowth
                     'cold_start_policy' => [
                         'use_past_orders' => false,
                         'use_historical_product_sales' => false,
-                        'use_instagram_dms_or_leads' => false,
+                        'use_raw_instagram_dms_or_customer_profiles' => false,
+                        'use_aggregate_conversation_commerce' => ($conversationCommerce['ready'] ?? false) === true,
                         'use_repeat_buyers' => false,
                         'use_historical_audience_performance' => false,
                         'use_aggregated_paid_growth_performance' => ($paidGrowthLearning['ready'] ?? false) === true,
@@ -215,6 +221,8 @@ final class PlanTenantPaidGrowth
                             'current_media_library_visual_analysis',
                             'current_date_seasonality_and_occasions',
                             'aggregated_first_party_paid_performance_when_ready',
+                            'privacy_safe_aggregate_conversation_quality_when_ready',
+                            'privacy_safe_aggregate_lost_sale_reasons_when_ready',
                         ],
                     ],
                     'planning_constraints' => [
@@ -275,6 +283,7 @@ final class PlanTenantPaidGrowth
                 $market,
                 $marketSources,
                 $paidGrowthLearning,
+                $conversationCommerce,
             );
         } catch (Throwable $exception) {
             $run->forceFill([
@@ -305,6 +314,7 @@ final class PlanTenantPaidGrowth
         array $market,
         Collection $marketSources,
         array $paidGrowthLearning,
+        array $conversationCommerce,
     ): PaidGrowthPlan {
         $items = is_array($decoded['items'] ?? null)
             ? array_slice($decoded['items'], 0, $maxItems)
@@ -384,6 +394,7 @@ final class PlanTenantPaidGrowth
             $market,
             $marketSources,
             $paidGrowthLearning,
+            $conversationCommerce,
         ): PaidGrowthPlan {
             PaidGrowthPlan::query()
                 ->where('tenant_id', $tenant->id)
@@ -419,6 +430,8 @@ final class PlanTenantPaidGrowth
                     'budget_amount_only_from_user_guardrail' => true,
                     'analysis_mode_external_first' => true,
                     'aggregated_paid_learning_ready' => ($paidGrowthLearning['ready'] ?? false) === true,
+                    'aggregated_conversation_commerce_ready' => ($conversationCommerce['ready'] ?? false) === true,
+                    'raw_customer_conversations_forbidden_in_ads_context' => true,
                     'historical_private_data_ignored' => true,
                     'portfolio_budget_rebalanced_by_evidence' => true,
                     'prelaunch_decision_quality_enabled' => true,
@@ -517,6 +530,7 @@ final class PlanTenantPaidGrowth
                     $occasionIntelligence,
                     $creativeAudienceIntelligence,
                     $paidGrowthLearning,
+                    $conversationCommerce,
                     $dailyBudget,
                     $metaConnectionReady,
                 );
@@ -1077,6 +1091,8 @@ Field standards:
 - If paid_growth_learning contains a medium/high-confidence pattern matching a field value, use it as first_party_performance evidence and explain the observed commercial signal. Do not promote observational history above directional unless a controlled experiment separately establishes causality.
 - Evidence hierarchy for paid learning: directly attributed confirmed/completed orders and attributed revenue are stronger commercial evidence than Meta-reported purchase actions; purchase actions are stronger than leads/messages; clicks/CTR are supporting diagnostics only.
 - When profit_readiness is false, never call revenue minus ad spend 'profit'. Use revenue_after_ad_spend_pre_cogs and explicitly state that verified gross margin/COGS is missing. Only use estimated_contribution_after_ad_spend when verified product margin metadata exists.
+- conversation_commerce_intelligence is privacy-safe aggregate first-party evidence only. It may refine offer, CTA, conversion path and operational-friction hypotheses when ready. Never use it to infer or target age, gender, ethnicity, income, precise location or other personal traits; never reconstruct individual DM text or buyer profiles.
+- lost_sale_reasons are operational/commercial signals, not demographic targeting signals. A repeated price objection may support testing value framing; delivery_problem may support fixing/clarifying delivery only if verified business facts permit it; product_unavailable is an inventory signal, not permission to invent stock.
 - Use hypothesis_memory as durable experiment memory. supported/rejected hypotheses may influence ranking; testing/untested hypotheses are not facts and should preferentially become controlled tests instead of being silently assumed.
 - Bayesian probability is evidence about repeated observed outcomes, not proof of causality unless a controlled experiment established the comparison.
 - Use prediction_calibration to reduce confidence when historically high-confidence recommendations have not produced commercial signals reliably.
@@ -1123,6 +1139,7 @@ PROMPT;
         array $occasionIntelligence,
         array $creativeAudienceIntelligence,
         array $paidGrowthLearning,
+        array $conversationCommerce,
         ?float $dailyBudget,
         bool $metaConnectionReady,
     ): array {
@@ -1200,6 +1217,12 @@ PROMPT;
             'campaign_objective', 'conversion_location', 'performance_goal',
             'call_to_action', 'copy_angle',
         ]);
+        if (($conversationCommerce['ready'] ?? false) === true) {
+            $qualifiedRate = is_numeric($conversationCommerce['qualified_rate_percent'] ?? null)
+                ? (float) $conversationCommerce['qualified_rate_percent']
+                : 0.0;
+            $offerScore = min(100.0, $offerScore + min(8.0, $qualifiedRate / 10.0));
+        }
 
         $budgetScore = $fieldScore(['budget_delivery']);
         if ($dailyBudget === null) {
@@ -1253,8 +1276,12 @@ PROMPT;
             'offer' => [
                 'status' => $status($offerScore),
                 'score' => round($offerScore, 2),
-                'recommendation' => 'Optimize toward '.$fieldValue('performance_goal').' via '.$fieldValue('conversion_location').' with CTA '.$fieldValue('call_to_action').'.',
-                'evidence_basis' => ['commercial_path', 'field_verification'],
+                'recommendation' => 'Optimize toward '.$fieldValue('performance_goal').' via '.$fieldValue('conversion_location').' with CTA '.$fieldValue('call_to_action').'.'.(($conversationCommerce['ready'] ?? false) === true && ! empty($conversationCommerce['lost_sale_reasons'])
+                    ? ' Aggregate conversation blockers available: '.implode(', ', collect($conversationCommerce['lost_sale_reasons'])->take(3)->pluck('reason')->all()).'.'
+                    : ''),
+                'evidence_basis' => ($conversationCommerce['ready'] ?? false) === true
+                    ? ['commercial_path', 'field_verification', 'aggregate_conversation_quality', 'aggregate_lost_sale_reasons']
+                    : ['commercial_path', 'field_verification'],
             ],
             'budget' => [
                 'status' => $status($budgetScore, false, $dailyBudget === null),

@@ -9,6 +9,7 @@ use App\Models\MetaAdsConnection;
 use App\Models\PaidGrowthPlan;
 use App\Models\PaidGrowthRun;
 use App\Models\Tenant;
+use App\Services\Social\BuildConversationCommerceIntelligence;
 use App\Services\Social\BuildPaidGrowthLearningIntelligence;
 use App\Services\Social\ResolveTenantSmmCapabilities;
 use App\Services\Social\SyncPaidGrowthHypothesisMemory;
@@ -22,10 +23,12 @@ final class PaidGrowthController extends Controller
         ResolveTenantSmmCapabilities $capabilities,
         BuildPaidGrowthLearningIntelligence $learning,
         SyncPaidGrowthHypothesisMemory $hypotheses,
+        BuildConversationCommerceIntelligence $conversationCommerce,
     ): JsonResponse {
         $resolved = $capabilities->resolve($tenant);
         $paidGrowthLearning = $learning->build($tenant, 120);
         $hypothesisMemory = $hypotheses->build($tenant);
+        $conversationCommerce = $conversationCommerce->build($tenant, 90);
 
         $latestRun = PaidGrowthRun::query()
             ->where('tenant_id', $tenant->id)
@@ -58,6 +61,7 @@ final class PaidGrowthController extends Controller
                 'real_money_execution_allowed' => false,
                 'learning' => $paidGrowthLearning,
                 'hypothesis_memory' => $hypothesisMemory,
+                'conversation_commerce' => $conversationCommerce,
                 'meta_ads_connection' => [
                     'configured' => config('social.meta_ads.enabled') === true
                         && filled(config('social.meta_ads.client_id'))

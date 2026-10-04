@@ -135,6 +135,25 @@ final class SyncInstagramSalesPipeline
                     ?? $conversation->detected_order_currency,
                 'evidence_summary' => $signal->sales_evidence_summary
                     ?? $conversation->evidence_summary,
+                'quality_score' => $this->conversationQualityScore($stage, $signal),
+                'quality_band' => $this->qualityBand(
+                    $this->conversationQualityScore($stage, $signal),
+                ),
+                'last_lost_sale_reason' => $stage === 'order_placed'
+                    ? null
+                    : ($signal->lost_sale_reason ?? $conversation->last_lost_sale_reason),
+                'lost_sale_confidence' => $stage === 'order_placed'
+                    ? null
+                    : ($signal->lost_sale_confidence ?? $conversation->lost_sale_confidence),
+                'lost_sale_evidence_summary' => $stage === 'order_placed'
+                    ? null
+                    : ($signal->lost_sale_evidence_summary
+                        ?? $conversation->lost_sale_evidence_summary),
+                'lost_sale_at' => $stage === 'order_placed'
+                    ? null
+                    : ($signal->lost_sale_reason !== null
+                        ? $now
+                        : $conversation->lost_sale_at),
                 'event_count' => (int) $conversation->event_count + ($isNewEvent ? 1 : 0),
                 'last_activity_at' => $event->received_at ?? $now,
             ]);
@@ -187,6 +206,12 @@ final class SyncInstagramSalesPipeline
                 'confidence' => 'high',
                 'last_inbound_event_id' => $event->id,
                 'social_sales_order_id' => $order->id,
+                'quality_score' => in_array($stage, ['order_placed'], true) ? 100 : 82,
+                'quality_band' => $stage === 'order_placed' ? 'order' : 'high_intent',
+                'last_lost_sale_reason' => $stage === 'order_placed' ? null : $conversation->last_lost_sale_reason,
+                'lost_sale_confidence' => $stage === 'order_placed' ? null : $conversation->lost_sale_confidence,
+                'lost_sale_evidence_summary' => $stage === 'order_placed' ? null : $conversation->lost_sale_evidence_summary,
+                'lost_sale_at' => $stage === 'order_placed' ? null : $conversation->lost_sale_at,
                 'last_activity_at' => $event->received_at ?? $now,
             ]);
 
@@ -360,6 +385,36 @@ final class SyncInstagramSalesPipeline
         return ($rank[$proposed] ?? 0) >= ($rank[$current] ?? 0)
             ? $proposed
             : $current;
+    }
+
+    private function conversationQualityScore(
+        string $stage,
+        SocialConversationSignal $signal,
+    ): int {
+        $stageScore = match ($stage) {
+            'order_placed' => 100,
+            'order_candidate' => 86,
+            'high_intent' => 74,
+            'lead' => 50,
+            'cancelled' => 20,
+            default => 12,
+        };
+        $signalScore = is_numeric($signal->commercial_quality_score)
+            ? (int) $signal->commercial_quality_score
+            : $stageScore;
+
+        return max(0, min(100, max($stageScore, $signalScore)));
+    }
+
+    private function qualityBand(int $score): string
+    {
+        return match (true) {
+            $score >= 90 => 'order',
+            $score >= 70 => 'high_intent',
+            $score >= 50 => 'qualified',
+            $score >= 30 => 'engaged',
+            default => 'low',
+        };
     }
 
     private function stampMilestone(

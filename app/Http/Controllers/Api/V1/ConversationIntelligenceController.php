@@ -8,14 +8,18 @@ use App\Models\SocialConversationSignal;
 use App\Models\SocialInboundEvent;
 use App\Models\SocialInstagramSalesConversation;
 use App\Models\Tenant;
+use App\Services\Social\BuildConversationCommerceIntelligence;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 
 final class ConversationIntelligenceController extends Controller
 {
-    public function index(Tenant $tenant): JsonResponse
-    {
+    public function index(
+        Tenant $tenant,
+        BuildConversationCommerceIntelligence $commerce,
+    ): JsonResponse {
         $settings = $tenant->settings()->first();
+        $commerceIntelligence = $commerce->build($tenant, 90);
         $connection = $tenant->socialConnections()
             ->where('platform', 'instagram')
             ->where('status', 'active')
@@ -115,6 +119,7 @@ final class ConversationIntelligenceController extends Controller
                 ],
                 'top_intents' => $this->intents($signals),
                 'top_questions' => $this->questions($signals),
+                'commerce_intelligence' => $commerceIntelligence,
                 'sales_pipeline' => [
                     'enabled' => $settings?->instagram_sales_pipeline_enabled === true,
                     'stats' => [
@@ -155,6 +160,12 @@ final class ConversationIntelligenceController extends Controller
                                 $conversation->detected_order_currency,
                             'evidence_summary' =>
                                 $conversation->evidence_summary,
+                            'quality_score' => $conversation->quality_score,
+                            'quality_band' => $conversation->quality_band,
+                            'lost_sale_reason' => $conversation->last_lost_sale_reason,
+                            'lost_sale_confidence' => $conversation->lost_sale_confidence,
+                            'lost_sale_evidence_summary' => $conversation->lost_sale_evidence_summary,
+                            'lost_sale_at' => $conversation->lost_sale_at?->toIso8601String(),
                             'event_count' => $conversation->event_count,
                             'social_sales_order_id' =>
                                 $conversation->social_sales_order_id,
@@ -207,6 +218,14 @@ final class ConversationIntelligenceController extends Controller
                                 $event->signal->detected_order_currency,
                             'sales_evidence_summary' =>
                                 $event->signal->sales_evidence_summary,
+                            'commercial_quality_score' =>
+                                $event->signal->commercial_quality_score,
+                            'commercial_quality_band' =>
+                                $event->signal->commercial_quality_band,
+                            'lost_sale_reason' => $event->signal->lost_sale_reason,
+                            'lost_sale_confidence' => $event->signal->lost_sale_confidence,
+                            'lost_sale_evidence_summary' =>
+                                $event->signal->lost_sale_evidence_summary,
                         ] : null,
                         'reply_draft' => $event->replyDraft ? [
                             'status' => $event->replyDraft->status,
@@ -239,6 +258,7 @@ final class ConversationIntelligenceController extends Controller
                     'sender_ids_encrypted_at_rest' => true,
                     'sender_identity_sent_to_ai' => false,
                     'raw_messages_used_by_director' => false,
+                    'ads_receive_aggregate_conversation_commerce_only' => true,
                     'sales_pipeline_automatic' => true,
                     'ai_order_placed_requires_explicit_high_confidence' => true,
                     'manual_order_overrides_ai_stage' => true,
