@@ -439,6 +439,11 @@ final class PlanTenantPaidGrowth
                     $candidate,
                     $market,
                 );
+                $competitorIntelligence = $this->competitorIntelligence(
+                    $productName,
+                    $candidate,
+                    $market,
+                );
                 $normalizedMetaFields = $this->normalizeMetaFieldRecommendations(
                     $tenant,
                     is_array($candidate['meta_field_recommendations'] ?? null)
@@ -523,6 +528,7 @@ final class PlanTenantPaidGrowth
                             ? array_slice($candidate['exclusions'], 0, 10)
                             : [],
                         'product_audience_intelligence' => $productAudienceIntelligence,
+                        'competitor_intelligence' => $competitorIntelligence,
                         'meta_field_recommendations' => $normalizedMetaFields,
                         'experiment_design' => is_array(
                             $candidate['experiment_design'] ?? null,
@@ -948,6 +954,7 @@ Primary job:
 - Inspect what products/arrangements are visibly present in current tenant-owned media.
 - Recommend which current Muse product/arrangement should be advertised now.
 - Use external_market_intelligence.summary.product_audience_matrix to match that exact product/arrangement to age bands, occasion, buyer context and channel. A generic market-wide demographic profile must not override stronger product-specific evidence.
+- Use external_market_intelligence.summary.competitor_ad_observatory to understand public competitor product/format/hook/CTA/offer patterns. Repeated competitor activity is a saturation/test signal only, never proof of profitability or conversion performance.
 - Translate that decision into exact Meta Ads Manager fields the owner can fill.
 - For EVERY Meta field provide the recommended value, why it was chosen, concrete supplied evidence, confidence 0-100, verification_level, verification_basis, evidence_urls, source_types, caveat, and a practical alternative test.
 - evidence_urls may ONLY cite URLs present in external_market_sources. Do not invent or cite a URL that is not supplied.
@@ -973,7 +980,8 @@ Field standards:
 - Never invent non-standard age cutoffs. Prefer evidence-aligned Meta bands such as 18–24, 25–34, 35–44, 45–54, 55–64, 65+, or contiguous combinations such as 25–44.
 - gender is a hypothesis, not a fact. Prefer broad targeting when evidence is weak.
 - location must stay inside supplied market/service-area evidence.
-- placements must match the selected real asset's format and the commercial hypothesis.
+- placements must match the selected real asset's format and the commercial hypothesis. Competitor patterns may support a placement hypothesis but cannot override asset compatibility.
+- ad_format and copy_angle should consider current competitor saturation: avoid mechanically copying the most common pattern, and explicitly test differentiated creative when the observatory shows heavy repetition.
 - creative_asset must name the exact Media Library asset ID(s).
 - budget_delivery may only use a currency amount if planning_constraints.daily_test_budget was supplied. Otherwise recommend percentage allocation and say that no amount was supplied.
 - schedule must reflect current occasion/season evidence when credible.
@@ -1155,6 +1163,115 @@ PROMPT;
             'best_opportunity_score' => $matched->max('weighted_opportunity_score'),
             'confidence' => round((float) $matched->max('confidence'), 2),
             'rule' => 'Scores are external product × audience hypotheses. They may rank tests but do not override verified tenant capabilities or sensitive-targeting rules.',
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function competitorIntelligence(
+        string $productName,
+        array $candidate,
+        array $market,
+    ): array {
+        $rows = is_array(data_get($market, 'summary.competitor_ad_observatory'))
+            ? data_get($market, 'summary.competitor_ad_observatory')
+            : [];
+
+        if ($rows === []) {
+            return [
+                'ready' => false,
+                'reason' => 'No source-validated competitor ad observations are available yet.',
+                'patterns' => [],
+            ];
+        }
+
+        $haystack = mb_strtolower(implode(' ', array_filter([
+            $productName,
+            (string) ($candidate['creative_direction'] ?? ''),
+            (string) ($candidate['audience_hypothesis'] ?? ''),
+        ])));
+        $generic = [
+            'flower', 'flowers', 'floral', 'bouquet', 'bouquets',
+            'arrangement', 'arrangements', 'gift', 'gifts',
+        ];
+
+        $patterns = collect($rows)
+            ->filter(static fn ($row): bool => is_array($row))
+            ->map(function (array $row) use ($haystack, $generic): ?array {
+                $theme = mb_strtolower(trim((string) ($row['product_theme'] ?? '')));
+                $tokens = collect(
+                    preg_split('/[^\p{L}\p{N}]+/u', $theme) ?: [],
+                )
+                    ->map(static fn ($token): string => trim((string) $token))
+                    ->filter(static fn (string $token): bool => mb_strlen($token) >= 3)
+                    ->unique()
+                    ->values();
+
+                $specific = $tokens->filter(
+                    fn (string $token): bool => ! in_array($token, $generic, true)
+                        && str_contains($haystack, $token),
+                );
+                $genericMatches = $tokens->filter(
+                    fn (string $token): bool => in_array($token, $generic, true)
+                        && str_contains($haystack, $token),
+                );
+
+                if ($specific->isEmpty() && $genericMatches->isEmpty()) {
+                    return null;
+                }
+
+                $relevance = min(
+                    100.0,
+                    35.0
+                    + ($specific->count() * 18.0)
+                    + ($genericMatches->count() * 5.0),
+                );
+                $patternScore = is_numeric($row['pattern_score'] ?? null)
+                    ? (float) $row['pattern_score']
+                    : 0.0;
+
+                return [
+                    ...$row,
+                    'relevance_score' => round($relevance, 2),
+                    'weighted_pattern_score' => round(
+                        $patternScore * (0.70 + (($relevance / 100.0) * 0.30)),
+                        2,
+                    ),
+                ];
+            })
+            ->filter()
+            ->sortByDesc(static fn (array $row): array => [
+                $row['weighted_pattern_score'] ?? 0,
+                $row['confidence'] ?? 0,
+            ])
+            ->take(6)
+            ->values();
+
+        if ($patterns->isEmpty()) {
+            return [
+                'ready' => false,
+                'reason' => 'Competitor observations exist, but none safely matches this selected product/theme.',
+                'patterns' => [],
+            ];
+        }
+
+        $formatCounts = $patterns
+            ->pluck('format')
+            ->filter()
+            ->countBy()
+            ->sortDesc();
+        $repeated = $patterns
+            ->where('repetition_signal', 'repeated')
+            ->count();
+
+        return [
+            'ready' => true,
+            'patterns' => $patterns->all(),
+            'dominant_formats' => $formatCounts->take(4)->all(),
+            'repeated_patterns' => $repeated,
+            'saturation_signal' => $repeated >= 3
+                ? 'high_pattern_repetition'
+                : ($repeated >= 1 ? 'some_pattern_repetition' : 'no_repetition_proven'),
+            'rule' => 'Competitor activity is directional market evidence only. Repetition is not proof of profitability or ROAS.',
         ];
     }
 
