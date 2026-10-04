@@ -28,6 +28,7 @@ final class PlanTenantPaidGrowth
         private readonly BuildPaidGrowthLearningIntelligence $paidLearning,
         private readonly SyncPaidGrowthHypothesisMemory $hypotheses,
         private readonly BuildConversationCommerceIntelligence $conversationCommerce,
+        private readonly BuildPaidGrowthPortfolioIntelligence $portfolio,
     ) {}
 
     /**
@@ -433,7 +434,7 @@ final class PlanTenantPaidGrowth
                     'aggregated_conversation_commerce_ready' => ($conversationCommerce['ready'] ?? false) === true,
                     'raw_customer_conversations_forbidden_in_ads_context' => true,
                     'historical_private_data_ignored' => true,
-                    'portfolio_budget_rebalanced_by_evidence' => true,
+                    'portfolio_budget_rebalanced_by_expected_value_and_exploration' => true,
                     'prelaunch_decision_quality_enabled' => true,
                     'media_observed_products_allowed_for_planning' => true,
                     'product_availability_must_be_confirmed_before_activation' => true,
@@ -688,8 +689,14 @@ final class PlanTenantPaidGrowth
                 $saved++;
             }
 
-            $this->rebalancePaidGrowthPortfolio($plan, $dailyBudget);
             $hypothesisSync = $this->hypotheses->sync($tenant, $plan, $paidGrowthLearning);
+            $portfolioIntelligence = $this->portfolio->apply(
+                $tenant,
+                $plan,
+                $paidGrowthLearning,
+                $dailyBudget,
+                $currency,
+            );
 
             $run->forceFill([
                 'status' => 'completed',
@@ -700,6 +707,7 @@ final class PlanTenantPaidGrowth
                     'confidence' => $plan->confidence,
                     'execution_mode' => 'planning_only',
                     'hypothesis_memory_sync' => $hypothesisSync,
+                    'portfolio_intelligence' => $portfolioIntelligence,
                 ],
                 'completed_at' => now(),
             ])->save();
@@ -1095,6 +1103,8 @@ Field standards:
 - lost_sale_reasons are operational/commercial signals, not demographic targeting signals. A repeated price objection may support testing value framing; delivery_problem may support fixing/clarifying delivery only if verified business facts permit it; product_unavailable is an inventory signal, not permission to invent stock.
 - Use hypothesis_memory as durable experiment memory. supported/rejected hypotheses may influence ranking; testing/untested hypotheses are not facts and should preferentially become controlled tests instead of being silently assumed.
 - Bayesian probability is evidence about repeated observed outcomes, not proof of causality unless a controlled experiment established the comparison.
+- The server-side Portfolio Brain makes the final budget-share decision after planning. AI-proposed percentages are advisory only. Exploitation requires first-party commercial evidence; profit-optimized exploitation additionally requires verified product margin/COGS. When evidence is weak, reserve budget for validation/exploration instead of pretending there is a proven winner.
+- Expected contribution values, when present, are historical extrapolations under an owner-approved budget guardrail and must never be presented as guaranteed future profit.
 - Use prediction_calibration to reduce confidence when historically high-confidence recommendations have not produced commercial signals reliably.
 - Do not pretend a field is verified when it is only a hypothesis.
 

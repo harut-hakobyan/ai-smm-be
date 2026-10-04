@@ -212,6 +212,10 @@ final class PaidGrowthController extends Controller
             'confidence' => $plan->confidence,
             'summary' => $plan->summary,
             'rules' => $plan->rules ?? [],
+            'portfolio_intelligence' => data_get(
+                $plan->rules,
+                'portfolio_intelligence',
+            ),
             'planned_at' => $plan->planned_at?->toIso8601String(),
             'items' => $plan->items->map(static fn ($item): array => [
                 'id' => $item->id,
