@@ -345,6 +345,11 @@ final class PaidGrowthPlanningTest extends TestCase
             'reason' => $reason,
             'evidence' => ['Current market and product evidence support this test.'],
             'confidence' => 80,
+            'verification_level' => 'directional',
+            'verification_basis' => ['external_market'],
+            'evidence_urls' => [],
+            'source_types' => ['market_research'],
+            'caveat' => 'Test fixture evidence is directional unless server verification promotes it.',
             'alternative_test' => 'Keep the field broader and compare results.',
         ];
     }
