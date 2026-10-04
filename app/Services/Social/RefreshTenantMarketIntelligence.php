@@ -213,6 +213,14 @@ final class RefreshTenantMarketIntelligence
                         'find_verified_age_segments' => true,
                         'compare_social_platform_age_distribution' => true,
                         'compare_ecommerce_and_gifting_age_distribution' => true,
+                        'find_gender_and_language_distribution' => true,
+                        'find_commercial_interest_and_audience_themes' => true,
+                        'find_channel_and_placement_patterns' => true,
+                        'find_ad_format_patterns' => true,
+                        'find_public_conversion_paths_and_cta_patterns' => true,
+                        'find_schedule_and_daypart_signals' => true,
+                        'find_public_media_buying_and_budget_benchmarks' => true,
+                        'find_copy_and_offer_angle_patterns' => true,
                         'inspect_public_competitor_and_category_social_signals' => true,
                         'prioritize_orders_and_revenue' => true,
                     ],
@@ -890,6 +898,17 @@ Demographic research rules:
 - recommended_age_range must align to the evidence and standard Meta age bands where possible. Do not manufacture custom cutoffs such as 23 or 27 unless a source explicitly supports them.
 - A large platform audience alone does not prove purchase propensity. Combine reach evidence with commerce/gifting/shopping evidence before calling an age range commercially verified.
 - evidence_urls must contain the exact public sources used for the demographic conclusion.
+
+Field-level market research rules:
+- Research evidence that can improve Meta field decisions beyond age: gender distribution, language/interface behavior, broad-vs-interest audience strategy, commercially relevant interests/themes, platform and placement usage, creative/ad format behavior, messaging-vs-website conversion paths, CTA patterns, seasonal timing/dayparts, and public media-buying benchmarks when credible.
+- Treat public competitor ad/creative patterns as directional evidence only unless supported across multiple independent sources.
+- Never infer gender, age, income, or other demographics from faces, names, comments, or individual profiles.
+- Platform reach does not equal purchase intent. Prefer convergence between platform usage and commerce/gifting evidence.
+- Public CPM/CPC/CPA benchmarks are context only; they must never override a user-supplied budget guardrail or be presented as Muse-specific performance.
+- Public competitor delivery, stock, price, service area, or payment claims never verify Muse capabilities.
+- For schedule recommendations, prefer official event calendars, current seasonality, and multiple public commercial signals over generic posting-time folklore.
+- For ad format and placements, combine public platform/market behavior with the tenant's real media capabilities; market evidence alone cannot justify recommending a creative format the tenant cannot safely produce.
+- For copy angles, extract themes and buyer motivations, never copy competitor wording or protected creative.
 
 Tenant-grounding rules:
 - verified_products_and_services is the only authority for whether this tenant currently offers a product/service.
