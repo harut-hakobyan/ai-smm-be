@@ -234,6 +234,79 @@ final class MetaAdsConnectionTest extends TestCase
             );
     }
 
+    public function test_workspace_can_store_its_own_meta_app_without_exposing_secret(): void
+    {
+        config()->set('social.meta_ads.client_id', null);
+        config()->set('social.meta_ads.client_secret', null);
+
+        [$user, $tenant] = $this->fixture('Muse Meta', 'muse-meta');
+
+        $this->actingAs($user)
+            ->getJson('/api/v1/tenants/'.$tenant->slug.'/meta-ads')
+            ->assertOk()
+            ->assertJsonPath('data.configured', false)
+            ->assertJsonPath('data.app_configuration.mode', 'platform')
+            ->assertJsonPath('data.app_configuration.platform_configured', false);
+
+        $saved = $this->actingAs($user)
+            ->putJson(
+                '/api/v1/tenants/'.$tenant->slug.'/meta-ads/app-config',
+                [
+                    'mode' => 'custom',
+                    'app_name' => 'Muse Flower Meta App',
+                    'client_id' => '123456789012345',
+                    'client_secret' => 'workspace-super-secret',
+                ],
+            )
+            ->assertOk()
+            ->assertJsonPath('data.configured', true)
+            ->assertJsonPath('data.connected', false)
+            ->assertJsonPath('data.app_configuration.mode', 'custom')
+            ->assertJsonPath('data.app_configuration.app_name', 'Muse Flower Meta App')
+            ->assertJsonPath('data.app_configuration.client_id', '123456789012345')
+            ->assertJsonPath('data.app_configuration.secret_configured', true);
+
+        $this->assertStringNotContainsString(
+            'workspace-super-secret',
+            $saved->getContent(),
+        );
+
+        $connection = MetaAdsConnection::query()
+            ->where('tenant_id', $tenant->id)
+            ->firstOrFail();
+
+        $this->assertSame('workspace-super-secret', $connection->oauth_client_secret);
+        $this->assertNotSame(
+            'workspace-super-secret',
+            (string) $connection->getRawOriginal('oauth_client_secret'),
+        );
+
+        $authorizationUrl = $this->actingAs($user)
+            ->postJson(
+                '/api/v1/tenants/'.$tenant->slug.'/meta-ads/connect',
+                ['return_to' => '/dashboard/paid-growth'],
+            )
+            ->assertOk()
+            ->json('data.authorization_url');
+
+        parse_str((string) parse_url((string) $authorizationUrl, PHP_URL_QUERY), $query);
+        $this->assertSame('123456789012345', $query['client_id'] ?? null);
+
+        $this->actingAs($user)
+            ->putJson(
+                '/api/v1/tenants/'.$tenant->slug.'/meta-ads/app-config',
+                ['mode' => 'platform'],
+            )
+            ->assertOk()
+            ->assertJsonPath('data.configured', false)
+            ->assertJsonPath('data.app_configuration.mode', 'platform')
+            ->assertJsonPath('data.app_configuration.secret_configured', false);
+
+        $connection->refresh();
+        $this->assertNull($connection->oauth_client_id);
+        $this->assertNull($connection->oauth_client_secret);
+    }
+
     public function test_meta_ads_invalid_state_does_not_create_connection(): void
     {
         [, $tenant] = $this->fixture('Meta Safe', 'meta-safe');
