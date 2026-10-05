@@ -10,6 +10,10 @@ final class MetaAdsConnection extends Model
 {
     protected $fillable = [
         'tenant_id',
+        'oauth_mode',
+        'oauth_app_name',
+        'oauth_client_id',
+        'oauth_client_secret',
         'status',
         'meta_user_id',
         'meta_user_name',
@@ -41,11 +45,12 @@ final class MetaAdsConnection extends Model
         'last_verified_at',
     ];
 
-    protected $hidden = ['access_token'];
+    protected $hidden = ['access_token', 'oauth_client_secret'];
 
     protected function casts(): array
     {
         return [
+            'oauth_client_secret' => 'encrypted',
             'access_token' => 'encrypted',
             'token_expires_at' => 'immutable_datetime',
             'requested_scopes' => 'array',
