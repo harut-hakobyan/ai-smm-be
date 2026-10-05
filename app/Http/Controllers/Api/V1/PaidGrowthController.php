@@ -11,6 +11,7 @@ use App\Models\PaidGrowthRun;
 use App\Models\Tenant;
 use App\Services\Social\BuildConversationCommerceIntelligence;
 use App\Services\Social\BuildPaidGrowthLearningIntelligence;
+use App\Services\Social\MetaAdsOAuthService;
 use App\Services\Social\ResolveTenantSmmCapabilities;
 use App\Services\Social\SyncPaidGrowthHypothesisMemory;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +25,7 @@ final class PaidGrowthController extends Controller
         BuildPaidGrowthLearningIntelligence $learning,
         SyncPaidGrowthHypothesisMemory $hypotheses,
         BuildConversationCommerceIntelligence $conversationCommerce,
+        MetaAdsOAuthService $metaAdsOAuth,
     ): JsonResponse {
         $resolved = $capabilities->resolve($tenant);
         $paidGrowthLearning = $learning->build($tenant, 120);
@@ -63,9 +65,7 @@ final class PaidGrowthController extends Controller
                 'hypothesis_memory' => $hypothesisMemory,
                 'conversation_commerce' => $conversationCommerce,
                 'meta_ads_connection' => [
-                    'configured' => config('social.meta_ads.enabled') === true
-                        && filled(config('social.meta_ads.client_id'))
-                        && filled(config('social.meta_ads.client_secret')),
+                    'configured' => $metaAdsOAuth->isConfigured($metaAds),
                     'connected' => $metaAds !== null
                         && is_string($metaAds->access_token)
                         && trim($metaAds->access_token) !== '',
