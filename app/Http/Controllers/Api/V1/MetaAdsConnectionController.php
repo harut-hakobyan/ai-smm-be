@@ -28,7 +28,7 @@ final class MetaAdsConnectionController extends Controller
             ->first();
 
         return response()->json([
-            'data' => $this->publicState($connection),
+            'data' => $this->publicState($tenant, $connection),
         ]);
     }
 
@@ -44,7 +44,11 @@ final class MetaAdsConnectionController extends Controller
             ],
         ]);
 
-        if (! $this->metaAds->isConfigured()) {
+        $connection = MetaAdsConnection::query()
+            ->where('tenant_id', $tenant->id)
+            ->first();
+
+        if (! $this->metaAds->isConfigured($connection)) {
             return response()->json([
                 'message' => 'Meta Ads OAuth is not configured on this server yet.',
             ], 422);
@@ -64,7 +68,7 @@ final class MetaAdsConnectionController extends Controller
 
         return response()->json([
             'data' => [
-                'authorization_url' => $this->metaAds->authorizationUrl($plainState),
+                'authorization_url' => $this->metaAds->authorizationUrl($plainState, $connection),
                 'expires_at' => $expiresAt->toIso8601String(),
                 'scopes' => array_values(config('social.meta_ads.scopes', [])),
             ],
@@ -112,9 +116,14 @@ final class MetaAdsConnectionController extends Controller
             );
         }
 
+        $connection = MetaAdsConnection::query()
+            ->where('tenant_id', $oauthState->tenant_id)
+            ->first();
+
         try {
             $account = $this->metaAds->exchangeAuthorizationCode(
                 $validated['code'],
+                $connection,
             );
 
             $verification = $account['verification'];
@@ -281,7 +290,7 @@ final class MetaAdsConnectionController extends Controller
             ])->save();
 
             return response()->json([
-                'data' => $this->publicState($connection->refresh()),
+                'data' => $this->publicState($tenant, $connection->refresh()),
             ]);
         } catch (Throwable $exception) {
             report($exception);
@@ -319,6 +328,7 @@ final class MetaAdsConnectionController extends Controller
         try {
             $verification = $this->metaAds->verify(
                 $connection->access_token,
+                $connection,
             );
 
             $accounts = is_array($verification['available_ad_accounts'] ?? null)
@@ -369,7 +379,7 @@ final class MetaAdsConnectionController extends Controller
             ])->save();
 
             return response()->json([
-                'data' => $this->publicState($connection->refresh()),
+                'data' => $this->publicState($tenant, $connection->refresh()),
             ]);
         } catch (Throwable $exception) {
             report($exception);
@@ -385,9 +395,83 @@ final class MetaAdsConnectionController extends Controller
             ])->save();
 
             return response()->json([
-                'data' => $this->publicState($connection->refresh()),
+                'data' => $this->publicState($tenant, $connection->refresh()),
             ], 422);
         }
+    }
+
+    public function updateAppConfig(
+        Request $request,
+        Tenant $tenant,
+    ): JsonResponse {
+        $this->ensureCanManage($request, $tenant);
+
+        $validated = $request->validate([
+            'mode' => ['required', 'in:platform,custom'],
+            'app_name' => ['sometimes', 'nullable', 'string', 'max:191'],
+            'client_id' => ['sometimes', 'nullable', 'string', 'max:64', 'regex:/^[0-9]+$/'],
+            'client_secret' => ['sometimes', 'nullable', 'string', 'max:512'],
+        ]);
+
+        $connection = MetaAdsConnection::query()
+            ->firstOrNew(['tenant_id' => $tenant->id]);
+        $mode = $validated['mode'];
+        $oldMode = $connection->oauth_mode === 'custom' ? 'custom' : 'platform';
+        $oldClientId = trim((string) $connection->oauth_client_id);
+        $oldSecret = trim((string) $connection->oauth_client_secret);
+        $secretProvided = array_key_exists('client_secret', $validated)
+            && trim((string) $validated['client_secret']) !== '';
+
+        if ($mode === 'custom') {
+            $clientId = trim((string) (
+                $validated['client_id']
+                ?? $connection->oauth_client_id
+                ?? ''
+            ));
+            $clientSecret = $secretProvided
+                ? trim((string) $validated['client_secret'])
+                : $oldSecret;
+
+            abort_if(
+                $clientId === '' || $clientSecret === '',
+                422,
+                'Custom Meta App requires both App ID and App Secret.',
+            );
+
+            $changed = $oldMode !== 'custom'
+                || $oldClientId !== $clientId
+                || ($secretProvided && $oldSecret !== $clientSecret);
+
+            $connection->oauth_mode = 'custom';
+            $connection->oauth_app_name = filled($validated['app_name'] ?? null)
+                ? trim((string) $validated['app_name'])
+                : null;
+            $connection->oauth_client_id = $clientId;
+            if ($secretProvided || $oldSecret === '') {
+                $connection->oauth_client_secret = $clientSecret;
+            }
+        } else {
+            $changed = $oldMode !== 'platform'
+                || $oldClientId !== ''
+                || $oldSecret !== '';
+
+            $connection->oauth_mode = 'platform';
+            $connection->oauth_app_name = null;
+            $connection->oauth_client_id = null;
+            $connection->oauth_client_secret = null;
+        }
+
+        if ($changed) {
+            $connection->forceFill($this->disconnectedState());
+        } elseif (! $connection->exists) {
+            $connection->status = 'disconnected';
+        }
+
+        $connection->save();
+
+        return response()->json([
+            'data' => $this->publicState($tenant, $connection->refresh()),
+        ]);
     }
 
     public function destroy(
@@ -396,20 +480,30 @@ final class MetaAdsConnectionController extends Controller
     ): JsonResponse {
         $this->ensureCanManage($request, $tenant);
 
-        MetaAdsConnection::query()
+        $connection = MetaAdsConnection::query()
             ->where('tenant_id', $tenant->id)
-            ->delete();
+            ->first();
+
+        if ($connection) {
+            $connection->forceFill($this->disconnectedState())->save();
+            $connection->refresh();
+        }
 
         return response()->json([
-            'data' => $this->publicState(null),
+            'data' => $this->publicState($tenant, $connection),
         ]);
     }
 
     /** @return array<string,mixed> */
-    private function publicState(?MetaAdsConnection $connection): array
-    {
+    private function publicState(
+        Tenant $tenant,
+        ?MetaAdsConnection $connection,
+    ): array {
+        $appConfiguration = $this->metaAds->configuration($connection);
+
         return [
-            'configured' => $this->metaAds->isConfigured(),
+            'configured' => ($appConfiguration['configured'] ?? false) === true,
+            'app_configuration' => $appConfiguration,
             'connected' => $connection !== null
                 && is_string($connection->access_token)
                 && trim($connection->access_token) !== '',
@@ -460,6 +554,33 @@ final class MetaAdsConnectionController extends Controller
             'connected_at' => $connection?->connected_at?->toIso8601String(),
             'last_verified_at' => $connection?->last_verified_at?->toIso8601String(),
             'last_error' => $connection?->last_error,
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function disconnectedState(): array
+    {
+        return [
+            'status' => 'disconnected',
+            'meta_user_id' => null,
+            'meta_user_name' => null,
+            'access_token' => null,
+            'token_type' => null,
+            'token_expires_at' => null,
+            'requested_scopes' => null,
+            'permissions' => null,
+            'available_ad_accounts' => null,
+            'selected_ad_account_id' => null,
+            'selected_ad_account_name' => null,
+            'selected_ad_account_currency' => null,
+            'selected_ad_account_timezone' => null,
+            'selected_ad_account_status' => null,
+            ...$this->emptyExecutionAssets(),
+            'capabilities' => null,
+            'diagnostics' => null,
+            'last_error' => null,
+            'connected_at' => null,
+            'last_verified_at' => null,
         ];
     }
 
