@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Social;
 
+use App\Models\MetaAdsConnection;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -11,26 +12,64 @@ use RuntimeException;
 
 final class MetaAdsOAuthService
 {
-    public function isConfigured(): bool
+    /** @return array<string,mixed> */
+    public function configuration(?MetaAdsConnection $connection = null): array
     {
-        return config('social.meta_ads.enabled') === true
-            && filled(config('social.meta_ads.client_id'))
-            && filled(config('social.meta_ads.client_secret'))
-            && filled(config('social.meta_ads.redirect_uri'));
+        $mode = $connection?->oauth_mode === 'custom' ? 'custom' : 'platform';
+        $enabled = config('social.meta_ads.enabled') === true;
+        $redirectUri = trim((string) config('social.meta_ads.redirect_uri'));
+        $platformId = trim((string) config('social.meta_ads.client_id'));
+        $platformSecret = trim((string) config('social.meta_ads.client_secret'));
+        $customId = trim((string) ($connection?->oauth_client_id ?? ''));
+        $customSecret = trim((string) ($connection?->oauth_client_secret ?? ''));
+
+        $platformConfigured = $enabled
+            && $redirectUri !== ''
+            && $platformId !== ''
+            && $platformSecret !== '';
+        $customConfigured = $enabled
+            && $redirectUri !== ''
+            && $customId !== ''
+            && $customSecret !== '';
+
+        return [
+            'mode' => $mode,
+            'configured' => $mode === 'custom'
+                ? $customConfigured
+                : $platformConfigured,
+            'platform_configured' => $platformConfigured,
+            'custom_configured' => $customConfigured,
+            'client_id' => $mode === 'custom'
+                ? ($customId !== '' ? $customId : null)
+                : ($platformId !== '' ? $platformId : null),
+            'secret_configured' => $mode === 'custom'
+                ? $customSecret !== ''
+                : $platformSecret !== '',
+            'app_name' => $mode === 'custom'
+                ? $connection?->oauth_app_name
+                : 'Platform default',
+            'redirect_uri' => $redirectUri !== '' ? $redirectUri : null,
+            'scopes' => array_values(config('social.meta_ads.scopes', [])),
+        ];
     }
 
-    public function authorizationUrl(string $state): string
+    public function isConfigured(?MetaAdsConnection $connection = null): bool
     {
-        if (! $this->isConfigured()) {
-            throw new RuntimeException('Meta Ads OAuth is not configured.');
-        }
+        return ($this->configuration($connection)['configured'] ?? false) === true;
+    }
+
+    public function authorizationUrl(
+        string $state,
+        ?MetaAdsConnection $connection = null,
+    ): string {
+        $credentials = $this->credentials($connection);
 
         $query = http_build_query([
-            'client_id' => config('social.meta_ads.client_id'),
-            'redirect_uri' => config('social.meta_ads.redirect_uri'),
+            'client_id' => $credentials['client_id'],
+            'redirect_uri' => $credentials['redirect_uri'],
             'state' => $state,
             'response_type' => 'code',
-            'scope' => implode(',', config('social.meta_ads.scopes', [])),
+            'scope' => implode(',', $credentials['scopes']),
         ], '', '&', PHP_QUERY_RFC3986);
 
         return 'https://www.facebook.com/'
@@ -47,16 +86,16 @@ final class MetaAdsOAuthService
      *   verification:array<string,mixed>
      * }
      */
-    public function exchangeAuthorizationCode(string $code): array
-    {
-        if (! $this->isConfigured()) {
-            throw new RuntimeException('Meta Ads OAuth is not configured.');
-        }
+    public function exchangeAuthorizationCode(
+        string $code,
+        ?MetaAdsConnection $connection = null,
+    ): array {
+        $credentials = $this->credentials($connection);
 
         $short = $this->http()->get($this->graphUrl('oauth/access_token'), [
-            'client_id' => config('social.meta_ads.client_id'),
-            'client_secret' => config('social.meta_ads.client_secret'),
-            'redirect_uri' => config('social.meta_ads.redirect_uri'),
+            'client_id' => $credentials['client_id'],
+            'client_secret' => $credentials['client_secret'],
+            'redirect_uri' => $credentials['redirect_uri'],
             'code' => $code,
         ]);
 
@@ -77,8 +116,8 @@ final class MetaAdsOAuthService
 
         $long = $this->http()->get($this->graphUrl('oauth/access_token'), [
             'grant_type' => 'fb_exchange_token',
-            'client_id' => config('social.meta_ads.client_id'),
-            'client_secret' => config('social.meta_ads.client_secret'),
+            'client_id' => $credentials['client_id'],
+            'client_secret' => $credentials['client_secret'],
             'fb_exchange_token' => $shortToken,
         ]);
 
@@ -100,24 +139,22 @@ final class MetaAdsOAuthService
                 ?? 'bearer'
             ),
             'expires_in' => $expiresIn,
-            'requested_scopes' => array_values(
-                config('social.meta_ads.scopes', []),
-            ),
-            'verification' => $this->verify($token),
+            'requested_scopes' => $credentials['scopes'],
+            'verification' => $this->verify($token, $connection),
         ];
     }
 
     /** @return array<string,mixed> */
-    public function verify(string $accessToken): array
-    {
-        if (! $this->isConfigured()) {
-            throw new RuntimeException('Meta Ads OAuth is not configured.');
-        }
+    public function verify(
+        string $accessToken,
+        ?MetaAdsConnection $connection = null,
+    ): array {
+        $credentials = $this->credentials($connection);
 
         $debug = $this->http()->get($this->graphUrl('debug_token'), [
             'input_token' => $accessToken,
-            'access_token' => (string) config('social.meta_ads.client_id')
-                .'|'.(string) config('social.meta_ads.client_secret'),
+            'access_token' => $credentials['client_id']
+                .'|'.$credentials['client_secret'],
         ]);
 
         if (! $debug->successful()) {
@@ -132,6 +169,13 @@ final class MetaAdsOAuthService
 
         if (($debugData['is_valid'] ?? false) !== true) {
             throw new RuntimeException('Meta reports that the access token is invalid.');
+        }
+
+        if (isset($debugData['app_id'])
+            && (string) $debugData['app_id'] !== (string) $credentials['client_id']) {
+            throw new RuntimeException(
+                'Meta token belongs to a different Meta App than this workspace configuration.',
+            );
         }
 
         $profile = $this->http()
@@ -258,9 +302,7 @@ final class MetaAdsOAuthService
             ],
             'diagnostics' => [
                 'missing_required_permissions' => $missingRequired,
-                'requested_scopes' => array_values(
-                    config('social.meta_ads.scopes', []),
-                ),
+                'requested_scopes' => $credentials['scopes'],
                 'ad_accounts_count' => count($accounts),
                 'graph_version' => (string) config(
                     'social.meta_ads.graph_version',
@@ -479,6 +521,33 @@ final class MetaAdsOAuthService
         }
 
         return 'act_'.$raw;
+    }
+
+    /** @return array{client_id:string,client_secret:string,redirect_uri:string,scopes:list<string>} */
+    private function credentials(?MetaAdsConnection $connection): array
+    {
+        $state = $this->configuration($connection);
+
+        if (($state['configured'] ?? false) !== true) {
+            throw new RuntimeException(
+                ($state['mode'] ?? 'platform') === 'custom'
+                    ? 'Workspace Meta App credentials are incomplete.'
+                    : 'Platform Meta Ads OAuth credentials are not configured.',
+            );
+        }
+
+        $custom = ($state['mode'] ?? 'platform') === 'custom';
+
+        return [
+            'client_id' => $custom
+                ? trim((string) $connection?->oauth_client_id)
+                : trim((string) config('social.meta_ads.client_id')),
+            'client_secret' => $custom
+                ? trim((string) $connection?->oauth_client_secret)
+                : trim((string) config('social.meta_ads.client_secret')),
+            'redirect_uri' => trim((string) config('social.meta_ads.redirect_uri')),
+            'scopes' => array_values(config('social.meta_ads.scopes', [])),
+        ];
     }
 
     private function graphUrl(string $path): string
