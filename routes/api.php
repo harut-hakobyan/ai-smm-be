@@ -161,6 +161,8 @@ Route::prefix('v1')->group(function (): void {
             )->middleware('throttle:5,1');
 
             Route::get('meta-ads', [MetaAdsConnectionController::class, 'show']);
+            Route::put('meta-ads/app-config', [MetaAdsConnectionController::class, 'updateAppConfig'])
+                ->middleware('throttle:10,1');
             Route::post('meta-ads/connect', [MetaAdsConnectionController::class, 'connect'])
                 ->middleware('throttle:5,1');
             Route::post('meta-ads/select-account', [MetaAdsConnectionController::class, 'selectAccount'])
